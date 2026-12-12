@@ -226,6 +226,7 @@ class TabManager: ObservableObject {
         (windowDockTitleRoutingStores.objectEnumerator()?.allObjects as? [DockSplitStore]) ?? []
     }
     let workspaceSwitchCoordinator = WorkspaceSwitchCoordinator()
+    let workspaceSplit = WorkspaceSplitModel()
     let cloudWorkspaceSelection: CloudWorkspaceSelectionState
     /// Shared by the inline Cloud sidebar and any Cloud tool pane in this
     /// window so CodeRouter reads and removals never overlap.
@@ -365,7 +366,9 @@ class TabManager: ObservableObject {
                 workspaces.expandWorkspaceGroupForSelectionIfNeeded()
             }
             if let selectedTabId {
-                workspacesById[selectedTabId]?.admitStartupRestoresAwaitingFirstVisit()
+                for id in workspaceSplit.visibleIds(selected: selectedTabId) {
+                    workspacesById[id]?.admitStartupRestoresAwaitingFirstVisit()
+                }
             }
             sentryBreadcrumb("workspace.switch", data: [
                 "tabCount": tabs.count
@@ -2722,6 +2725,7 @@ class TabManager: ObservableObject {
         workspaceCustomizationStore.removeCustomization(for: workspace.stableId)
 
         if let index = tabs.firstIndex(where: { $0.id == workspace.id }) {
+            let splitNeighborId = workspaceSplit.neighbor(of: workspace.id)
             tabs.remove(at: index)
             let closedWorkspaceGroupId = workspace.groupId
             let closedWorkspaceWasGroupAnchor = closedWorkspaceGroupId.flatMap { groupId in
@@ -2746,7 +2750,7 @@ class TabManager: ObservableObject {
             }
 
             if selectedTabId == workspace.id,
-               let nextSelectedId = workspaces.selectionTargetAfterClose(closedIndex: index) {
+               let nextSelectedId = splitNeighborId ?? workspaces.selectionTargetAfterClose(closedIndex: index) {
                 // Keep the "focused row position" stable when possible; see
                 // WorkspacesModel.selectionTargetAfterClose for the rule.
                 selectedTabId = nextSelectedId
@@ -7068,6 +7072,7 @@ extension TabManager {
         let selectedWorkspaceIndex = selectedTabId.flatMap { selectedTabId in
             restorableTabs.firstIndex(where: { $0.id == selectedTabId })
         }
+        let splitIndexes = workspaceSplit.ids.compactMap { id in restorableTabs.firstIndex { $0.id == id } }
         let occupiedGroupIds = Set(restorableTabs.compactMap(\.groupId))
         // Build a per-group ordered list of restorable member IDs so we can
         // record the anchor's index (restore-stable across UUID rotation).
@@ -7110,7 +7115,9 @@ extension TabManager {
         return SessionTabManagerSnapshot(
             selectedWorkspaceIndex: selectedWorkspaceIndex,
             workspaces: workspaceSnapshots,
-            workspaceGroups: groupSnapshots
+            workspaceGroups: groupSnapshots,
+            splitWorkspaceIndexes: splitIndexes.count == workspaceSplit.ids.count && splitIndexes.count > 1 ? splitIndexes : nil,
+            splitWorkspaceFractions: splitIndexes.count > 1 ? workspaceSplit.fractions.map(Double.init) : nil
         )
     }
 
@@ -7310,6 +7317,17 @@ extension TabManager {
             newSelectedId = newTabs[selectedWorkspaceIndex].id
         } else {
             newSelectedId = newTabs.first?.id
+        }
+
+        // Positions only hold when every saved workspace came back.
+        if let indexes = snapshot.splitWorkspaceIndexes, newTabs.count == snapshot.workspaces.count,
+           Set(indexes).count == indexes.count, indexes.allSatisfy(newTabs.indices.contains) {
+            workspaceSplit.set(
+                indexes.map { newTabs[$0].id },
+                fractions: snapshot.splitWorkspaceFractions?.map { CGFloat($0) }
+            )
+        } else {
+            workspaceSplit.clear()
         }
 
         // Single atomic assignment of @Published properties so SwiftUI observers

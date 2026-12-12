@@ -72,7 +72,7 @@ extension AppDelegate {
     func agentHibernationPanelIsProtected(workspace: Workspace, panelId: UUID) -> Bool {
         for context in mainWindowContexts.values {
             guard context.window?.isVisible == true,
-                  context.tabManager.selectedTabId == workspace.id else {
+                  context.tabManager.visibleWorkspaceIds.contains(workspace.id) else {
                 continue
             }
             if workspace.agentHibernationVisiblePanelIdsForCurrentLayout().contains(panelId) {
@@ -92,11 +92,11 @@ extension AppDelegate {
         var records: [AgentHibernationRecord] = []
         var seenManagers: Set<ObjectIdentifier> = []
 
-        func visit(tabManager manager: TabManager, visibleWorkspaceId: UUID?) {
+        func visit(tabManager manager: TabManager, visibleWorkspaceIds: [UUID]) {
             let managerId = ObjectIdentifier(manager)
             guard seenManagers.insert(managerId).inserted else { return }
             for workspace in manager.tabs {
-                let workspaceIsVisible = visibleWorkspaceId == workspace.id
+                let workspaceIsVisible = visibleWorkspaceIds.contains(workspace.id)
                 let visiblePanelIds = workspaceIsVisible
                     ? workspace.agentHibernationVisiblePanelIdsForCurrentLayout()
                     : []
@@ -144,11 +144,11 @@ extension AppDelegate {
         }
 
         for context in mainWindowContexts.values {
-            let visibleWorkspaceId = context.window?.isVisible == true ? context.tabManager.selectedTabId : nil
-            visit(tabManager: context.tabManager, visibleWorkspaceId: visibleWorkspaceId)
+            let visibleWorkspaceIds = context.window?.isVisible == true ? context.tabManager.visibleWorkspaceIds : []
+            visit(tabManager: context.tabManager, visibleWorkspaceIds: visibleWorkspaceIds)
         }
         if let tabManager {
-            visit(tabManager: tabManager, visibleWorkspaceId: nil)
+            visit(tabManager: tabManager, visibleWorkspaceIds: [])
         }
 
         return records

@@ -9975,6 +9975,10 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
             accessibilityDescription: nil
         )
 
+        if let splitWorkspaceItem = WorkspaceSplitMenu.item(for: tabId) {
+            menu.addItem(splitWorkspaceItem)
+        }
+
         let swapPaneItem = menu.addItem(
             withTitle: CmuxPaneSwapStrings().swapWithSession,
             action: #selector(beginPaneSwapSelection(_:)),

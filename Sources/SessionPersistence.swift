@@ -1961,6 +1961,9 @@ struct SessionTabManagerSnapshot: Codable, Sendable {
     var selectedWorkspaceIndex: Int?
     var workspaces: [SessionWorkspaceSnapshot]
     var workspaceGroups: [SessionWorkspaceGroupSnapshot]? = nil
+    /// Workspaces shown side by side, left to right, and their shares of the width.
+    var splitWorkspaceIndexes: [Int]? = nil
+    var splitWorkspaceFractions: [Double]? = nil
 }
 
 struct SessionWindowSnapshot: Codable, Sendable {

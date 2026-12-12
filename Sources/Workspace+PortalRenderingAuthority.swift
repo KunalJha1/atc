@@ -16,6 +16,6 @@ extension Workspace {
               let workspace = manager.tabs.first(where: { $0.id == workspaceID }) else {
             return false
         }
-        return manager.selectedTabId == workspaceID && workspace.isPortalRenderingEnabled
+        return manager.visibleWorkspaceIds.contains(workspaceID) && workspace.isPortalRenderingEnabled
     }
 }

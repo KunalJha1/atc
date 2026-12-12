@@ -239,7 +239,8 @@ struct WorkspaceContentView: View {
         }()
 #endif
         let appearance = PanelAppearance.fromConfig(config)
-        let isSplit = workspace.hasMultipleSplitSurfaces
+        // Beside the selected workspace, even a single terminal dims like an unfocused split.
+        let isSplit = workspace.hasMultipleSplitSurfaces || (isWorkspaceVisible && !isWorkspaceInputActive)
         let isCanvas = workspace.layoutMode == .canvas
         let isWorkspaceManuallyUnread = notificationStore.hasManualUnread(forTabId: workspace.id)
         let workspaceManualUnreadPanelId = workspace.representativePanelIdForWorkspaceManualUnread()
@@ -319,8 +320,7 @@ struct WorkspaceContentView: View {
                         isFocused: isFocused,
                         isSelectedInPane: isSelectedInPane,
                         isVisibleInUI: isVisibleInUI,
-                        allowsPointerInput: isWorkspaceInputActive
-                            && isWorkspaceVisible
+                        allowsPointerInput: isWorkspaceVisible
                             && isSelectedInPane,
                         portalPriority: workspacePortalPriority,
                         isSplit: isSplit,
@@ -332,7 +332,7 @@ struct WorkspaceContentView: View {
                             // Keep bonsplit focus in sync with the AppKit first responder for the
                             // active workspace. This prevents divergence between the blue focused-tab
                             // indicator and where keyboard input/flash-focus actually lands.
-                            guard isWorkspaceInputActive else { return }
+                            guard isWorkspaceVisible else { return }
                             guard workspace.panels[panel.id] != nil else { return }
                             workspace.focusPanel(
                                 panel.id,
@@ -341,7 +341,7 @@ struct WorkspaceContentView: View {
                             )
                         },
                         onRequestPanelFocus: {
-                            guard isWorkspaceInputActive else { return }
+                            guard isWorkspaceVisible else { return }
                             guard workspace.panels[panel.id] != nil else { return }
                             AppDelegate.shared?.noteMainPanelKeyboardFocusIntent(
                                 workspaceId: workspace.id,
@@ -351,7 +351,7 @@ struct WorkspaceContentView: View {
                             workspace.focusPanel(panel.id)
                         },
                         onResumeAgentHibernation: {
-                            guard isWorkspaceInputActive else { return }
+                            guard isWorkspaceVisible else { return }
                             guard workspace.panels[panel.id] != nil else { return }
                             workspace.resumeAgentHibernation(panelId: panel.id, focus: true)
                         },
@@ -392,6 +392,7 @@ struct WorkspaceContentView: View {
             refreshGhosttyAppearanceConfig(reason: "onAppear")
         }
         .onChange(of: isWorkspaceVisible) { _, isVisible in
+            syncBonsplitInteractivity()
             updateAgentHibernationPresentationVisibility()
             guard isVisible else { return }
             refreshGhosttyAppearanceConfig(
@@ -514,9 +515,10 @@ struct WorkspaceContentView: View {
     /// Keeps inactive workspaces from accepting AppKit drops without mutating
     /// Bonsplit's observable state while SwiftUI is evaluating `body`.
     private func syncBonsplitInteractivity() {
+        // A workspace beside the selected one takes clicks too: they select it.
         Self.syncBonsplitInteractivity(
             workspace.bonsplitController,
-            isInputActive: isWorkspaceInputActive
+            isInputActive: isWorkspaceVisible
         )
     }
 

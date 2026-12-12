@@ -1820,7 +1820,8 @@ struct ContentView: View {
         // SwiftUI rebuilds the old workspace as hidden content before mounting
         // the destination, exposing a blank transition and doing extra layout.
         let presentationMountedIds: [UUID]
-        if let selectedWorkspaceId, !mountedWorkspaceIds.contains(selectedWorkspaceId) {
+        let visibleWorkspaceIds = tabManager.visibleWorkspaceIds
+        if let selectedWorkspaceId, !visibleWorkspaceIds.allSatisfy(mountedWorkspaceIds.contains) {
             presentationMountedIds = resolvedMountedWorkspaceIds(
                 tabs: tabManager.tabs,
                 selectedId: selectedWorkspaceId
@@ -1836,16 +1837,16 @@ struct ContentView: View {
         let isShowingWorkspaces = sidebarSelectionState.selection != .home
 
         return ZStack {
-            ZStack {
+            WorkspaceSplitLayout {
                 ForEach(mountedWorkspaces) { tab in
-                    let isSelectedWorkspace = selectedWorkspaceId == tab.id
+                    let isSelectedWorkspace = visibleWorkspaceIds.contains(tab.id)
                     let isPresentedWorkspace = isSelectedWorkspace && isShowingWorkspaces
                     // Never retain a live source workspace as a loading cover:
                     // that makes mount ownership depend on a later frame signal.
                     WorkspaceContentView(
                         workspace: tab,
                         isWorkspaceVisible: isPresentedWorkspace,
-                        isWorkspaceInputActive: isPresentedWorkspace,
+                        isWorkspaceInputActive: isPresentedWorkspace && selectedWorkspaceId == tab.id,
                         rightSidebarOwnsInputFocus: fileExplorerState.rightSidebarOwnsInputFocus,
                         isFullScreen: isFullScreen,
                         workspacePortalPriority: isSelectedWorkspace ? 2 : 0,
@@ -1864,8 +1865,31 @@ struct ContentView: View {
                     .allowsHitTesting(isSelectedWorkspace)
                     .accessibilityHidden(!isSelectedWorkspace)
                     .zIndex(isSelectedWorkspace ? 2 : 0)
+                    .background(WorkspaceSplitActivator(
+                        isEnabled: isPresentedWorkspace && selectedWorkspaceId != tab.id,
+                        activate: { tabManager.selectWorkspace(tab) }
+                    ))
+                    .layoutValue(
+                        key: WorkspaceSplitLayout.Span.self,
+                        value: isSelectedWorkspace && visibleWorkspaceIds.count > 1
+                            ? tabManager.workspaceSplit.span(of: tab.id) : nil
+                    )
+                }
+                if visibleWorkspaceIds.count > 1 {
+                    ForEach(Array(visibleWorkspaceIds.dropLast().enumerated()), id: \.element) { index, id in
+                        WorkspaceSplitDivider(model: tabManager.workspaceSplit, index: index)
+                            .zIndex(3)
+                            .layoutValue(
+                                key: WorkspaceSplitLayout.Divider.self,
+                                value: tabManager.workspaceSplit.span(of: id)?.upperBound
+                            )
+                    }
                 }
             }
+            .background(GeometryReader { proxy in
+                let _ = tabManager.workspaceSplit.width = proxy.size.width
+                Color.clear
+            })
             .opacity(sidebarSelectionState.selection == .tabs ? 1 : 0)
             .allowsHitTesting(sidebarSelectionState.selection == .tabs)
             .accessibilityHidden(sidebarSelectionState.selection != .tabs)
@@ -2853,6 +2877,10 @@ struct ContentView: View {
             reconcileMountedWorkspaceIds()
         })
 
+        view = AnyView(view.onChange(of: tabManager.workspaceSplit.ids) { _, _ in
+            reconcileMountedWorkspaceIds()
+        })
+
         view = AnyView(view.onReceive(NotificationCenter.default.publisher(for: .ghosttyDidSetTitle)) { notification in
             // `isSpinnerFrameOnly` cannot gate this: a real label change made
             // while a spinner is on screen ("✳ A" -> "✳ B") also has
@@ -3120,6 +3148,7 @@ struct ContentView: View {
                 self.previousSelectedWorkspaceId = tabManager.selectedTabId
             }
             tabManager.pruneBackgroundWorkspaceLoads(existingIds: existingIds)
+            tabManager.workspaceSplit.prune(existing: existingIds)
             reconcileMountedWorkspaceIds(tabs: tabs)
             selectedTabIds = selectedTabIds.filter { existingIds.contains($0) }
             if selectedTabIds.isEmpty, let selectedId = tabManager.selectedTabId {
@@ -3648,6 +3677,7 @@ struct ContentView: View {
     private func resolvedMountedWorkspaceIds(tabs: [Workspace], selectedId: UUID?) -> [UUID] {
         let pinnedIds = tabManager.mountedBackgroundWorkspaceLoadIds
             .union(tabManager.debugPinnedWorkspaceLoadIds)
+            .union(tabManager.workspaceSplit.visibleIds(selected: selectedId))
         let selectedCount = selectedId == nil ? 0 : 1
         return WorkspaceMountPlan(
             current: mountedWorkspaceIds,
@@ -3768,8 +3798,11 @@ struct ContentView: View {
         if let workspace = tabManager.tabs.first(where: {
             $0.id == retiringWorkspaceID
         }) {
-            workspace.setPortalRenderingEnabled(false, reason: "workspaceHandoff")
-            lastReconciledPortalRenderingStatesByWorkspaceId[workspace.id] = false
+            // It may stay on screen beside the new selection.
+            if !tabManager.visibleWorkspaceIds.contains(workspace.id) {
+                workspace.setPortalRenderingEnabled(false, reason: "workspaceHandoff")
+                lastReconciledPortalRenderingStatesByWorkspaceId[workspace.id] = false
+            }
         }
 
         // TabManager's focus pass is deferred. Record the retirement now so
@@ -8734,6 +8767,24 @@ struct ContentView: View {
         )
         contributions.append(
             CommandPaletteCommandContribution(
+                commandId: "palette.splitWorkspace",
+                title: constant(String(localized: "command.splitWorkspace.title", defaultValue: "Split Workspace")),
+                subtitle: constant(String(localized: "command.splitWorkspace.subtitle", defaultValue: "Workspace Layout")),
+                keywords: ["workspace", "split", "side", "beside", "right"],
+                when: { _ in true }
+            )
+        )
+        contributions.append(
+            CommandPaletteCommandContribution(
+                commandId: "palette.showOnlyWorkspace",
+                title: constant(String(localized: "splitWorkspace.only", defaultValue: "Show Only This Workspace")),
+                subtitle: constant(String(localized: "command.splitWorkspace.subtitle", defaultValue: "Workspace Layout")),
+                keywords: ["workspace", "split", "unsplit", "only"],
+                when: { _ in true }
+            )
+        )
+        contributions.append(
+            CommandPaletteCommandContribution(
                 commandId: "palette.forkAgentConversationRight",
                 title: constant(String(localized: "command.forkAgentConversationRight.title", defaultValue: "Fork Conversation to the Right")),
                 subtitle: terminalPanelSubtitle,
@@ -9704,6 +9755,13 @@ struct ContentView: View {
             if !executeConfiguredAction(id: CmuxSurfaceTabBarBuiltInAction.splitRight.configID) {
                 tabManager.createSplit(direction: .right)
             }
+        }
+        registry.register(commandId: "palette.splitWorkspace") {
+            guard let workspace = tabManager.selectedWorkspace else { return }
+            tabManager.openSideBySide(folder: workspace.folder ?? workspace.currentDirectory, rightOf: workspace)
+        }
+        registry.register(commandId: "palette.showOnlyWorkspace") {
+            tabManager.workspaceSplit.clear()
         }
         registry.register(commandId: "palette.forkAgentConversationRight") {
             forkFocusedAgentConversationRight()
