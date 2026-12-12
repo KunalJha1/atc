@@ -3130,6 +3130,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             defaultPayloadKey: String,
             in terminalPanel: TerminalPanel
         ) -> NSPoint? {
+            if let x = doubleValue(command["x"]), let yFromTop = doubleValue(command["yFromTop"]) {
+                return NSPoint(x: x, y: terminalPanel.hostedView.bounds.height - yFromTop)
+            }
             if let tokenColumnOffset = command["tokenColumnOffset"] as? Int {
                 return pointForTokenColumnOffset(tokenColumnOffset, in: terminalPanel)
             }
@@ -3446,6 +3449,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 } else {
                     payload["lastCommandError"] = "Command click did not open a path"
                 }
+
+            case "ctrl_click_token":
+                // What it opened settles later; read it with "report_state".
+                guard let hitPoint = commandPoint(
+                    from: command,
+                    defaultPayloadKey: "tokenHitPointInTerminal",
+                    in: terminalPanel
+                ) else {
+                    payload["lastCommandError"] = "Missing command point"
+                    break
+                }
+                let menuOpened = terminalPanel.hostedView.debugSimulateControlClick(at: hitPoint)
+                payload["lastCommandMenuOpened"] = menuOpened ? "1" : "0"
+                payload["lastCommandSucceeded"] = "1"
 
             case "stationary_cmd_click_token":
                 guard let hitPoint = commandPoint(

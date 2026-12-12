@@ -198,6 +198,7 @@ extension Workspace {
             hasUnreadIndicator: hasWorkspaceUnreadIndicator,
             notifications: workspaceNotificationSnapshots.isEmpty ? nil : workspaceNotificationSnapshots,
             currentDirectory: currentDirectory,
+            folder: folder,
             focusedPanelId: focusedPanelId,
             layout: layout,
             layoutMode: layoutMode.rawValue,
@@ -307,6 +308,7 @@ extension Workspace {
         // persisted with it from then on.
         cloudVMBinding = Self.restoredCloudVMBinding(from: snapshot.cloudVM)?.adoptingOwningTeam()
 
+        folder = snapshot.folder
         let normalizedCurrentDirectory = snapshot.currentDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
         if !normalizedCurrentDirectory.isEmpty {
             currentDirectory = normalizedCurrentDirectory
@@ -2918,6 +2920,10 @@ final class Workspace: Identifiable, ObservableObject, FilePreviewTabMetadataHos
     // Legacy in-memory state for old helpers/tests. Product UI, rendering, and
     // session persistence no longer honor per-workspace scrollbar overrides.
     @Published private(set) var terminalScrollBarHidden: Bool = false
+    /// The folder this workspace was opened for, as in VS Code. New tabs and
+    /// splits start here wherever the current shell has moved to. Nil when no
+    /// folder was chosen, or the home folder was; they then follow the shell.
+    var folder: String?
     @Published var currentDirectory: String {
         didSet {
             let oldDirectory = oldValue.trimmingCharacters(in: .whitespacesAndNewlines)

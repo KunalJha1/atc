@@ -1540,6 +1540,9 @@ class TabManager: ObservableObject {
                 from: sourceWorkspace ?? capturedTabs.first
             )
             newWorkspace.owningTabManager = self
+            if let explicitWorkingDirectory, explicitWorkingDirectory != NSHomeDirectory() {
+                newWorkspace.folder = explicitWorkingDirectory
+            }
             if applyCreationTitleAsCustomTitle {
                 applyCreationWorkspaceCustomization(
                     to: newWorkspace,

@@ -8,16 +8,21 @@ struct RemoteTerminalWorkingDirectoryResolution {
 }
 
 extension Workspace {
-    /// The directory for an interactive new terminal when Ghostty's matching
-    /// `*-inherit-working-directory` key is false (#177), or nil when it
-    /// inherits as usual. An explicit directory or a remote startup wins.
+    /// The directory for an interactive new terminal: the workspace's folder,
+    /// or Ghostty's default when its matching `*-inherit-working-directory`
+    /// key is false (#177), or nil when it inherits as usual. An explicit directory or a remote startup wins.
     func ghosttyDefaultWorkingDirectoryIfNotInheriting(
         _ kind: KeyPath<GhosttyWorkingDirectoryInheritance, Bool>,
         requestedWorkingDirectory: String?,
         isRemoteStartup: Bool
     ) -> String? {
-        guard requestedWorkingDirectory?.isEmpty ?? true, !isRemoteStartup,
-              let tabManager = owningTabManager,
+        guard requestedWorkingDirectory?.isEmpty ?? true, !isRemoteStartup else { return nil }
+        var isDirectory: ObjCBool = false
+        if let folder, remoteConfiguration == nil,
+           FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory), isDirectory.boolValue {
+            return folder
+        }
+        guard let tabManager = owningTabManager,
               !tabManager.ghosttyWorkingDirectoryInheritance()[keyPath: kind] else {
             return nil
         }

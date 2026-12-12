@@ -3459,6 +3459,7 @@ class GhosttyApp {
         case GHOSTTY_ACTION_MOUSE_OVER_LINK:
             let url = GhosttySurfaceScrollView.linkHoverURL(from: action.action.mouse_over_link)
             let terminalSurface = surfaceView.terminalSurface
+            if Thread.isMainThread { MainActor.assumeIsolated { surfaceView.controlClickProbedLink = url } }
             DispatchQueue.main.async { guard surfaceView.terminalSurface === terminalSurface, surfaceView.isVisibleInUI else { return }; terminalSurface?.hostedView.setLinkHoverURL(url) }
             return true
         case GHOSTTY_ACTION_SECURE_INPUT:
@@ -3990,6 +3991,12 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
     private var commandClickReleaseRoutingActive = false
     private var commandClickReleaseRuntimeOutcome: TerminalCommandClickReleaseRouter.RuntimeOutcome?
     private var commandClickReleaseCanOpenURL = false
+    /// The link ghostty last reported under the pointer, set synchronously so
+    /// ``controlClickHitsLink(_:)`` can read the answer to its own probe.
+    fileprivate var controlClickProbedLink: String?
+    /// A Control-click that landed on a link is handled as a Command-click
+    /// until its button is released.
+    private var controlClickActsAsCommandClick = false
     private var terminalPointerGesture = TerminalPointerGestureState()
     var codexActionCommandHovering = false
     private var pressedCodexActionCommand: CodexActionCommand?
@@ -8616,8 +8623,53 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         terminalSurface?.didAcceptExplicitInput()
     }
 
-    override func mouseDown(with event: NSEvent) {
-        if routeInputDuringClipboardRead(event) { return }
+    /// Whether a Control-click lands on something a Command-click would open:
+    /// a local file path, or a link ghostty recognizes.
+    private func controlClickHitsLink(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.control, .command, .option, .shift])
+        guard event.type == .leftMouseDown, event.clickCount == 1, flags == .control,
+              let surface else { return false }
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point), controlClickIsOnText(at: point) else { return false }
+
+        // Leaving the viewport first makes ghostty look the link up again even
+        // when the pointer has not changed cell.
+        let commandMods = mouseModsFromFlags(.command)
+        ghostty_surface_mouse_pos(surface, -1, -1, commandMods)
+        controlClickProbedLink = nil
+        ghostty_surface_mouse_pos(surface, point.x, bounds.height - point.y, commandMods)
+        if controlClickProbedLink?.isEmpty == false { return true }
+        if resolveWordUnderCursorPath(at: point) != nil { return true }
+        ghostty_surface_mouse_pos(surface, point.x, bounds.height - point.y, mouseModsFromEvent(event))
+        return false
+    }
+
+    /// Both link lookups also match the blank space after a path. A
+    /// Control-click there should still open the context menu.
+    private func controlClickIsOnText(at point: NSPoint) -> Bool {
+        guard let snapshot = visibleWordPathSnapshot(at: point) else { return false }
+        return snapshot.line.dropFirst(snapshot.column).first?.isWhitespace == false
+    }
+
+    /// The same mouse event with Command held in place of Control.
+    private func commandClickEvent(from event: NSEvent) -> NSEvent {
+        NSEvent.mouseEvent(
+            with: event.type,
+            location: event.locationInWindow,
+            modifierFlags: event.modifierFlags.subtracting(.control).union(.command),
+            timestamp: event.timestamp,
+            windowNumber: event.windowNumber,
+            context: nil,
+            eventNumber: event.eventNumber,
+            clickCount: event.clickCount,
+            pressure: event.pressure
+        ) ?? event
+    }
+
+    override func mouseDown(with originalEvent: NSEvent) {
+        if routeInputDuringClipboardRead(originalEvent) { return }
+        controlClickActsAsCommandClick = controlClickHitsLink(originalEvent)
+        let event = controlClickActsAsCommandClick ? commandClickEvent(from: originalEvent) : originalEvent
         terminalPointerGesture.cancel()
         reconcileGhosttyMouseButtons(
             reason: "mouseDown.preflight",
@@ -8697,7 +8749,9 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
     }
 
     @discardableResult
-    func completePendingLeftMouseRelease(with event: NSEvent) -> Bool {
+    func completePendingLeftMouseRelease(with originalEvent: NSEvent) -> Bool {
+        let event = controlClickActsAsCommandClick ? commandClickEvent(from: originalEvent) : originalEvent
+        controlClickActsAsCommandClick = false
         if routeInputDuringClipboardRead(event) { return true }
         synchronizeGhosttyMouseSurfaceIdentity()
         guard let surfaceIdentity = currentGhosttyMouseSurfaceIdentity,
@@ -9081,31 +9135,21 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         workspace: Workspace,
         terminalSurface: TerminalSurface
     ) -> WordPathResolution? {
-        guard let panel = wordPathSnapshotTerminalPanel(
+        guard wordPathSnapshotTerminalPanel(
             workspace: workspace,
             terminalSurface: terminalSurface
-        ),
-              let surface else {
+        ) != nil, let surface else {
             return nil
         }
 
         let size = ghostty_surface_size(surface)
         let rows = max(Int(size.rows), 1)
         let cols = max(Int(size.columns), 1)
-        let visibleText = TerminalController.shared.readTerminalTextForSnapshot(
-            terminalPanel: panel,
-            lineLimit: max(200, rows * 4)
-        ) ?? ""
-        let visibleLines = visibleText.visibleLines(rows: rows)
-        let rowOffset = max(0, rows - visibleLines.count)
-        let rowFromTop = max(0, min(rows - 1, viewportOffsetStart / cols))
-        let visibleRow = rowFromTop - rowOffset
-        guard visibleRow >= 0, visibleRow < visibleLines.count else { return nil }
-
-        let column = max(0, min(cols - 1, viewportOffsetStart % cols))
-        guard let resolution = TerminalPathResolver().resolveVisibleLinePath(
-            visibleLines[visibleRow],
-            column: column,
+        guard let line = viewportRowText(
+            max(0, min(rows - 1, viewportOffsetStart / cols)), columns: cols, surface: surface
+        ), let resolution = TerminalPathResolver().resolveVisibleLinePath(
+            line,
+            column: max(0, min(cols - 1, viewportOffsetStart % cols)),
             cwd: cwd
         ) else {
             return nil
@@ -9118,31 +9162,40 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         )
     }
 
-    private func visibleWordPathSnapshot(at point: NSPoint, panel: TerminalPanel) -> (line: String, column: Int)? {
+    /// The text of one row on screen, whatever the scroll position.
+    private func viewportRowText(_ row: Int, columns: Int, surface: ghostty_surface_t) -> String? {
+        func corner(_ x: Int) -> ghostty_point_s {
+            ghostty_point_s(
+                tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT,
+                x: UInt32(x), y: UInt32(row)
+            )
+        }
+        var text = ghostty_text_s()
+        let selection = ghostty_selection_s(
+            top_left: corner(0), bottom_right: corner(columns - 1), rectangle: false
+        )
+        guard ghostty_surface_read_text(surface, selection, &text) else { return nil }
+        defer { ghostty_surface_free_text(surface, &text) }
+        guard let bytes = text.text else { return nil }
+        return String(decoding: Data(bytes: bytes, count: Int(text.text_len)), as: UTF8.self)
+    }
+
+    private func visibleWordPathSnapshot(at point: NSPoint) -> (line: String, column: Int)? {
         guard let surface else { return nil }
-        let size = ghostty_surface_size(surface)
-        let rows = max(Int(size.rows), 1)
-        let cols = max(Int(size.columns), 1)
-        let resolvedCellWidth = cellSize.width > 0 ? cellSize.width : CGFloat(size.cell_width_px)
-        let resolvedCellHeight = cellSize.height > 0 ? cellSize.height : CGFloat(size.cell_height_px)
-        guard resolvedCellWidth > 0, resolvedCellHeight > 0 else { return nil }
-
-        let visibleText = TerminalController.shared.readTerminalTextForSnapshot(
-            terminalPanel: panel,
-            lineLimit: max(200, rows * 4)
-        ) ?? ""
-        let visibleLines = visibleText.visibleLines(rows: rows)
-        let rowOffset = max(0, rows - visibleLines.count)
-        let xInset = max(0, (bounds.width - (CGFloat(cols) * resolvedCellWidth)) / 2)
-        let yInset = max(0, (bounds.height - (CGFloat(rows) * resolvedCellHeight)) / 2)
-
-        let yFromTop = bounds.height - point.y
-        let rowFromTop = max(0, min(rows - 1, Int((yFromTop - yInset) / resolvedCellHeight)))
-        let visibleRow = rowFromTop - rowOffset
-        guard visibleRow >= 0, visibleRow < visibleLines.count else { return nil }
-
-        let column = max(0, min(cols - 1, Int((point.x - xInset) / resolvedCellWidth)))
-        return (visibleLines[visibleRow], column)
+        // In points, with the padding ghostty really draws. Assuming centered
+        // rows, or pixel-sized cells, picks a neighboring line.
+        var grid = ghostty_surface_grid_metrics_s()
+        guard ghostty_surface_grid_metrics(surface, &grid),
+              grid.cell_width.isFinite, grid.cell_width > 0,
+              grid.cell_height.isFinite, grid.cell_height > 0,
+              grid.padding_left.isFinite, grid.padding_top.isFinite else { return nil }
+        let rows = max(Int(grid.rows), 1)
+        let cols = max(Int(grid.columns), 1)
+        let yFromTop = Double(bounds.height - point.y)
+        let row = max(0, min(rows - 1, Int((yFromTop - grid.padding_top) / grid.cell_height)))
+        let column = max(0, min(cols - 1, Int((Double(point.x) - grid.padding_left) / grid.cell_width)))
+        guard let line = viewportRowText(row, columns: cols, surface: surface) else { return nil }
+        return (line, column)
     }
 
     private func resolveVisibleWordPath(
@@ -9151,8 +9204,8 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         workspace: Workspace,
         terminalSurface: TerminalSurface
     ) -> WordPathResolution? {
-        guard let panel = wordPathSnapshotTerminalPanel(workspace: workspace, terminalSurface: terminalSurface),
-              let snapshot = visibleWordPathSnapshot(at: point, panel: panel),
+        guard wordPathSnapshotTerminalPanel(workspace: workspace, terminalSurface: terminalSurface) != nil,
+              let snapshot = visibleWordPathSnapshot(at: point),
               let resolution = TerminalPathResolver().resolveVisibleLinePath(
                   snapshot.line, column: snapshot.column, cwd: cwd
               ) else { return nil }
@@ -9207,8 +9260,8 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         if runtimeOutcome != .openURL,
            let resolvedPoint, let terminalSurface,
            let workspace = terminalSurface.owningWorkspace(),
-           let panel = workspace.remoteFilePreviewClickPanel(for: terminalSurface.id),
-           let snapshot = visibleWordPathSnapshot(at: resolvedPoint, panel: panel) {
+           workspace.remoteFilePreviewClickPanel(for: terminalSurface.id) != nil,
+           let snapshot = visibleWordPathSnapshot(at: resolvedPoint) {
             let tokens = RemoteTerminalPathResolver().tokens(in: snapshot.line, column: snapshot.column)
             _ = openRemoteFilePreview(tokens: tokens)
             return nil
@@ -9356,11 +9409,11 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         guard runtimeOutcome == .unhandled, let point else { return }
         guard let termSurface = terminalSurface,
               let workspace = termSurface.owningWorkspace(),
-              let panel = wordPathSnapshotTerminalPanel(
+              wordPathSnapshotTerminalPanel(
                   workspace: workspace,
                   terminalSurface: termSurface
-              ),
-              let snapshot = visibleWordPathSnapshot(at: point, panel: panel) else { return }
+              ) != nil,
+              let snapshot = visibleWordPathSnapshot(at: point) else { return }
 
         let line = snapshot.line
         let column = snapshot.column
@@ -9571,6 +9624,35 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         return payload
     }
 
+    /// Sends a real Control-click through the window, so AppKit's own choice
+    /// between a context menu and a mouse press is part of what is tested.
+    /// Returns whether a context menu opened; the menu is closed again.
+    func debugSimulateControlClick(at point: NSPoint) -> Bool {
+        guard let window else { return false }
+        let location = convert(clampedDebugPoint(point), to: nil)
+        var menuOpened = false
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil
+        ) { notification in
+            menuOpened = true
+            // Tracking can only be cancelled once its run loop is going.
+            let menu = notification.object as? NSMenu
+            RunLoop.main.perform(inModes: [.eventTracking]) {
+                MainActor.assumeIsolated { menu?.cancelTrackingWithoutAnimation() }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] where !menuOpened {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: location, modifierFlags: .control,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
+            ) else { return false }
+            window.sendEvent(event)
+        }
+        return menuOpened
+    }
+
     func debugSimulateStationaryCommandClick(at point: NSPoint) -> [String: Any] {
         guard let surface else {
             return ["error": "Missing surface"]
@@ -9763,7 +9845,10 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        makeContextMenu(for: event, sendsTerminalPointerEvent: true)
+        // AppKit asks for a menu before it delivers a Control-click. Declining
+        // sends the click to mouseDown, which opens the link.
+        if controlClickHitsLink(event) { return nil }
+        return makeContextMenu(for: event, sendsTerminalPointerEvent: true)
     }
 
     /// Builds the terminal's cmux context menu for pane chrome outside the
@@ -11014,6 +11099,10 @@ final class GhosttySurfaceScrollView: NSView {
 
     func debugSimulateCommandClick(at point: NSPoint) -> [String: Any] {
         surfaceView.debugSimulateCommandClick(at: debugPointInSurface(point))
+    }
+
+    func debugSimulateControlClick(at point: NSPoint) -> Bool {
+        surfaceView.debugSimulateControlClick(at: debugPointInSurface(point))
     }
 
     func debugSimulateStationaryCommandClick(at point: NSPoint) -> [String: Any] {

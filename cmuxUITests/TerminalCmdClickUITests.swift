@@ -479,6 +479,31 @@ final class TerminalCmdClickUITests: XCTestCase {
         )
     }
 
+    func testCtrlClickOpensMarkdownPathAndKeepsMenuElsewhere() throws {
+        let app = launchApp(
+            displayMode: .raw,
+            lineFormat: .log,
+            fileName: "plan.md",
+            captureOpenPaths: true,
+            captureHoverDiagnostics: false,
+            openMarkdownInCmuxViewer: true
+        )
+        defer { app.terminate() }
+        _ = try waitForReadySetup()
+
+        let blank = try runCommand(action: "ctrl_click_token", additionalPayload: ["tokenColumnOffset": 20])
+        XCTAssertEqual(blank["lastCommandMenuOpened"] as? String, "1", "result=\(blank)")
+
+        let link = try runCommand(action: "ctrl_click_token")
+        XCTAssertEqual(link["lastCommandMenuOpened"] as? String, "0", "result=\(link)")
+        let opened = waitForCondition(timeout: 5) {
+            let state = try? self.runCommand(action: "report_state")
+            let paths = state?["lastCommandMarkdownPaths"] as? [String] ?? []
+            return paths.contains { $0.hasSuffix("/plan.md") }
+        }
+        XCTAssertTrue(opened, "Expected Control-click to open the path in the Markdown viewer")
+    }
+
     func testCmdClickMarketingSkillMarkdownPathWithTrailingPeriodOpensMarkdownViewer() throws {
         let fileName = "skills/marketing/data/lawrencecchen-tweets.md"
         let app = launchApp(
