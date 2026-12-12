@@ -61,8 +61,9 @@ public struct GhosttyConfig {
     public var command: String?
     /// The scrollback limit. Ghostty measures this in bytes, not lines.
     public var scrollbackLimit: Int = 50_000_000
-    /// The opacity (0...1) applied to unfocused split panes.
-    public var unfocusedSplitOpacity: Double = 0.7
+    /// The opacity (0...1) applied to unfocused split panes. Unlike Ghostty,
+    /// this defaults to no dimming.
+    public var unfocusedSplitOpacity: Double = 1
     /// The fill color for the unfocused-split overlay, or `nil` to use the
     /// background color.
     public var unfocusedSplitFill: NSColor?
