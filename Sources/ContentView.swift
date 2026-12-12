@@ -1865,6 +1865,15 @@ struct ContentView: View {
                     .allowsHitTesting(isSelectedWorkspace)
                     .accessibilityHidden(!isSelectedWorkspace)
                     .zIndex(isSelectedWorkspace ? 2 : 0)
+                    .overlay(alignment: .top) {
+                        // Both sides' tabs carry the focus color, so fade the side without focus.
+                        if isPresentedWorkspace, selectedWorkspaceId != tab.id {
+                            Color(nsColor: GhosttyApp.shared.defaultBackgroundColor)
+                                .opacity(0.55)
+                                .frame(height: tab.bonsplitController.configuration.appearance.tabBarHeight)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .background(WorkspaceSplitActivator(
                         isEnabled: isPresentedWorkspace && selectedWorkspaceId != tab.id,
                         activate: { tabManager.selectWorkspace(tab) }

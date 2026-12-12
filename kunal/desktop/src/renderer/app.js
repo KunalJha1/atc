@@ -722,13 +722,13 @@ async function showPicker() {
   ]);
 }
 async function showBesidePicker() {
-  const here = { name: 'New workspace here', detail: tilde(current.folder), search: 'new workspace here', run: () => showBeside(addWorkspace(current.folder)) };
+  const here = { name: 'New workspace here', path: tilde(current.folder), search: 'new workspace here', run: () => showBeside(addWorkspace(current.folder)) };
   const open = workspaces.filter((w) => !shown().includes(w));
   const folders = (await host.recent()).filter((path) => !workspaces.some((w) => w.folder === path));
   openPicker('Show a workspace beside this one', [
     here,
-    ...open.map((w) => ({ name: w.name, detail: `Open · ${tilde(w.folder)}`, search: `${w.name} ${w.folder}`, run: () => showBeside(w) })),
-    ...folders.map((path) => ({ name: baseName(path), detail: tilde(path), search: path, run: () => showBeside(addWorkspace(path)) })),
+    ...open.map((w) => ({ name: w.name, path: tilde(w.folder), detail: 'Workspace', search: `${w.name} ${w.folder}`, run: () => showBeside(w) })),
+    ...folders.map((path) => ({ ...folderItem(path), run: () => showBeside(addWorkspace(path)) })),
     { name: 'Choose another folder…', detail: '', always: true, run: async () => {
       const folder = await host.pickFolder();
       if (folder) showBeside(workspaces.find((w) => w.folder === folder && !shown().includes(w)) || addWorkspace(folder));
