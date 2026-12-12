@@ -20,8 +20,8 @@ A stripped-down fork of [cmux](https://github.com/manaflow-ai/cmux): the termina
 ## Build
 
 ```bash
-./scripts/setup.sh
-CMUX_DEV_BACKEND_MODE=local ./scripts/reload.sh --tag kunal --launch
+xcodebuild -downloadComponent MetalToolchain   # once
+kunal/build.sh --launch
 ```
 
 ## Update from upstream

@@ -1,0 +1,274 @@
+const { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, shell } = require('electron');
+const { execFile } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const pty = require('node-pty');
+
+const isMac = process.platform === 'darwin';
+const isWin = process.platform === 'win32';
+const icon = path.join(__dirname, '..', 'build', 'icon.png');
+const MARKDOWN = /\.(md|markdown|mdx|mkd)$/i;
+const MAX_RECENT = 40;
+
+if (process.env.KUNAL_CMUX_DATA) app.setPath('userData', process.env.KUNAL_CMUX_DATA);
+app.setAppUserModelId('io.github.kunaljha1.kunal-cmux');
+if (!app.requestSingleInstanceLock()) app.quit();
+
+let win;
+const terminals = new Map();
+const watchers = new Map();
+
+// ---------- state ----------
+
+const stateFile = () => path.join(app.getPath('userData'), 'state.json');
+let state = { recent: [], session: null, zoom: 0, bounds: null, shell: null };
+
+function loadState() {
+  try {
+    state = { ...state, ...JSON.parse(fs.readFileSync(stateFile(), 'utf8')) };
+  } catch (error) {
+    // Keep an unreadable file for inspection instead of overwriting it.
+    if (error.code !== 'ENOENT') fs.renameSync(stateFile(), `${stateFile()}.bad`);
+  }
+}
+
+let saveTimer;
+function writeState() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const temporary = `${stateFile()}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify(state, null, 2));
+  fs.renameSync(temporary, stateFile());
+}
+function saveState() {
+  saveTimer ??= setTimeout(writeState, 300);
+}
+
+const isDirectory = (p) => {
+  try { return fs.statSync(p).isDirectory(); } catch { return false; }
+};
+const samePath = (a, b) => (isWin ? a.toLowerCase() === b.toLowerCase() : a === b);
+
+function repoRoot(dir) {
+  for (let d = dir; ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, '.git'))) return d;
+    if (path.dirname(d) === d) return dir;
+  }
+}
+
+function addRecent(dir) {
+  if (!dir || !isDirectory(dir)) return;
+  const folder = repoRoot(path.resolve(dir));
+  if (samePath(folder, os.homedir()) || path.dirname(folder) === folder) return;
+  if (state.recent[0] && samePath(state.recent[0], folder)) return;
+  state.recent = [folder, ...state.recent.filter((r) => !samePath(r, folder))].slice(0, MAX_RECENT);
+  saveState();
+}
+
+// ---------- terminals ----------
+
+function onPath(command) {
+  return (process.env.PATH || '').split(path.delimiter).some((d) => d && fs.existsSync(path.join(d, command)));
+}
+
+// Reports the folder after every prompt, so relative paths and recents work.
+const POWERSHELL_INIT = [
+  '$global:__kunalPrompt = $function:prompt',
+  'function global:prompt {',
+  '  $out = & $global:__kunalPrompt',
+  '  if ($PWD.Provider.Name -eq "FileSystem") { $out = "$([char]27)]9;9;$($PWD.ProviderPath)$([char]7)$out" }',
+  '  $out',
+  '}',
+].join('\n');
+
+function shellCommand() {
+  if (state.shell?.file) return { file: state.shell.file, args: state.shell.args || [] };
+  if (isWin) {
+    const encoded = Buffer.from(POWERSHELL_INIT, 'utf16le').toString('base64');
+    return {
+      file: onPath('pwsh.exe') ? 'pwsh.exe' : 'powershell.exe',
+      args: ['-NoLogo', '-NoExit', '-EncodedCommand', encoded],
+    };
+  }
+  return { file: process.env.SHELL || '/bin/bash', args: ['-l'] };
+}
+
+const send = (channel, ...args) => {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
+};
+
+ipcMain.handle('term:create', (_event, { id, cwd, cols, rows }) => {
+  if (terminals.has(id)) return;
+  const dir = cwd && isDirectory(cwd) ? cwd : os.homedir();
+  const { file, args } = shellCommand();
+  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'kunal-cmux' };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const proc = pty.spawn(file, args, { name: 'xterm-256color', cols, rows, cwd: dir, env });
+  terminals.set(id, { proc, cwd: dir });
+  proc.onData((data) => send('term:data', id, data));
+  proc.onExit(() => {
+    if (terminals.delete(id)) send('term:exit', id);
+  });
+});
+ipcMain.on('term:write', (_event, id, data) => terminals.get(id)?.proc.write(data));
+ipcMain.on('term:resize', (_event, id, cols, rows) => {
+  if (cols > 0 && rows > 0) terminals.get(id)?.proc.resize(cols, rows);
+});
+ipcMain.on('term:kill', (_event, id) => {
+  const terminal = terminals.get(id);
+  terminals.delete(id);
+  terminal?.proc.kill();
+});
+ipcMain.on('term:cwd', (_event, id, cwd) => {
+  const terminal = terminals.get(id);
+  if (!terminal || !isDirectory(cwd)) return;
+  terminal.cwd = path.resolve(cwd);
+  addRecent(terminal.cwd);
+});
+
+// Shells that do not report their folder are asked through the OS instead.
+async function currentDirectory(id) {
+  const terminal = terminals.get(id);
+  if (!terminal) return os.homedir();
+  if (process.platform === 'linux') {
+    try { terminal.cwd = fs.readlinkSync(`/proc/${terminal.proc.pid}/cwd`); } catch { /* exited */ }
+  } else if (isMac) {
+    const out = await new Promise((resolve) => {
+      execFile('/usr/sbin/lsof', ['-a', '-p', String(terminal.proc.pid), '-d', 'cwd', '-Fn'], (_e, stdout) => resolve(stdout || ''));
+    });
+    const match = out.match(/^n(.+)$/m);
+    if (match) terminal.cwd = match[1];
+  }
+  return terminal.cwd;
+}
+ipcMain.handle('term:cwd', async (_event, id) => {
+  const cwd = await currentDirectory(id);
+  addRecent(cwd);
+  return cwd;
+});
+
+// ---------- files and links ----------
+
+function resolveMarkdown(text, base) {
+  let file = text;
+  if (/^file:/i.test(file)) {
+    try { file = require('node:url').fileURLToPath(file); } catch { return null; }
+  }
+  if (file.startsWith('~')) file = path.join(os.homedir(), file.slice(1));
+  file = path.resolve(base, file);
+  // UNC paths would make Windows contact another machine.
+  if (isWin && file.startsWith('\\\\')) return null;
+  if (!MARKDOWN.test(file)) return null;
+  try { return fs.statSync(file).isFile() ? file : null; } catch { return null; }
+}
+ipcMain.handle('md:resolve', async (_event, text, from) => {
+  const base = from.terminal ? await currentDirectory(from.terminal) : path.dirname(from.file);
+  return resolveMarkdown(text, base);
+});
+ipcMain.handle('md:read', (_event, file) => {
+  if (!MARKDOWN.test(file)) throw new Error('Not a Markdown file');
+  return fs.promises.readFile(file, 'utf8');
+});
+ipcMain.on('md:watch', (_event, id, file) => {
+  const listener = (now, before) => {
+    if (now.mtimeMs !== before.mtimeMs || now.size !== before.size) send('md:changed', id);
+  };
+  fs.watchFile(file, { interval: 500 }, listener);
+  watchers.set(id, () => fs.unwatchFile(file, listener));
+});
+ipcMain.on('md:unwatch', (_event, id) => {
+  watchers.get(id)?.();
+  watchers.delete(id);
+});
+
+const openedUrls = []; // read by the end-to-end test
+function openExternal(url) {
+  let parsed;
+  try { parsed = new URL(url); } catch { return; }
+  if (!['http:', 'https:', 'mailto:'].includes(parsed.protocol)) return;
+  if (process.env.KUNAL_CMUX_TEST) openedUrls.push(parsed.href);
+  else shell.openExternal(parsed.href);
+}
+if (process.env.KUNAL_CMUX_TEST) global.openedUrls = openedUrls;
+ipcMain.on('open:url', (_event, url) => openExternal(url));
+
+// ---------- everything else ----------
+
+ipcMain.handle('app:init', () => ({
+  platform: process.platform,
+  windowsBuild: isWin ? Number(os.release().split('.')[2]) : 0,
+  home: os.homedir(),
+  session: state.session,
+  zoom: state.zoom,
+}));
+ipcMain.on('app:session', (_event, session) => { state.session = session; saveState(); });
+ipcMain.on('app:zoom', (_event, zoom) => { state.zoom = zoom; saveState(); });
+ipcMain.handle('recent:list', () => state.recent.filter(isDirectory));
+ipcMain.on('recent:add', (_event, dir) => addRecent(dir));
+ipcMain.handle('folder:pick', async () => {
+  const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
+  return result.canceled ? null : result.filePaths[0];
+});
+ipcMain.handle('clip:read', () => clipboard.readText());
+ipcMain.on('clip:write', (_event, text) => clipboard.writeText(text));
+ipcMain.on('notify', (_event, { title, body, id }) => {
+  if (!win || win.isFocused()) return;
+  win.flashFrame(true);
+  if (!Notification.isSupported()) return;
+  const notification = new Notification({ title, body, icon });
+  notification.on('click', () => {
+    win.show();
+    win.focus();
+    send('tab:focus', id);
+  });
+  notification.show();
+});
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    ...state.bounds,
+    minWidth: 560,
+    minHeight: 360,
+    title: 'kunal-cmux',
+    icon,
+    backgroundColor: '#0f1115',
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+  win.once('ready-to-show', () => win.show());
+  win.on('focus', () => win.flashFrame(false));
+  win.on('close', () => { state.bounds = win.getNormalBounds(); writeState(); });
+  win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
+  win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), process.env.KUNAL_CMUX_TEST ? { query: { test: '1' } } : {});
+}
+
+// Every shortcut belongs to the renderer; macOS still needs an Edit menu.
+Menu.setApplicationMenu(isMac
+  ? Menu.buildFromTemplate([
+    { label: 'kunal-cmux', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'quit' }] },
+    { label: 'Edit', submenu: [{ role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+  ])
+  : null);
+
+app.on('second-instance', () => {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+});
+app.whenReady().then(() => { loadState(); createWindow(); });
+app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => {
+  for (const { proc } of terminals.values()) {
+    try { proc.kill(); } catch { /* already gone */ }
+  }
+  terminals.clear();
+});

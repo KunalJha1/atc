@@ -1,0 +1,209 @@
+// Drives the real app: real shells, key presses and clicks.
+// Usage: node test/e2e.mjs [path to a packaged executable]
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { _electron as electron } from 'playwright-core';
+
+const isMac = process.platform === 'darwin';
+const isWin = process.platform === 'win32';
+const MOD = isMac ? 'Meta' : 'Control';
+const SPACE = isMac ? 'Control' : 'Alt';
+const out = path.resolve('test/out');
+fs.rmSync(out, { recursive: true, force: true });
+fs.mkdirSync(out, { recursive: true });
+
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.homedir(), '.kunal-cmux-test-')));
+const repo = path.join(root, 'my project');
+fs.mkdirSync(path.join(repo, 'docs'), { recursive: true });
+execFileSync('git', ['init', '-q', repo]);
+const plan = path.join(repo, 'docs', 'plan.md');
+fs.writeFileSync(plan, '# The plan\n\nSee [next](next.md) and [site](https://example.com/docs).\n\n```mermaid\nflowchart LR\n  You --> Claude --> Review\n```\n\n<img src=x onerror="window.pwned=1">\n\n| a | b |\n|---|---|\n| 1 | 2 |\n');
+fs.writeFileSync(path.join(repo, 'docs', 'next.md'), '# Next page\n');
+
+const executablePath = process.argv[2];
+const env = { ...process.env, KUNAL_CMUX_DATA: path.join(root, 'data'), KUNAL_CMUX_TEST: '1' };
+let app; let page;
+async function launch() {
+  app = await electron.launch(executablePath ? { executablePath, env } : { args: ['.'], env });
+  page = await app.firstWindow();
+  page.on('pageerror', (error) => { console.error('page error:', error); process.exitCode = 1; });
+  await page.waitForSelector('body[data-ready]');
+}
+
+const screen = () => page.evaluate(() => {
+  const id = [...window.testViews].find(([, v]) => v.term && v.element.isConnected && v.element.closest('.pane.focused'))?.[0];
+  const b = window.testViews.get(id)?.term.buffer.active;
+  return b ? Array.from({ length: b.length }, (_, y) => b.getLine(y).translateToString(true)).join('\n') : '';
+});
+async function until(what, check, timeout = 30000) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > end) {
+      await page.screenshot({ path: path.join(out, 'failure.png') });
+      throw new Error(`Timed out waiting for ${what}\n--- screen ---\n${await screen()}`);
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+const type = async (text) => { await page.keyboard.type(text); await page.keyboard.press('Enter'); };
+const tabs = () => page.locator('.pane.focused .tab').count();
+const activeIndex = () => page.evaluate(() => [...document.querySelectorAll('.pane.focused .tab')].findIndex((t) => t.classList.contains('active')) + 1);
+/** Center of `text` in the focused terminal, in page coordinates. */
+const locateText = (text) => page.evaluate((wanted) => {
+  const view = [...window.testViews.values()].find((v) => v.term && v.element.isConnected && v.element.closest('.pane.focused'));
+  const { term } = view; const b = term.buffer.active;
+  const box = view.element.querySelector('.xterm-screen').getBoundingClientRect();
+  for (let y = b.viewportY + term.rows - 1; y >= b.viewportY; y--) {
+    const x = b.getLine(y)?.translateToString(true).lastIndexOf(wanted) ?? -1;
+    if (x >= 0) return { x: box.x + (x + wanted.length / 2) * (box.width / term.cols), y: box.y + (y - b.viewportY + 0.5) * (box.height / term.rows) };
+  }
+  return null;
+}, text);
+async function clickText(text, modifier) {
+  const at = await until(`"${text}" on screen`, () => locateText(text));
+  await page.mouse.move(at.x - 12, at.y);
+  await page.mouse.move(at.x, at.y, { steps: 4 });
+  await page.waitForTimeout(700);
+  if (modifier) await page.keyboard.down(modifier);
+  await page.mouse.down();
+  await page.mouse.up();
+  if (modifier) await page.keyboard.up(modifier);
+  await page.waitForTimeout(400);
+}
+const step = async (name, run) => { await run(); console.log(`ok - ${name}`); };
+
+try {
+  await launch();
+  await step('a shell starts and runs commands', async () => {
+    await until('a prompt', async () => (await screen()).trim());
+    await type(isWin ? 'echo "sum-$(40+2)"' : 'echo "sum-$((40+2))"');
+    await until('command output', async () => (await screen()).includes('sum-42'));
+  });
+
+  await step(`${MOD}+number switches tabs`, async () => {
+    await page.keyboard.press(`${MOD}+Shift+T`);
+    await page.keyboard.press(`${MOD}+Shift+T`);
+    assert.equal(await tabs(), 3);
+    for (const n of [1, 3, 2, 1]) {
+      await page.keyboard.press(`${MOD}+${n}`);
+      assert.equal(await activeIndex(), n);
+    }
+    await page.keyboard.press(`${MOD}+7`);
+    assert.equal(await activeIndex(), 1);
+    assert.ok((await screen()).includes('sum-42'), 'the first tab kept its contents');
+  });
+
+  await step('the zoom badge shows in the bottom-right corner, then fades', async () => {
+    await page.keyboard.press(`${MOD}+=`);
+    await page.keyboard.press(`${MOD}+=`);
+    assert.equal(await page.locator('#zoom').textContent(), '115%');
+    const [badge, view] = await page.evaluate(() => [document.querySelector('#zoom').getBoundingClientRect().toJSON(), { w: innerWidth, h: innerHeight }]);
+    assert.ok(view.w - badge.right < 40 && view.h - badge.bottom < 40);
+    await page.screenshot({ path: path.join(out, 'zoom.png') });
+    await page.keyboard.press(`${MOD}+0`);
+    assert.equal(await page.locator('#zoom').textContent(), '100%');
+    await page.waitForSelector('#zoom', { state: 'hidden', timeout: 5000 });
+  });
+
+  await step('a folder visited with cd appears in recents and opens as a workspace', async () => {
+    await type(`cd "${repo}"`);
+    await until('the folder to be recorded', () => page.evaluate(async (p) => (await window.host.recent()).some((r) => r.toLowerCase() === p.toLowerCase()), repo));
+    await page.keyboard.press(`${MOD}+Shift+O`);
+    await page.keyboard.type('myproj');
+    await page.screenshot({ path: path.join(out, 'recent.png') });
+    await page.keyboard.press('Enter');
+    await until('the workspace', async () => (await page.locator('.workspace.active b').textContent()) === 'my project');
+    await page.keyboard.press(`${SPACE}+1`);
+    assert.equal(await page.locator('.workspace.active b').textContent(), 'Home');
+    await page.keyboard.press(`${SPACE}+2`);
+    assert.equal(await page.locator('.workspace.active b').textContent(), 'my project');
+  });
+
+  await step('modifier-click on a .md path opens it rendered, with Mermaid', async () => {
+    await until('a prompt', async () => (await screen()).trim());
+    await type('echo "wrote docs/plan.md ok"');
+    await until('the path', async () => (await screen()).includes('\nwrote docs/plan.md ok'));
+    await clickText('docs/plan.md');
+    assert.equal(await page.locator('.markdown').count(), 0, 'a plain click must not open it');
+    await clickText('docs/plan.md', MOD);
+    await page.waitForSelector('.markdown h1', { timeout: 10000 });
+    assert.equal(await page.locator('.markdown h1').textContent(), 'The plan');
+    await page.waitForSelector('.markdown .mermaid svg', { timeout: 20000 });
+    assert.equal(await page.evaluate(() => window.pwned), undefined);
+    await page.screenshot({ path: path.join(out, 'markdown.png') });
+  });
+
+  await step('the viewer reloads when the file changes', async () => {
+    fs.appendFileSync(plan, '\n## Added later\n');
+    await page.waitForSelector('.markdown h2:has-text("Added later")', { timeout: 10000 });
+  });
+
+  await step('links open in the default browser, not in the app', async () => {
+    const before = page.url();
+    await page.locator('.markdown a:has-text("site")').click();
+    await page.keyboard.press(`${MOD}+1`);
+    await type('echo "see https://example.com/from-terminal now"');
+    await until('the link', async () => (await screen()).includes('\nsee https://example.com/from-terminal now'));
+    await clickText('https://example.com/from-terminal', MOD);
+    const opened = await until('links to open', () => app.evaluate(() => global.openedUrls.length >= 2 && global.openedUrls));
+    assert.deepEqual(opened, ['https://example.com/docs', 'https://example.com/from-terminal']);
+    assert.equal(page.url(), before);
+  });
+
+  await step('an absolute path with spaces opens', async () => {
+    if (!isWin) return;
+    await page.keyboard.press(`${MOD}+2`);
+    await page.keyboard.press(`${MOD}+Shift+W`);
+    await type('Resolve-Path docs/next.md | % Path');
+    await until('the path', async () => (await screen()).includes('next.md\n'));
+    await clickText('next.md', MOD);
+    await page.waitForSelector('.markdown h1:has-text("Next page")', { timeout: 10000 });
+    await page.keyboard.press(`${MOD}+1`);
+  });
+
+  await step('splits open side by side and keep their own tabs', async () => {
+    await page.keyboard.press(`${MOD}+Shift+D`);
+    assert.equal(await page.locator('.pane').count(), 2);
+    await until('a prompt', async () => (await screen()).trim());
+    await type('echo right-pane');
+    await until('output', async () => (await screen()).includes('\nright-pane'));
+    await page.keyboard.press(`${MOD}+Alt+ArrowLeft`);
+    assert.ok((await screen()).includes('from-terminal'));
+    await page.screenshot({ path: path.join(out, 'split.png') });
+  });
+
+  await step('an agent notification marks its tab', async () => {
+    await page.keyboard.press(`${MOD}+Shift+T`);
+    const count = await tabs();
+    await until('a prompt', async () => (await screen()).trim());
+    await type(isWin
+      ? 'sleep 2; Write-Host "$([char]27)]777;notify;Claude;Needs you$([char]7)"'
+      : "sleep 2; printf '\\033]777;notify;Claude;Needs you\\007'");
+    await page.keyboard.press(`${MOD}+1`);
+    await page.waitForSelector('.pane.focused .tab.unread', { timeout: 10000 });
+    await page.keyboard.press(`${MOD}+${count}`);
+    assert.equal(await page.locator('.tab.unread').count(), 0);
+  });
+
+  await step('workspaces come back after a restart', async () => {
+    const before = await page.evaluate(() => [...document.querySelectorAll('.workspace b, .pane')].length);
+    await page.waitForTimeout(800);
+    await app.close();
+    await launch();
+    assert.equal(await page.locator('.workspace.active b').textContent(), 'my project');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('.workspace b, .pane')].length), before);
+    await until('a prompt', async () => (await screen()).trim());
+    await type('git rev-parse --show-prefix; echo "in-repo"');
+    await until('output', async () => (await screen()).includes('\nin-repo'));
+    assert.ok(!(await screen()).includes('not a git repository'));
+  });
+  console.log('all passed');
+} finally {
+  await app?.close().catch(() => {});
+  try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch (error) { console.warn(error.message); }
+}

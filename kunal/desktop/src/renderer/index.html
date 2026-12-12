@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: https: data:; font-src 'self' data:">
+<title>kunal-cmux</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<aside id="sidebar">
+  <div id="workspaces" role="listbox" aria-label="Workspaces"></div>
+  <div id="actions">
+    <button id="open-folder">Open folder</button>
+    <button id="open-recent">Recent</button>
+  </div>
+</aside>
+<main id="stage"></main>
+<div id="zoom" role="status" hidden></div>
+<dialog id="picker" aria-label="Open recent folder">
+  <input id="picker-input" type="text" placeholder="Open a recent folder" spellcheck="false" autocomplete="off" aria-label="Filter recent folders">
+  <div id="picker-list"></div>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
