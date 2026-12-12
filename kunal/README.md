@@ -21,7 +21,7 @@ A stripped-down fork of [cmux](https://github.com/manaflow-ai/cmux): the termina
 
 ```bash
 xcodebuild -downloadComponent MetalToolchain   # once
-kunal/build.sh --launch
+kunal/build.sh                                      # installs /Applications/kunal-cmux.app
 ```
 
 ## Update from upstream
