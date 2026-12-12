@@ -6,7 +6,10 @@ let diagramCount = 0;
 
 async function loadMermaid() {
   mermaidModule ??= import('mermaid').then(({ default: mermaid }) => {
-    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'dark', fontFamily: 'system-ui, "Segoe UI", sans-serif' });
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', fontFamily: 'system-ui, "Segoe UI", sans-serif', themeVariables: {
+      darkMode: true, useGradient: false, background: '#1e1e1e', mainBkg: '#2a2a2a', primaryColor: '#2a2a2a', primaryTextColor: '#f0f0f0', primaryBorderColor: '#6d6d6d', nodeBorder: '#6d6d6d',
+      secondaryColor: '#24364d', tertiaryColor: '#262626', lineColor: '#a8a8a8', textColor: '#e4e4e4',
+    } });
     return mermaid;
   });
   return mermaidModule;

@@ -44,6 +44,8 @@ let app; let page;
 async function launch() {
   app = await electron.launch(executablePath ? { executablePath, env } : { args: ['.'], env });
   page = await app.firstWindow();
+  // Other windows may take the real focus while this runs.
+  await (await page.context().newCDPSession(page)).send('Emulation.setFocusEmulationEnabled', { enabled: true });
   page.on('pageerror', (error) => { console.error('page error:', error); process.exitCode = 1; });
   await page.waitForSelector('body[data-ready]');
 }
@@ -193,7 +195,9 @@ try {
     await type('echo "see https://example.com/from-terminal now"');
     await until('the link', async () => (await screen()).includes('\nsee https://example.com/from-terminal now'));
     await clickText('https://example.com/from-terminal', MOD);
-    const opened = await until('links to open', () => app.evaluate(() => global.openedUrls.length >= 2 && global.openedUrls));
+    const opened = await until('links to open', () => app.evaluate(() => global.openedUrls.length >= 2 && global.openedUrls)).catch(async (error) => {
+      throw new Error(`${error.message}\nopened: ${await app.evaluate(() => global.openedUrls)}`);
+    });
     assert.deepEqual(opened, ['https://example.com/docs', 'https://example.com/from-terminal']);
     assert.equal(page.url(), before);
   });
