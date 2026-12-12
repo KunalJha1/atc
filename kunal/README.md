@@ -35,14 +35,23 @@ git rebase --onto upstream/main snapshot kunal/setup
 
 ## Windows
 
-The cmux app is macOS only. On Windows, `kunal/windows/install.ps1` sets up cmux's terminal version inside WSL 2 and adds a "kunal-cmux" profile with the airplane icon to Windows Terminal. It needs WSL 2 with Node.js 18 or newer.
+The cmux app is macOS only, so Windows has its own app in `desktop/` with the same workflow. Download `kunal-cmux-setup.exe` from this repository's Releases page, run it, then open **kunal-cmux** from the Start menu. The installer is not code-signed, so Windows SmartScreen warns the first time: choose **More info**, then **Run anyway**.
 
-| On Mac | On Windows |
-| --- | --- |
-| Cmd+1-9 switches tabs | Alt+1-9 |
-| `recent` or the command palette | `recent` or Alt+R |
-| Cmd-click opens links in the browser | Ctrl-click |
-| Zoom with Cmd+= and Cmd+- | Ctrl+= and Ctrl+-, no percentage badge |
-| Rendered Markdown and Mermaid | Not available |
+| | Mac (cmux) | Windows |
+| --- | --- | --- |
+| Switch tabs in the pane | Cmd+1-9 | Ctrl+1-9 |
+| Switch workspaces | Ctrl+1-9 | Alt+1-9 |
+| New tab / close tab | Cmd+T / Cmd+W | Ctrl+Shift+T / Ctrl+Shift+W |
+| Split right / down | Cmd+D / Cmd+Shift+D | Ctrl+Shift+D / Ctrl+Shift+E |
+| Move between panes | Cmd+Option+arrows | Ctrl+Alt+arrows |
+| Recent folders | Cmd+Shift+P, "Open Recent Folder" | Ctrl+Shift+O |
+| Open a folder | Cmd+O | Ctrl+Shift+N |
+| Show or hide the sidebar | Cmd+B | Ctrl+Shift+B |
+| Zoom, with the percentage badge | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
+| Open a link in the browser, or a `.md` path rendered | Cmd-click | Ctrl-click |
+
+Tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell. To use another shell, close the app and set `"shell"` in `%APPDATA%\kunal-cmux\state.json`, for example `{ "file": "wsl.exe", "args": [] }`.
+
+To work on the app: `cd kunal/desktop && npm install && npm start`. `npm test` drives the real app end to end. Every push builds the installer, installs it on Windows and runs the same test there before publishing.
 
 Licensed under the same terms as cmux; see [LICENSE](../LICENSE).
