@@ -14,7 +14,7 @@
   "computerUse": { "showInMenuBar": false },
   "notifications": { "showInMenuBar": false },
 
-  // Links open in the default macOS browser, not inside cmux
+  // Links open in the default macOS browser, not inside the app
   "browser": {
     "openTerminalLinksInCmuxBrowser": false,
     "interceptTerminalOpenCommandInCmuxBrowser": false
@@ -39,7 +39,7 @@
       "name": "Open Recent Folder",
       "description": "Pick a recently used folder and open it as a workspace",
       "keywords": ["recent", "folder", "project", "open"],
-      "command": "cmux-recent"
+      "command": "atc-recent"
     }
   ]
 }

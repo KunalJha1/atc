@@ -404,7 +404,7 @@ function drawChrome() {
     item.addEventListener('click', () => selectWorkspace(workspace));
     return item;
   }));
-  document.title = `${current.name} - kunal-cmux`;
+  document.title = `${current.name} - ATC`;
 }
 
 function render() {

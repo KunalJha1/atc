@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds kunal-cmux and installs it in /Applications, beside the stock cmux.
+# Builds ATC and installs it in /Applications, beside the stock cmux.
 # With --dev, builds the developer version instead and leaves it uninstalled;
 # further arguments go to scripts/reload.sh, for example --launch.
 #
@@ -27,8 +27,8 @@ if [[ "${1:-}" == --dev ]]; then
     --cmux-tui-manifest-url "https://files.cmux.com/cmux-tui/$tui/manifest.json" "$@"
 fi
 
-name=kunal-cmux
-bundle=com.cmuxterm.app.staging.kunal
+name=ATC
+bundle=com.cmuxterm.app.staging.atc
 derived="$HOME/Library/Developer/Xcode/DerivedData/kunal-cmux-release"
 target="/Applications/$name.app"
 
@@ -38,7 +38,7 @@ if pgrep -qf "$target/Contents/MacOS/"; then
 fi
 
 # Build for this Mac only, signed locally: cmux's entitlements belong to its Apple team.
-config="$(mktemp -t kunal-cmux).xcconfig"
+config="$(mktemp -t atc).xcconfig"
 trap 'rm -f "$config" "${config%.xcconfig}"' EXIT
 printf 'ARCHS = %s\nONLY_ACTIVE_ARCH = YES\nCMUX_SKIP_ZIG_BUILD = 1\nCODE_SIGN_ENTITLEMENTS =\n' "$(uname -m)" > "$config"
 
@@ -48,13 +48,22 @@ defaults write "$bundle" SUAutomaticallyUpdate -bool false
 defaults write "$bundle" cmux.sparkle.automaticChecksMigration.v2 -bool true
 
 XCODE_XCCONFIG_FILE="$config" ./scripts/reloads.sh \
-  --tag kunal --name "$name" --bundle-id "$bundle" --derived-data "$derived"
+  --tag atc --name "$name" --bundle-id "$bundle" --derived-data "$derived"
 
-# reloads.sh opens the build it just made; install that copy instead.
+# reloads.sh opens the build it just made; install a renamed copy instead.
 built="$derived/Build/Products/Release/$name.app"
-osascript -e "tell application id \"$bundle\" to quit" >/dev/null 2>&1 || true
-for _ in {1..20}; do pgrep -qf "$built/Contents/MacOS/" || break; sleep 0.5; done
+for _ in {1..20}; do
+  osascript -e "tell application id \"$bundle\" to quit" >/dev/null 2>&1 || true
+  pgrep -qf "$built/Contents/MacOS/" || break
+  sleep 0.5
+done
+pkill -f "$built/Contents/MacOS/" || true
+./kunal/rebrand.py "$built" "$name"
+codesign --force --sign - --timestamp=none "$built"
+codesign --verify --deep "$built"
 rm -rf "$target"
 ditto "$built" "$target"
-codesign --verify --deep "$target"
+# Leave one copy for Spotlight and Launch Services to find.
+rm -rf "$built"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$target"
 echo "Installed $target"

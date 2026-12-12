@@ -1,16 +1,21 @@
 #!/bin/zsh
-# Installs the kunal-cmux config and recent-folders picker for the current user.
+# Installs the ATC config and recent-folders picker for the current user.
 set -euo pipefail
 here="${0:A:h}"
-mkdir -p ~/.config/cmux ~/.local/bin ~/.local/share/cmux-recent
+mkdir -p ~/.config/cmux ~/.local/bin ~/.local/share/atc-recent
+
+# The list used to live under another name.
+old=~/.local/share/cmux-recent
+[[ -f $old/dirs && ! -f ~/.local/share/atc-recent/dirs ]] && mv $old/*(.N) ~/.local/share/atc-recent/ && rmdir $old
+rm -f ~/.local/bin/cmux-recent
 
 cfg=~/.config/cmux/cmux.json
 [[ -f "$cfg" ]] && cp "$cfg" "$cfg.$(date +%Y%m%d-%H%M%S).bak"
 cp "$here/cmux.json" "$cfg"
 cp "$here/recent.zsh" ~/.config/cmux/recent.zsh
-install -m 755 "$here/bin/cmux-recent" ~/.local/bin/cmux-recent
+install -m 755 "$here/bin/atc-recent" ~/.local/bin/atc-recent
 
 line='[ -f ~/.config/cmux/recent.zsh ] && source ~/.config/cmux/recent.zsh'
-grep -qxF -- "$line" ~/.zshrc 2>/dev/null || printf '\n# cmux recent folders\n%s\n' "$line" >> ~/.zshrc
+grep -qxF -- "$line" ~/.zshrc 2>/dev/null || printf '\n# ATC recent folders\n%s\n' "$line" >> ~/.zshrc
 
-echo "Installed. Press Cmd+Shift+, in cmux to reload the config."
+echo "Installed. Press Cmd+Shift+, in ATC to reload the config."

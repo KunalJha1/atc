@@ -120,7 +120,7 @@ extension ContentView {
                         defaultValue: "Claude Code Teams"
                     )
                 },
-                subtitle: { _ in "cmux claude-teams" },
+                subtitle: { _ in "atc claude-teams" },
                 keywords: ["claude", "claude-teams", "teams", "agent", "launcher"],
                 when: canLaunchFromCurrentWorkspace
             ))
@@ -134,7 +134,7 @@ extension ContentView {
                         defaultValue: "Codex Teams"
                     )
                 },
-                subtitle: { _ in "cmux codex-teams" },
+                subtitle: { _ in "atc codex-teams" },
                 keywords: ["codex", "codex-teams", "teams", "agent", "launcher"],
                 when: canLaunchFromCurrentWorkspace
             ))
@@ -151,7 +151,7 @@ extension ContentView {
                         defaultValue: "oh-my-opencode"
                     )
                 },
-                subtitle: { _ in "cmux omo" },
+                subtitle: { _ in "atc omo" },
                 keywords: ["opencode", "omo", "agent", "launcher"],
                 when: canLaunchFromCurrentWorkspace
             ))

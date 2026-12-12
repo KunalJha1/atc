@@ -17,7 +17,7 @@ const out = path.resolve('test/out');
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 
-const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.homedir(), '.kunal-cmux-test-')));
+const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.homedir(), '.atc-test-')));
 const repo = path.join(root, 'my project');
 fs.mkdirSync(path.join(repo, 'docs'), { recursive: true });
 execFileSync('git', ['init', '-q', repo]);
@@ -39,7 +39,7 @@ fs.mkdirSync(older); fs.mkdirSync(newer);
 vscodeOpened(older);
 
 const executablePath = process.argv[2];
-const env = { ...process.env, KUNAL_CMUX_DATA: path.join(root, 'data'), KUNAL_CMUX_TEST: '1', KUNAL_CMUX_VSCODE_DB: vscodeDb };
+const env = { ...process.env, ATC_DATA: path.join(root, 'data'), ATC_TEST: '1', ATC_VSCODE_DB: vscodeDb };
 let app; let page;
 async function launch() {
   app = await electron.launch(executablePath ? { executablePath, env } : { args: ['.'], env });

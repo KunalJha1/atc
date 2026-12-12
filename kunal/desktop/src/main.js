@@ -13,7 +13,7 @@ const icon = path.join(__dirname, 'icon.png');
 const MARKDOWN = /\.(md|markdown|mdx|mkd)$/i;
 const MAX_RECENT = 60;
 
-if (process.env.KUNAL_CMUX_DATA) app.setPath('userData', process.env.KUNAL_CMUX_DATA);
+if (process.env.ATC_DATA) app.setPath('userData', process.env.ATC_DATA);
 app.setAppUserModelId('io.github.kunaljha1.kunal-cmux');
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -71,7 +71,7 @@ function addRecent(dir) {
 /** VS Code's recent local folders, newest first. Its database is only ever read. */
 function vscodeRecent() {
   // VS Code has kept the list in both places.
-  const files = process.env.KUNAL_CMUX_VSCODE_DB ? [process.env.KUNAL_CMUX_VSCODE_DB] : [
+  const files = process.env.ATC_VSCODE_DB ? [process.env.ATC_VSCODE_DB] : [
     path.join(os.homedir(), '.vscode-shared', 'sharedStorage', 'state.vscdb'),
     path.join(app.getPath('appData'), 'Code', 'User', 'globalStorage', 'state.vscdb'),
   ];
@@ -146,7 +146,7 @@ ipcMain.handle('term:create', (_event, { id, cwd, cols, rows }) => {
   if (terminals.has(id)) return;
   const dir = cwd && isDirectory(cwd) ? cwd : os.homedir();
   const { file, args } = shellCommand();
-  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'kunal-cmux' };
+  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'ATC' };
   delete env.ELECTRON_RUN_AS_NODE;
   const proc = pty.spawn(file, args, { name: 'xterm-256color', cols, rows, cwd: dir, env });
   terminals.set(id, { proc, cwd: dir });
@@ -231,10 +231,10 @@ function openExternal(url) {
   let parsed;
   try { parsed = new URL(url); } catch { return; }
   if (!['http:', 'https:', 'mailto:'].includes(parsed.protocol)) return;
-  if (process.env.KUNAL_CMUX_TEST) openedUrls.push(parsed.href);
+  if (process.env.ATC_TEST) openedUrls.push(parsed.href);
   else shell.openExternal(parsed.href);
 }
-if (process.env.KUNAL_CMUX_TEST) global.openedUrls = openedUrls;
+if (process.env.ATC_TEST) global.openedUrls = openedUrls;
 ipcMain.on('open:url', (_event, url) => openExternal(url));
 
 // ---------- everything else ----------
@@ -276,7 +276,7 @@ function createWindow() {
     ...state.bounds,
     minWidth: 560,
     minHeight: 360,
-    title: 'kunal-cmux',
+    title: 'ATC',
     icon,
     backgroundColor: '#0f1115',
     show: false,
@@ -292,13 +292,13 @@ function createWindow() {
   win.on('close', () => { state.bounds = win.getNormalBounds(); writeState(); });
   win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (event) => event.preventDefault());
-  win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), process.env.KUNAL_CMUX_TEST ? { query: { test: '1' } } : {});
+  win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), process.env.ATC_TEST ? { query: { test: '1' } } : {});
 }
 
 // Every shortcut belongs to the renderer; macOS still needs an Edit menu.
 Menu.setApplicationMenu(isMac
   ? Menu.buildFromTemplate([
-    { label: 'kunal-cmux', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'quit' }] },
+    { label: 'ATC', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'quit' }] },
     { label: 'Edit', submenu: [{ role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
   ])
   : null);

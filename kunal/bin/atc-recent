@@ -1,11 +1,11 @@
 #!/bin/zsh
-# cmux-recent: VS Code-style "Open Recent" for cmux.
-#   cmux-recent            pick a recent folder and open it as a cmux workspace
-#   cmux-recent add DIR    record DIR (git root if inside a repo)
-#   cmux-recent list       print recent folders, newest first
-#   cmux-recent rm DIR     forget DIR
+# atc-recent: VS Code-style "Open Recent" for ATC.
+#   atc-recent            pick a recent folder and open it as a workspace
+#   atc-recent add DIR    record DIR (git root if inside a repo)
+#   atc-recent list       print recent folders, newest first
+#   atc-recent rm DIR     forget DIR
 # Folders opened in VS Code are included. Its list is only ever read.
-DB="$HOME/.local/share/cmux-recent/dirs"
+DB="$HOME/.local/share/atc-recent/dirs"
 MAX=60
 VSCODE_SEEN="${DB:h}/vscode"
 touch "$DB"
@@ -73,7 +73,7 @@ case "$1" in
       [[ "$n" == <-> && $n -ge 1 && $n -le ${#dirs} ]] || exit 0
       pick="${dirs[$n]}"
     fi
-    cmux-recent add "$pick"
+    atc-recent add "$pick"
     cmux "$pick"
     ;;
 esac

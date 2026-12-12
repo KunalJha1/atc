@@ -1,11 +1,12 @@
-# kunal-cmux
+# ATC
 
-A stripped-down fork of [cmux](https://github.com/manaflow-ai/cmux): the terminal, without the account, cloud and upgrade extras.
+Air traffic control for coding agents. A stripped-down fork of [cmux](https://github.com/manaflow-ai/cmux): the terminal, without the account, cloud and upgrade extras.
 
 **App changes** (branch `kunal/setup`)
 
 - The sidebar footer has no account, mobile, help, cloud, upgrade or update buttons.
 - Zooming a terminal shows its zoom level in the bottom-right corner.
+- The app is called ATC everywhere, in every language. `kunal/rebrand.py` renames each build, so text that arrives from upstream is covered. Commands are `atc ...`; the config file stays `~/.config/cmux/cmux.json`, which the app expects.
 - The app icon is an airplane. `kunal/icon/install-icons.sh` redraws it at every size.
 
 **Setup** (`kunal/install.sh`)
@@ -22,7 +23,7 @@ A stripped-down fork of [cmux](https://github.com/manaflow-ai/cmux): the termina
 
 ```bash
 xcodebuild -downloadComponent MetalToolchain   # once
-kunal/build.sh                                      # installs /Applications/kunal-cmux.app
+kunal/build.sh                                      # installs /Applications/ATC.app
 ```
 
 ## Update from upstream
@@ -36,9 +37,9 @@ git rebase --onto upstream/main snapshot kunal/setup
 
 ## Windows
 
-The cmux app is macOS only, so Windows has its own app in `desktop/` with the same workflow. Download `kunal-cmux-setup.exe` from this repository's Releases page, run it, then open **kunal-cmux** from the Start menu. The installer is not code-signed, so Windows SmartScreen warns the first time: choose **More info**, then **Run anyway**.
+The Mac app is macOS only, so Windows has its own app in `desktop/` with the same workflow. Download `ATC-setup.exe` from this repository's Releases page, run it, then open **ATC** from the Start menu. The installer is not code-signed, so Windows SmartScreen warns the first time: choose **More info**, then **Run anyway**.
 
-| | Mac (cmux) | Windows |
+| | Mac | Windows |
 | --- | --- | --- |
 | Switch tabs in the pane | Cmd+1-9 | Ctrl+1-9 |
 | Switch workspaces | Ctrl+1-9 | Alt+1-9 |
@@ -51,7 +52,7 @@ The cmux app is macOS only, so Windows has its own app in `desktop/` with the sa
 | Zoom, with the percentage badge | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
 | Open a link in the browser, or a `.md` path rendered | Cmd-click or Ctrl-click | Ctrl-click |
 
-Tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell. To use another shell, close the app and set `"shell"` in `%APPDATA%\kunal-cmux\state.json`, for example `{ "file": "wsl.exe", "args": [] }`.
+Tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell. To use another shell, close the app and set `"shell"` in `%APPDATA%\ATC\state.json`, for example `{ "file": "wsl.exe", "args": [] }`.
 
 To work on the app: `cd kunal/desktop && npm install && npm start`. `npm test` drives the real app end to end. Every push builds the installer, installs it on Windows and runs the same test there before publishing.
 

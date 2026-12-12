@@ -33,11 +33,11 @@ jobs:
       - name: Install
         shell: pwsh
         run: |
-          Start-Process -Wait .\release\kunal-cmux-setup.exe -ArgumentList '/S'
-          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter kunal-cmux.exe | Select-Object -First 1
-          if (-not $exe) { throw 'The installer did not install kunal-cmux.exe' }
+          Start-Process -Wait .\release\ATC-setup.exe -ArgumentList '/S'
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter ATC.exe | Select-Object -First 1
+          if (-not $exe) { throw 'The installer did not install ATC.exe' }
           "EXE=$($exe.FullName)" >> $env:GITHUB_ENV
-          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter 'kunal-cmux*.lnk' | ForEach-Object { "Start menu: $($_.Name)" }
+          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter 'ATC*.lnk' | ForEach-Object { "Start menu: $($_.Name)" }
       - run: node test/e2e.mjs "$EXE"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -51,5 +51,5 @@ jobs:
         run: |
           tag="desktop-v$(node -p 'require("./package.json").version')"
           gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            || gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "kunal-cmux for Windows" --notes "Download and run kunal-cmux-setup.exe."
-          gh release upload "$tag" release/kunal-cmux-setup.exe --clobber -R "$GITHUB_REPOSITORY"
+            || gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ATC for Windows" --notes "Download and run ATC-setup.exe."
+          gh release upload "$tag" release/ATC-setup.exe --clobber -R "$GITHUB_REPOSITORY"
