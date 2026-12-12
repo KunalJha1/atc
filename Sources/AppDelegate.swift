@@ -16550,8 +16550,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 return true
             }
         }
-        // Configured split actions.
-        if matchConfiguredShortcut(event: event, action: .splitRight) {
+        // Configured split actions. Cmd+Right also splits while a terminal has
+        // focus; text fields and viewers keep it for moving to the line's end.
+        let isTerminalCommandRight = event.keyCode == 124
+            && event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
+            && (resolvedShortcutEventWindow(event) ?? shortcutRoutingActiveWindow)?.firstResponder is GhosttyNSView
+        // Holding it down must not keep splitting.
+        if isTerminalCommandRight, event.isARepeat { return true }
+        if isTerminalCommandRight || matchConfiguredShortcut(event: event, action: .splitRight) {
 #if DEBUG
             cmuxDebugLog("shortcut.action name=splitRight \(debugShortcutRouteSnapshot(event: event))")
 #endif
