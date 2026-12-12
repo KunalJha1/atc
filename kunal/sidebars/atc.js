@@ -624,6 +624,11 @@ function workspaceMenu(w) {
       cmux("workspace.action", { action: w()?.pinned ? "unpin" : "pin", workspace_id: w().id })),
     Button(() => (w()?.unread > 0 ? "Mark as Read" : "Mark as Unread"), () =>
       cmux("workspace.action", { action: w()?.unread > 0 ? "mark_read" : "mark_unread", workspace_id: w().id })),
+    Button(() => (count() > 1 ? "Copy " + count() + " Paths" : "Copy Path"), () => {
+      const ids = bulkIds(w());
+      const paths = visibleWorkspaces().filter((x) => ids.includes(x.id)).map((x) => x.directory).filter(Boolean);
+      if (paths.length) clipboard.write(paths.join("\n"));
+    }),
     Divider(),
     Menu("Move", [
       Button("Move Up", act("move_up")),

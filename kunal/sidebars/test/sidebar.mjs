@@ -7,6 +7,7 @@ import vm from 'node:vm';
 const read = (path) => fs.readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
 const nodes = new Map();
 const calls = [];
+const copied = [];
 let root;
 let clock = 1000;
 const context = vm.createContext({
@@ -23,7 +24,7 @@ const context = vm.createContext({
   },
   __host_action(json) { calls.push(JSON.parse(json)); },
   __host_log: console.log,
-  __host_clipboardWrite: () => false,
+  __host_clipboardWrite: (text) => { copied.push(text); return true; },
 });
 vm.runInContext(read('Packages/macOS/CmuxSwiftRenderUI/Sources/CmuxSwiftRenderUI/Resources/SidebarRuntime.js'), context);
 context.clockNow = () => clock;
@@ -93,4 +94,11 @@ assert.ok(!shown().includes('↳ Read the code'), 'the viewer is not listed as a
 calls.length = 0;
 click('Read the code');
 assert.ok(JSON.stringify(calls).includes('s9') && !JSON.stringify(calls).includes('surface.create'), 'clicking again goes back to it');
-console.log('ok - robot colors, totals, folding, and opening subagents');
+
+// Right-clicking a workspace offers its full path, not the shortened one shown.
+const { path: above } = find('Hangar');
+const menu = above.toReversed().flatMap((n) => n.children.map((id) => nodes.get(id))).find((n) => n.type === 'contextMenu');
+const copy = menu.children.map((id) => nodes.get(id)).find((n) => n.props.text === 'Copy Path');
+context.__dispatch(copy.id, 'tap', '{}');
+assert.deepEqual(copied, ['/Users/me/hangar']);
+console.log('ok - robot colors, totals, folding, copying a path, and opening subagents');
