@@ -1,0 +1,45 @@
+{
+  "$schema": "https://raw.githubusercontent.com/manaflow-ai/cmux/main/web/data/cmux.schema.json",
+  "schemaVersion": 1,
+
+  // Core terminal only
+  "app": {
+    "sendAnonymousTelemetry": false,
+    // Cmd-click a path: .md opens the rendered viewer (Mermaid + live reload)
+    "openMarkdownInCmuxViewer": true,
+    "openSupportedFilesInCmux": true
+  },
+  "chief": { "enabled": false },
+  "cloud": { "beta": { "machines": { "enabled": false } } },
+  "computerUse": { "showInMenuBar": false },
+  "notifications": { "showInMenuBar": false },
+
+  // Links open in the default macOS browser, not inside cmux
+  "browser": {
+    "openTerminalLinksInCmuxBrowser": false,
+    "interceptTerminalOpenCommandInCmuxBrowser": false
+  },
+  "sidebar": {
+    "openPullRequestLinksInCmuxBrowser": false,
+    "openPortLinksInCmuxBrowser": false
+  },
+
+  "shortcuts": {
+    "bindings": {
+      "newCloudWorkspace": "",
+      "newCloudMachine": "",
+      // Cmd+1..9 = tabs at the top of the pane, Ctrl+1..9 = workspaces
+      "selectSurfaceByNumber": "cmd+1",
+      "selectWorkspaceByNumber": "ctrl+1"
+    }
+  },
+
+  "commands": [
+    {
+      "name": "Open Recent Folder",
+      "description": "Pick a recently used folder and open it as a workspace",
+      "keywords": ["recent", "folder", "project", "open"],
+      "command": "cmux-recent"
+    }
+  ]
+}

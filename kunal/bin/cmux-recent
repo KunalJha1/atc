@@ -1,0 +1,45 @@
+#!/bin/zsh
+# cmux-recent: VS Code-style "Open Recent" for cmux.
+#   cmux-recent            pick a recent folder and open it as a cmux workspace
+#   cmux-recent add DIR    record DIR (git root if inside a repo)
+#   cmux-recent list       print recent folders, newest first
+#   cmux-recent rm DIR     forget DIR
+DB="$HOME/.local/share/cmux-recent/dirs"
+MAX=40
+touch "$DB"
+
+_root() { git -C "$1" rev-parse --show-toplevel 2>/dev/null || print -r -- "$1"; }
+
+_list() {
+  local -a seen; local d
+  while IFS= read -r d; do
+    [[ -d "$d" && ${seen[(Ie)$d]} -eq 0 ]] && { seen+=("$d"); print -r -- "$d"; }
+  done < "$DB"
+}
+
+case "$1" in
+  add)
+    local d="$(_root "${2:-$PWD}")"
+    [[ "$d" == "$HOME" || "$d" == "/" || "$d" == /private/* || "$d" == /tmp* ]] && exit 0
+    { print -r -- "$d"; grep -vxF -- "$d" "$DB"; } | head -n $MAX > "$DB.tmp" && mv "$DB.tmp" "$DB"
+    ;;
+  list) _list ;;
+  rm) grep -vxF -- "${2:A}" "$DB" > "$DB.tmp"; mv "$DB.tmp" "$DB" ;;
+  *)
+    local -a dirs; dirs=("${(@f)$(_list)}")
+    [[ -z "${dirs[1]}" ]] && { echo "No recent folders yet. cd into some projects first."; exit 0; }
+    local pick
+    if command -v fzf >/dev/null; then
+      pick=$(printf '%s\n' "${dirs[@]}" | sed "s|^$HOME|~|" | fzf --height=50% --reverse --prompt='Open recent > ') || exit 0
+      pick="${pick/#\~/$HOME}"
+    else
+      local i=1
+      for d in "${dirs[@]}"; do printf '%3d  %s\n' $i "${d/#$HOME/~}"; ((i++)); done
+      printf '\nOpen which? (number, Enter to cancel): '; read -r n
+      [[ "$n" == <-> && $n -ge 1 && $n -le ${#dirs} ]] || exit 0
+      pick="${dirs[$n]}"
+    fi
+    cmux-recent add "$pick"
+    cmux "$pick"
+    ;;
+esac

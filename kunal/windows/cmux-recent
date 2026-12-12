@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# cmux-recent for the Linux/WSL terminal version of cmux.
+#   cmux-recent            pick a recent folder and open it as a workspace
+#   cmux-recent add [DIR]  record DIR (git root if inside a repo)
+#   cmux-recent list       print recent folders, newest first
+#   cmux-recent open DIR   open DIR as a workspace
+set -u
+tilde="~"
+db="$HOME/.local/share/cmux-recent/dirs"
+mkdir -p "${db%/*}"; touch "$db"
+
+list() { while IFS= read -r d; do [[ -n "$d" && -d "$d" ]] && printf '%s\n' "$d"; done < "$db"; }
+
+add() {
+  local d; d="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$1")"
+  [[ "$d" == "$HOME" || "$d" == / || "$d" == /tmp* ]] && return 0
+  local tmp; tmp="$(mktemp "$db.XXXXXX")"
+  { printf '%s\n' "$d"; grep -vxF -- "$d" "$db"; } | head -n 40 > "$tmp"
+  mv "$tmp" "$db"
+}
+
+open_dir() {
+  local name; name="$(basename "$1")"
+  add "$1"
+  local id; id="$(cmux --json workspace create --name "$name" --empty | grep -oE '"(workspace_)?id": *"[^"]+"' | head -1 | sed -E 's/.*"([^"]+)"$/\1/')"
+  [[ -n "$id" ]] || { echo "Could not create a workspace. Is cmux running?" >&2; return 1; }
+  cmux --quiet workspace "$id" run -- bash -c 'cd -- "$1" && exec "${SHELL:-bash}" -l' _ "$1"
+  cmux --quiet workspace "$id" focus
+}
+
+case "${1:-}" in
+  add) add "${2:-$PWD}" ;;
+  list) list ;;
+  open) open_dir "$(cd -- "$2" && pwd)" ;;
+  *)
+    dirs=(); while IFS= read -r d; do dirs+=("$d"); done < <(list)
+    (( ${#dirs[@]} )) || { echo "No recent folders yet. cd into some projects first."; read -rp "Enter to close " _; exit 0; }
+    i=1; for d in "${dirs[@]}"; do printf '%3d  %s\n' "$i" "${d/#$HOME/$tilde}"; i=$((i + 1)); done
+    read -rp $'\nOpen which? (number, Enter to cancel): ' n
+    [[ "$n" =~ ^[0-9]+$ ]] && (( n >= 1 && n <= ${#dirs[@]} )) || exit 0
+    open_dir "${dirs[$((n - 1))]}"
+    ;;
+esac
