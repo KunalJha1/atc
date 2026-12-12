@@ -15,7 +15,7 @@ Air traffic control for coding agents. A stripped-down fork of [cmux](https://gi
 - Cmd+1-9 switches tabs in the pane, Ctrl+1-9 switches workspaces.
 - Cmd-click or Ctrl-click a `.md` path to open it rendered, Mermaid included. Ctrl-click anywhere else still opens the menu.
 - A workspace remembers the folder it was opened for. New tabs and splits start there, wherever the current shell has moved to. A workspace with no chosen folder follows the shell.
-- `recent`, or "Open Recent Folder" in the command palette, reopens a recent folder. Folders opened in VS Code are included; its list is read, never changed.
+- Cmd+P (Ctrl+P on Windows), or `recent` in a shell, reopens a recent folder. Folders opened in VS Code are included; its list is read, never changed.
 
 `zoom-hud/` is a standalone helper that shows the zoom level in the stock cmux app. This fork does not need it.
 
@@ -63,7 +63,7 @@ The Mac app is macOS only, so Windows has its own app in `desktop/` with the sam
 | Go to the latest alert | Cmd+Shift+U | Ctrl+Shift+U |
 | Back / forward | Cmd+[ / Cmd+] | Ctrl+[ / Ctrl+] |
 | Move between panes | Cmd+Option+arrows | Ctrl+Alt+arrows |
-| Recent folders | Cmd+Shift+P, "Open Recent Folder" | Ctrl+Shift+O |
+| Go to a workspace or recent folder | Cmd+P | Ctrl+P |
 | Open a folder | Cmd+O | Ctrl+Shift+N |
 | Show or hide the sidebar | Cmd+B | Ctrl+Shift+B |
 | Zoom, with the percentage badge | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |

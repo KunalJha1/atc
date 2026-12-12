@@ -627,7 +627,8 @@ function applyZoom() {
 
 // ---------- recent folders ----------
 
-// One list for folders and commands: { name, detail, run }.
+// One list for folders and commands: { name, path, detail, run }. The first
+// item shown of a `group` carries its label.
 let listed = [];
 let choices = [];
 let selected = 0;
@@ -647,7 +648,9 @@ function drawPicker() {
   selected = Math.min(selected, Math.max(0, choices.length - 1));
   $('picker-list').replaceChildren(...(choices.length
     ? choices.map((item, index) => el('button', { className: index === selected ? 'selected' : '', onclick: () => choose(item) },
-      el('span', { textContent: item.name }), el('small', { textContent: item.detail })))
+      el('span', { textContent: item.name }),
+      ...(item.path ? [el('small', { className: 'path', textContent: item.path })] : []),
+      el('small', { textContent: item.detail || (item.group && choices.find((c) => c.group === item.group) === item ? item.group : '') })))
     : [el('p', { textContent: 'Nothing matches.' })]));
   $('picker-list').querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
 }
@@ -659,10 +662,19 @@ function openPicker(label, items) {
   drawPicker();
   if (!$('picker').open) $('picker').showModal();
 }
+const folderItem = (path) => ({ name: baseName(path), path: tilde(path), search: path, group: 'recently opened', run: () => openFolder(path) });
+/** Open workspaces, then recent folders that are not open, like Cmd+P on the Mac. */
+async function showQuickOpen() {
+  const folders = (await host.recent()).filter((path) => !workspaces.some((w) => w.folder === path));
+  openPicker('Search workspaces and recent folders', [
+    ...workspaces.map((w) => ({ name: w.name, path: tilde(w.folder), detail: 'Workspace', search: `${w.name} ${w.folder}`, run: () => selectWorkspace(w) })),
+    ...folders.map(folderItem),
+  ]);
+}
 async function showPicker() {
   const folders = await host.recent();
   openPicker('Open a recent folder', [
-    ...folders.map((path) => ({ name: baseName(path), detail: tilde(path), search: path, run: () => openFolder(path) })),
+    ...folders.map(folderItem),
     { name: 'Open another folder…', detail: keyName('Mod+Shift+N'), always: true, run: pickFolder },
   ]);
 }
@@ -690,6 +702,7 @@ async function pickFolder() {
 }
 
 const COMMANDS = [
+  ['Go to Workspace or Recent Folder…', 'Mod+P', showQuickOpen],
   ['Open Recent Folder…', 'Mod+Shift+O', showPicker],
   ['Open Folder…', 'Mod+Shift+N', pickFolder],
   ['New Tab', 'Mod+Shift+T', newTab],
@@ -779,6 +792,7 @@ window.addEventListener('keydown', (event) => {
     if (event.shiftKey && withShift[event.code]) return run(withShift[event.code]);
   }
   if (plainMod && event.code === 'ArrowRight') return run(() => split('row'));
+  if (plainMod && event.code === 'KeyP') return run(showQuickOpen);
   if (plainMod && event.code === 'BracketLeft') return run(() => travel(-1));
   if (plainMod && event.code === 'BracketRight') return run(() => travel(1));
   if (mod(event) && event.altKey && event.key.startsWith('Arrow')) {
