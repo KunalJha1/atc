@@ -295,6 +295,45 @@ try {
     assert.equal(await page.locator('.tab.unread').count(), 0);
   });
 
+  await step('Split Workspace shows two workspaces side by side', async () => {
+    const before = await page.locator('.pane').count();
+    const pick = async (text) => {
+      await page.keyboard.press(`${MOD}+Shift+P`);
+      await page.keyboard.type('split workspace');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('#picker-input[placeholder^="Show a workspace"]');
+      await page.keyboard.type(text);
+      await page.keyboard.press('Enter');
+    };
+    await pick('new workspace here');
+    await page.waitForSelector('.split.workspaces');
+    assert.equal(await page.locator('.pane').count(), before + 1);
+    const rows = await page.locator('.workspace').count();
+    assert.ok((await page.locator('.workspace').nth(rows - 1).getAttribute('class')).includes('active'), 'the new workspace is selected');
+    await until('a prompt', async () => (await screen()).trim());
+    await type('echo second-workspace');
+    await until('output', async () => (await screen()).includes('\nsecond-workspace'));
+    // Pressing the other side selects its workspace, and its tabs stay its own.
+    await page.locator('.pane').first().locator('.body').click();
+    assert.ok(!(await page.locator('.workspace').nth(rows - 1).getAttribute('class')).includes('active'));
+    assert.ok(!(await screen()).includes('second-workspace'));
+    await page.screenshot({ path: path.join(out, 'split-workspaces.png') });
+    // Another workspace shows alone; coming back restores the split.
+    await page.locator('.workspace').first().click();
+    assert.equal(await page.locator('.split.workspaces').count(), 0);
+    await page.locator('.workspace').nth(rows - 1).click();
+    assert.equal(await page.locator('.pane').count(), before + 1);
+    await page.waitForTimeout(800);
+    await app.close();
+    await launch();
+    assert.equal(await page.locator('.split.workspaces').count(), 1, 'the split comes back after a restart');
+    // Closing one side leaves the other.
+    await page.keyboard.press(`${MOD}+Shift+W`);
+    assert.equal(await page.locator('.split.workspaces').count(), 0);
+    assert.equal(await page.locator('.workspace.active b').textContent(), 'my project');
+    assert.equal(await page.locator('.pane').count(), before);
+  });
+
   await step('workspaces come back after a restart', async () => {
     const before = await page.evaluate(() => [...document.querySelectorAll('.workspace b, .pane')].length);
     await page.waitForTimeout(800);

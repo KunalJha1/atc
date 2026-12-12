@@ -45,6 +45,7 @@ The Mac app is macOS only, so Windows has its own app in `desktop/` with the sam
 | Switch workspaces | Ctrl+1-9 | Alt+1-9 |
 | New tab / close tab | Cmd+T / Cmd+W | Ctrl+Shift+T / Ctrl+Shift+W |
 | Split right / down | Cmd+Right or Cmd+D / Cmd+Shift+D | Ctrl+Right or Ctrl+Shift+D / Ctrl+Shift+E |
+| Two workspaces side by side | Right-click a terminal > Split Workspace | same |
 | Move by word in a command | Option+arrows | Alt+arrows |
 | Command palette | Cmd+Shift+P | Ctrl+Shift+P |
 | Go to the latest alert | Cmd+Shift+U | Ctrl+Shift+U |

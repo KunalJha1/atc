@@ -63,6 +63,8 @@ body.no-sidebar #stage { border-left: 0; }
 .split > .divider::after { content: ""; position: absolute; inset: 0; }
 .split.row > .divider { width: 1px; cursor: col-resize; }
 .split.row > .divider::after { inset: 0 -4px; }
+/* Between workspaces the gap is wider than between their panes. */
+.split.workspaces > .divider { width: 5px; background: linear-gradient(90deg, #141414 2px, var(--line) 2px 3px, #141414 3px); }
 .split.column > .divider { height: 1px; cursor: row-resize; }
 .split.column > .divider::after { inset: -4px 0; }
 .pane { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }

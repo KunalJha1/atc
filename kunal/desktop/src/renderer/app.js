@@ -38,12 +38,26 @@ const linkClick = (event) => event.ctrlKey || event.metaKey;
 // A workspace holds a tree of splits; its leaves are panes with tabs.
 let workspaces = [];
 let current = null;
+// Workspaces shown side by side: a tree of splits with { workspace: id } leaves.
+// It shows while one of them is selected; any other workspace shows alone.
+let beside = null;
 let zoom = savedZoom || 0;
 const views = new Map(); // tab id -> { element, show, hide, focus, dispose, ... }
 
 const panesOf = (node) => (node.split ? [...panesOf(node.a), ...panesOf(node.b)] : [node]);
 const focusedPane = () => panesOf(current.root).find((p) => p.id === current.pane) || panesOf(current.root)[0];
 const activeTab = (pane) => pane.tabs.find((t) => t.id === pane.active) || pane.tabs[0];
+
+const idsOf = (node) => (node.split ? [...idsOf(node.a), ...idsOf(node.b)] : [node.workspace]);
+const shown = () => (beside && idsOf(beside).includes(current.id) ? idsOf(beside).map((id) => workspaces.find((w) => w.id === id)) : [current]);
+const ownerOf = (paneId) => workspaces.find((w) => panesOf(w.root).some((p) => p.id === paneId));
+/** The tree without the leaves `drop` picks, or null when nothing is left. */
+function without(node, drop) {
+  if (!node.split) return drop(node) ? null : node;
+  node.a = without(node.a, drop);
+  node.b = without(node.b, drop);
+  return node.a && node.b ? node : node.a || node.b;
+}
 
 function locate(tabId) {
   for (const workspace of workspaces) {
@@ -222,14 +236,34 @@ function newPane(cwd) {
   return { id: uid(), tabs: [tab], active: tab.id };
 }
 
-function openFolder(folder) {
-  const open = workspaces.find((w) => w.folder === folder);
-  if (open) return selectWorkspace(open);
+function addWorkspace(folder) {
   const root = newPane(folder);
   const workspace = { id: uid(), folder, name: folder === home ? 'Home' : baseName(folder), root, pane: root.id };
   workspaces.push(workspace);
   host.addRecent(folder);
-  selectWorkspace(workspace);
+  return workspace;
+}
+
+function openFolder(folder) {
+  selectWorkspace(workspaces.find((w) => w.folder === folder) || addWorkspace(folder));
+}
+
+/** Shows `workspace` to the right of the current one and selects it. */
+function showBeside(workspace) {
+  const base = shown().length > 1 ? without(beside, (leaf) => leaf.workspace === workspace.id) : { workspace: current.id };
+  const place = (node) => {
+    if (node.workspace === current.id) return { split: 'row', ratio: 0.5, a: node, b: { workspace: workspace.id } };
+    if (node.split) { node.a = place(node.a); node.b = place(node.b); }
+    return node;
+  };
+  beside = place(base);
+  current = workspace;
+  render();
+  refreshBranches();
+}
+function showOnly() {
+  beside = null;
+  render();
 }
 
 function selectWorkspace(workspace) {
@@ -284,21 +318,17 @@ function closeTab(tabId) {
   views.delete(tabId);
   if (pane.active === tabId) pane.active = pane.tabs[Math.min(index, pane.tabs.length - 1)]?.id;
   if (!pane.tabs.length) {
-    const remove = (node) => {
-      if (node === pane) return null;
-      if (!node.split) return node;
-      node.a = remove(node.a);
-      node.b = remove(node.b);
-      return node.a && node.b ? node : node.a || node.b;
-    };
-    workspace.root = remove(workspace.root);
+    workspace.root = without(workspace.root, (leaf) => leaf === pane);
     if (workspace.root) {
       if (workspace.pane === pane.id) workspace.pane = panesOf(workspace.root)[0].id;
     } else {
       const position = workspaces.indexOf(workspace);
+      const next = shown().find((w) => w !== workspace);
       workspaces.splice(position, 1);
+      if (beside) beside = without(beside, (leaf) => leaf.workspace === workspace.id);
+      if (!beside?.split) beside = null;
       if (!workspaces.length) return openFolder(home);
-      if (current === workspace) current = workspaces[Math.min(position, workspaces.length - 1)];
+      if (current === workspace) current = next || workspaces[Math.min(position, workspaces.length - 1)];
     }
   }
   render();
@@ -325,9 +355,12 @@ function movePaneFocus(direction) {
 }
 
 function focusPane(id) {
-  if (current.pane !== id) {
+  const owner = ownerOf(id) || current;
+  if (owner !== current || current.pane !== id) {
+    current = owner;
     current.pane = id;
     drawChrome();
+    save();
   }
   const tab = activeTab(focusedPane());
   if (tab.unread) { tab.unread = false; drawChrome(); }
@@ -370,7 +403,7 @@ const nextUnread = () => { const tab = unreadTabs()[0]; if (tab) activate(tab.id
 function attention(tabId, body) {
   const found = locate(tabId);
   if (!found) return;
-  const visible = current === found.workspace && found.pane.active === tabId;
+  const visible = shown().includes(found.workspace) && found.pane.active === tabId;
   if (visible && document.hasFocus()) return;
   found.tab.unread = true;
   found.tab.message = String(body).slice(0, 200);
@@ -512,11 +545,20 @@ async function menu(items) {
 }
 
 function drawNode(node) {
+  if (node.workspace) return drawNode(workspaces.find((w) => w.id === node.workspace).root);
   if (!node.split) {
     const bar = el('div', { className: 'tabs' });
     bar.setAttribute('role', 'tablist');
     const body = el('div', { className: 'body' });
-    const inPane = (action) => () => { current.pane = node.id; action(); };
+    const enter = () => {
+      const owner = ownerOf(node.id);
+      if (owner === current && current.pane === node.id) return;
+      current = owner;
+      current.pane = node.id;
+      drawChrome();
+      save();
+    };
+    const inPane = (action) => () => { enter(); action(); };
     const tools = el('div', { className: 'tools' },
       tool('terminal', 'New terminal', inPane(newTab), 'Mod+Shift+T'),
       tool('columns', 'Split right', inPane(() => split('row')), 'Mod+Right'),
@@ -531,15 +573,15 @@ function drawNode(node) {
         null,
         ['Split Right', () => split('row')],
         ['Split Down', () => split('column')],
+        ['Split Workspace…', showBesidePicker],
+        ...(shown().length > 1 ? [['Show Only This Workspace', showOnly]] : []),
         ['New Tab', newTab],
         null,
         ['Close Tab', () => closeTab(activeTab(focusedPane()).id)],
       ]);
     });
     element.dataset.id = node.id;
-    element.addEventListener('mousedown', () => {
-      if (current.pane !== node.id) { current.pane = node.id; drawChrome(); }
-    }, true);
+    element.addEventListener('mousedown', enter, true);
     const tab = activeTab(node);
     tab.unread = false;
     if (!views.has(tab.id)) views.set(tab.id, tab.file ? createMarkdownView(tab) : createTerminalView(tab));
@@ -549,7 +591,7 @@ function drawNode(node) {
   const a = drawNode(node.a);
   const b = drawNode(node.b);
   const divider = el('div', { className: 'divider' });
-  const element = el('div', { className: `split ${node.split}` }, a, divider, b);
+  const element = el('div', { className: `split ${node.split}${idsOf(node)[0] ? ' workspaces' : ''}` }, a, divider, b);
   const apply = () => { a.style.flexGrow = node.ratio; b.style.flexGrow = 1 - node.ratio; };
   divider.addEventListener('pointerdown', (down) => {
     divider.setPointerCapture(down.pointerId);
@@ -567,8 +609,9 @@ function drawNode(node) {
 
 /** Redraws labels only, leaving terminals in place. */
 function drawChrome() {
+  const onScreen = shown().flatMap((w) => panesOf(w.root));
   for (const element of document.querySelectorAll('.pane')) {
-    const pane = panesOf(current.root).find((p) => p.id === element.dataset.id);
+    const pane = onScreen.find((p) => p.id === element.dataset.id);
     if (!pane) continue;
     element.classList.toggle('focused', pane.id === current.pane);
     element.classList.toggle('alert', Boolean(activeTab(pane).unread));
@@ -582,9 +625,9 @@ function drawChrome() {
 }
 
 function render() {
-  $('stage').replaceChildren(drawNode(current.root));
+  $('stage').replaceChildren(drawNode(shown().length > 1 ? beside : current.root));
   drawChrome();
-  const visible = new Set(panesOf(current.root).map((p) => p.active));
+  const visible = new Set(shown().flatMap((w) => panesOf(w.root)).map((p) => p.active));
   for (const [id, view] of views) if (!visible.has(id)) view.hide();
   for (const id of visible) views.get(id)?.show();
   focusPane(current.pane);
@@ -598,7 +641,7 @@ function save() {
     const plain = (node) => (node.split
       ? { split: node.split, ratio: node.ratio, a: plain(node.a), b: plain(node.b) }
       : { id: node.id, active: node.active, tabs: node.tabs.map(({ id, cwd, file, title }) => ({ id, cwd, file, title: file ? title : 'Terminal' })) });
-    host.saveSession({ current: current.id, workspaces: workspaces.map((w) => ({ ...w, branch: undefined, root: plain(w.root) })) });
+    host.saveSession({ current: current.id, beside, workspaces: workspaces.map((w) => ({ ...w, branch: undefined, root: plain(w.root) })) });
   }, 200);
 }
 
@@ -666,6 +709,20 @@ async function showPicker() {
     { name: 'Open another folder…', detail: keyName('Mod+Shift+N'), always: true, run: pickFolder },
   ]);
 }
+async function showBesidePicker() {
+  const here = { name: 'New workspace here', detail: tilde(current.folder), search: 'new workspace here', run: () => showBeside(addWorkspace(current.folder)) };
+  const open = workspaces.filter((w) => !shown().includes(w));
+  const folders = (await host.recent()).filter((path) => !workspaces.some((w) => w.folder === path));
+  openPicker('Show a workspace beside this one', [
+    here,
+    ...open.map((w) => ({ name: w.name, detail: `Open · ${tilde(w.folder)}`, search: `${w.name} ${w.folder}`, run: () => showBeside(w) })),
+    ...folders.map((path) => ({ name: baseName(path), detail: tilde(path), search: path, run: () => showBeside(addWorkspace(path)) })),
+    { name: 'Choose another folder…', detail: '', always: true, run: async () => {
+      const folder = await host.pickFolder();
+      if (folder) showBeside(workspaces.find((w) => w.folder === folder && !shown().includes(w)) || addWorkspace(folder));
+    } },
+  ]);
+}
 function choose(item) {
   $('picker').close();
   item?.run();
@@ -696,6 +753,8 @@ const COMMANDS = [
   ['Close Tab', 'Mod+Shift+W', () => closeTab(activeTab(focusedPane()).id)],
   ['Split Right', 'Mod+Right', () => split('row')],
   ['Split Down', 'Mod+Shift+E', () => split('column')],
+  ['Split Workspace…', '', showBesidePicker],
+  ['Show Only This Workspace', '', showOnly],
   ['Rename Workspace…', '', () => rename(current)],
   ['Close Workspace', '', () => closeWorkspace(current)],
   ['Go to Latest Alert', 'Mod+Shift+U', nextUnread],
@@ -827,6 +886,7 @@ if (platform !== 'win32') {
 }
 
 workspaces = session?.workspaces || [];
+if (session?.beside && idsOf(session.beside).every((id) => workspaces.some((w) => w.id === id))) beside = session.beside;
 applyZoom();
 if (workspaces.length) selectWorkspace(workspaces.find((w) => w.id === session.current) || workspaces[0]);
 else openFolder(home);
