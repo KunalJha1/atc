@@ -429,7 +429,7 @@ const runningOf = (agent) => (agent.children ?? []).filter((c) => c.running).len
 
 // The lines under a workspace: each terminal, then its agent's subagents.
 function linesOf(w) {
-  const tabs = w?.tabs ?? [];
+  const tabs = (w?.tabs ?? []).filter((tab) => !isViewer(tab));
   const agents = agentsByTerminal(w);
   // A lone shell says nothing the workspace's own row doesn't.
   if (tabs.length < 2 && agents.size === 0) return [];
@@ -441,12 +441,38 @@ function linesOf(w) {
     const children = (agent.children ?? [])
       .filter((c) => c.running || now() - (c.endedEpoch ?? 0) < FINISHED_SECS)
       .sort((a, b) => (a.running === b.running ? (a.startedEpoch ?? 0) - (b.startedEpoch ?? 0) : a.running ? -1 : 1));
-    for (const child of children.slice(0, MAX_SUBAGENTS)) lines.push({ key: "c:" + tab.id + child.id, kind: "child", tab, child });
+    for (const child of children.slice(0, MAX_SUBAGENTS)) lines.push({ key: "c:" + tab.id + child.id, kind: "child", tab, agent, child });
     if (children.length > MAX_SUBAGENTS) {
       lines.push({ key: "m:" + tab.id, kind: "more", tab, more: children.length - MAX_SUBAGENTS });
     }
   }
   return lines;
+}
+
+// A subagent has no terminal of its own, so clicking one opens a tab beside its
+// agent that follows its record. The tab names itself after the subagent.
+const VIEWER = "↳ ";
+const isViewer = (tab) => String(tab.title ?? "").startsWith(VIEWER);
+const viewerOf = (w, child) => (w?.tabs ?? []).find((tab) => tab.title === VIEWER + (child?.label ?? ""));
+const shellQuote = (value) => "'" + String(value).replaceAll("'", "'\\''") + "'";
+let opening = { id: null, at: 0 };
+
+function openSubagent(w, line) {
+  clearMultiSelect();
+  selectWorkspace(w.id);
+  const open = viewerOf(w, line.child);
+  if (open) return cmux("surface.focus", { workspace_id: w.id, surface_id: open.surfaceId });
+  // The new tab shows up here about a second later; don't open it twice.
+  if (opening.id === line.child.id && Date.now() - opening.at < 3000) return;
+  opening = { id: line.child.id, at: Date.now() };
+  if (line.tab.surfaceId) cmux("surface.focus", { workspace_id: w.id, surface_id: line.tab.surfaceId });
+  cmux("surface.create", {
+    workspace_id: w.id,
+    type: "terminal",
+    focus: true,
+    initial_command: ['"$HOME/.local/bin/atc-agent"', line.agent.id, line.child.label ?? "", Math.floor(line.child.startedEpoch ?? now())]
+      .map((part, i) => (i ? shellQuote(part) : part)).join(" "),
+  });
 }
 
 function openTerminal(w, line) {
@@ -459,10 +485,13 @@ function openTerminal(w, line) {
 const lineBox = (view, w, line) => view
   .paddingTrailing(8)
   .cornerRadius(6)
-  .background(() => (isSelected(w()) && line().tab.focused && line().kind !== "child" ? "#7f7f7f30" : null))
+  .background(() => {
+    const shown = line().kind === "child" ? viewerOf(w(), line().child) : line().tab;
+    return isSelected(w()) && shown?.focused ? "#7f7f7f30" : null;
+  })
   .hoverBackground("#7f7f7f30")
   .frame({ maxWidth: "infinity" })
-  .onTap(() => openTerminal(w(), line()));
+  .onTap(() => (line().kind === "child" ? openSubagent : openTerminal)(w(), line()));
 
 // The "bot" icon from Lucide (lucide.dev, ISC license). Sidebars can only name
 // SF Symbols, which has no robot, so this places the icon's own coordinates:

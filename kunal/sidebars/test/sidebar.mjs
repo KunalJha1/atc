@@ -1,11 +1,12 @@
 // Runs the real sidebar in its real runtime with made-up workspaces, clicks
-// rows and reads back what is shown: node kunal/sidebars/test/fold.mjs
+// rows and reads back what is shown: node kunal/sidebars/test/sidebar.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
 const read = (path) => fs.readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
 const nodes = new Map();
+const calls = [];
 let root;
 let clock = 1000;
 const context = vm.createContext({
@@ -20,7 +21,7 @@ const context = vm.createContext({
       else throw new Error(`Unknown op ${op.op}`);
     }
   },
-  __host_action() {},
+  __host_action(json) { calls.push(JSON.parse(json)); },
   __host_log: console.log,
   __host_clipboardWrite: () => false,
 });
@@ -77,4 +78,19 @@ const arrow = walk().find(({ node, path }) => node.props.systemName === 'chevron
 context.__dispatch(arrow.id, 'tap', '{}');
 assert.equal(robots().length, 0, 'the arrow folds');
 assert.equal(arrow.props.rotation, 0);
-console.log('ok - robot colors, totals, and folding');
+context.__dispatch(arrow.id, 'tap', '{}');
+
+// A subagent opens in a tab of its own, and only once.
+calls.length = 0;
+click('Read the code');
+const opened = calls.filter((call) => JSON.stringify(call).includes('surface.create'));
+assert.equal(opened.length, 1);
+assert.ok(JSON.stringify(opened).includes("atc-agent\\\" 'at1' 'Read the code' "), JSON.stringify(opened));
+const withViewer = workspaces('w1');
+withViewer[0].tabs.push({ id: 't9', surfaceId: 's9', title: '↳ Read the code', focused: true });
+set('workspaces', withViewer);
+assert.ok(!shown().includes('↳ Read the code'), 'the viewer is not listed as a terminal');
+calls.length = 0;
+click('Read the code');
+assert.ok(JSON.stringify(calls).includes('s9') && !JSON.stringify(calls).includes('surface.create'), 'clicking again goes back to it');
+console.log('ok - robot colors, totals, folding, and opening subagents');

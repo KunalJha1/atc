@@ -26,6 +26,9 @@ doing, and the subagents it started. `install.sh` installs and selects it. Edits
 to `~/.config/cmux/sidebars/atc.js` reload live. Right-click the sidebar button to
 switch back to the built-in one.
 
+Click a workspace to go to it, and again to fold its list. Click a subagent to open
+a tab that follows its work (`bin/atc-agent`); press `q` there to close it.
+
 Claude doesn't say which subagent finished, so with several running the app marks
 the oldest as done: the count is right, the name may not be.
 

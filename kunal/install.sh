@@ -14,6 +14,7 @@ cfg=~/.config/cmux/cmux.json
 cp "$here/cmux.json" "$cfg"
 cp "$here/recent.zsh" ~/.config/cmux/recent.zsh
 install -m 755 "$here/bin/atc-recent" ~/.local/bin/atc-recent
+install -m 755 "$here/bin/atc-agent" ~/.local/bin/atc-agent
 
 # The sidebar that lists each terminal, its agent and the agent's subagents.
 mkdir -p ~/.config/cmux/sidebars
