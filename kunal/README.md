@@ -19,6 +19,16 @@ Air traffic control for coding agents. A stripped-down fork of [cmux](https://gi
 
 `zoom-hud/` is a standalone helper that shows the zoom level in the stock cmux app. This fork does not need it.
 
+## Sidebar
+
+`sidebars/atc.js` lists every workspace with its terminals, what each agent is
+doing, and the subagents it started. `install.sh` installs and selects it. Edits
+to `~/.config/cmux/sidebars/atc.js` reload live. Right-click the sidebar button to
+switch back to the built-in one.
+
+Claude doesn't say which subagent finished, so with several running the app marks
+the oldest as done: the count is right, the name may not be.
+
 ## Build
 
 ```bash

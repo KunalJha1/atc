@@ -15,6 +15,11 @@ cp "$here/cmux.json" "$cfg"
 cp "$here/recent.zsh" ~/.config/cmux/recent.zsh
 install -m 755 "$here/bin/atc-recent" ~/.local/bin/atc-recent
 
+# The sidebar that lists each terminal, its agent and the agent's subagents.
+mkdir -p ~/.config/cmux/sidebars
+cp "$here/sidebars/atc.js" ~/.config/cmux/sidebars/atc.js
+defaults write com.cmuxterm.app.staging.atc cmuxExtensionSidebarProviderId cmux.sidebar.custom.atc
+
 line='[ -f ~/.config/cmux/recent.zsh ] && source ~/.config/cmux/recent.zsh'
 grep -qxF -- "$line" ~/.zshrc 2>/dev/null || printf '\n# ATC recent folders\n%s\n' "$line" >> ~/.zshrc
 
