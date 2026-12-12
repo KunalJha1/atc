@@ -220,6 +220,57 @@ try {
     await page.screenshot({ path: path.join(out, 'split.png') });
   });
 
+  await step(`${MOD}+Right splits right with a new terminal, focused`, async () => {
+    const before = await page.locator('.pane').count();
+    await page.keyboard.press(`${MOD}+ArrowRight`);
+    assert.equal(await page.locator('.pane').count(), before + 1);
+    await until('a prompt', async () => (await screen()).trim());
+    await type('echo fresh-terminal');
+    await until('output', async () => (await screen()).includes('\nfresh-terminal'));
+    if (!isMac) {
+      await page.keyboard.type('one two');
+      await page.keyboard.press('Alt+ArrowLeft');
+      await page.keyboard.type('X');
+      await until('the cursor to move by word', async () => (await screen()).includes('one Xtwo'));
+      await page.keyboard.press('Control+c');
+    }
+    await page.keyboard.press(`${MOD}+Shift+W`);
+    assert.equal(await page.locator('.pane').count(), before);
+  });
+
+  await step('back and forward retrace the tabs visited', async () => {
+    await page.keyboard.press(`${MOD}+2`);
+    await page.keyboard.press(`${MOD}+1`);
+    await page.keyboard.press(`${MOD}+[`);
+    assert.equal(await activeIndex(), 2);
+    await page.keyboard.press(`${MOD}+]`);
+    assert.equal(await activeIndex(), 1);
+  });
+
+  await step('the command palette renames a workspace', async () => {
+    const rename = async (name) => {
+      await page.keyboard.press(`${MOD}+Shift+P`);
+      await page.keyboard.type('rename');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.workspace input:focus');
+      await page.keyboard.type(name);
+      await page.keyboard.press('Enter');
+      await until('the name', async () => (await page.locator('.workspace.active b').textContent()) === name);
+    };
+    await rename('Tower');
+    await rename('my project');
+    assert.ok(await page.evaluate(() => document.activeElement.matches('.xterm-helper-textarea')), 'typing goes back to the terminal');
+  });
+
+  await step('the sidebar shows the branch, and numbers while the tab key is held', async () => {
+    execFileSync('git', ['-C', repo, 'checkout', '-q', '-b', 'runway-27']);
+    await until('the branch', async () => (await page.locator('.workspace.active').textContent()).includes('runway-27'));
+    await page.keyboard.down(MOD);
+    await page.waitForSelector('.pane.focused .tab kbd', { state: 'visible', timeout: 3000 });
+    await page.keyboard.up(MOD);
+    await page.waitForSelector('.pane.focused .tab kbd', { state: 'hidden', timeout: 3000 });
+  });
+
   await step('an agent notification marks its tab', async () => {
     await page.keyboard.press(`${MOD}+Shift+T`);
     const count = await tabs();
@@ -229,6 +280,9 @@ try {
       : "sleep 2; printf '\\033]777;notify;Claude;Needs you\\007'");
     await page.keyboard.press(`${MOD}+1`);
     await page.waitForSelector('.pane.focused .tab.unread', { timeout: 10000 });
+    assert.equal(await page.locator('#bell .badge').textContent(), '1');
+    assert.ok((await page.locator('.workspace.active').textContent()).includes('Needs you'));
+    await page.screenshot({ path: path.join(out, 'alert.png') });
     await page.keyboard.press(`${MOD}+${count}`);
     assert.equal(await page.locator('.tab.unread').count(), 0);
   });

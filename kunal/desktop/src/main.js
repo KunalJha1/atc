@@ -254,6 +254,24 @@ ipcMain.handle('folder:pick', async () => {
   const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
   return result.canceled ? null : result.filePaths[0];
 });
+/** The checked-out branch, or a short commit when detached. */
+ipcMain.handle('git:branch', (_event, folder) => {
+  try {
+    let git = path.join(repoRoot(folder), '.git');
+    // A worktree's .git is a file that points at the real folder.
+    if (fs.statSync(git).isFile()) git = path.resolve(path.dirname(git), fs.readFileSync(git, 'utf8').replace(/^gitdir:\s*/, '').trim());
+    const head = fs.readFileSync(path.join(git, 'HEAD'), 'utf8').trim();
+    return head.startsWith('ref: refs/heads/') ? head.slice(16) : head.slice(0, 7);
+  } catch { return null; }
+});
+ipcMain.handle('menu', (_event, items) => new Promise((resolve) => {
+  let chosen = -1;
+  Menu.buildFromTemplate(items.map((item, index) => (item
+    ? { label: item.label, enabled: item.enabled, click: () => { chosen = index; } }
+    : { type: 'separator' })))
+    // On some systems the menu reports closing before the click.
+    .popup({ window: win, callback: () => setTimeout(() => resolve(chosen), 50) });
+}));
 ipcMain.handle('clip:read', () => clipboard.readText());
 ipcMain.on('clip:write', (_event, text) => clipboard.writeText(text));
 ipcMain.on('notify', (_event, { title, body, id }) => {
@@ -278,7 +296,9 @@ function createWindow() {
     minHeight: 360,
     title: 'ATC',
     icon,
-    backgroundColor: '#0f1115',
+    backgroundColor: '#1e1e1e',
+    titleBarStyle: 'hidden',
+    ...(isMac ? { trafficLightPosition: { x: 10, y: 8 } } : { titleBarOverlay: { color: '#1e1e1e', symbolColor: '#d6d6d6', height: 27 } }),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

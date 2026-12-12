@@ -12,9 +12,10 @@ await build({
   format: 'esm',
   target: 'chrome140',
   outdir: 'dist',
-  loader: { '.css': 'css' },
+  loader: { '.css': 'css', '.woff2': 'file' },
 });
 await cp('src/renderer/index.html', 'dist/index.html');
+await cp('node_modules/@fontsource/jetbrains-mono/LICENSE', 'dist/JetBrainsMono-LICENSE.txt');
 
 // node-pty 1.1.0 ships its macOS helper without the execute bit.
 for (const arch of ['arm64', 'x64']) {

@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('host', {
   recent: invoke('recent:list'),
   addRecent: send('recent:add'),
   pickFolder: invoke('folder:pick'),
+  branch: invoke('git:branch'),
+  menu: invoke('menu'),
   readClipboard: invoke('clip:read'),
   writeClipboard: send('clip:write'),
   notify: send('notify'),

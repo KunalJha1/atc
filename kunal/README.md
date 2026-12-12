@@ -44,7 +44,11 @@ The Mac app is macOS only, so Windows has its own app in `desktop/` with the sam
 | Switch tabs in the pane | Cmd+1-9 | Ctrl+1-9 |
 | Switch workspaces | Ctrl+1-9 | Alt+1-9 |
 | New tab / close tab | Cmd+T / Cmd+W | Ctrl+Shift+T / Ctrl+Shift+W |
-| Split right / down | Cmd+D / Cmd+Shift+D | Ctrl+Shift+D / Ctrl+Shift+E |
+| Split right / down | Cmd+Right or Cmd+D / Cmd+Shift+D | Ctrl+Right or Ctrl+Shift+D / Ctrl+Shift+E |
+| Move by word in a command | Option+arrows | Alt+arrows |
+| Command palette | Cmd+Shift+P | Ctrl+Shift+P |
+| Go to the latest alert | Cmd+Shift+U | Ctrl+Shift+U |
+| Back / forward | Cmd+[ / Cmd+] | Ctrl+[ / Ctrl+] |
 | Move between panes | Cmd+Option+arrows | Ctrl+Alt+arrows |
 | Recent folders | Cmd+Shift+P, "Open Recent Folder" | Ctrl+Shift+O |
 | Open a folder | Cmd+O | Ctrl+Shift+N |

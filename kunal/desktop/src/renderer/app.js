@@ -5,6 +5,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
 import './style.css';
+import { icon } from './icons.js';
 import { markdownLinkProvider } from './links.js';
 import { renderMarkdown } from './markdown.js';
 
@@ -13,9 +14,24 @@ const $ = (id) => document.getElementById(id);
 const BASE_FONT = 13;
 const { platform, windowsBuild, home, session, zoom: savedZoom } = await host.init();
 const isMac = platform === 'darwin';
+document.body.classList.toggle('mac', isMac);
+$('header').prepend(icon('folder'));
+// Terminals measure their cells once, so the font has to be ready first.
+await Promise.all(['400', '700'].map((weight) => document.fonts.load(`${weight} 13px "JetBrains Mono"`)));
 const uid = () => crypto.randomUUID();
 const baseName = (p) => p.split(/[\\/]/).filter(Boolean).pop() || p;
 const tilde = (p) => (p.startsWith(home) ? `~${p.slice(home.length)}` : p);
+const shortPath = (p) => {
+  const parts = tilde(p).split(/[\\/]/);
+  return parts.length > 4 ? `…/${parts.slice(-3).join('/')}` : tilde(p);
+};
+// What a shell calls itself says nothing; its folder does.
+const shellTitle = /^(|Terminal|(Administrator: )?(Windows )?PowerShell.*|.*\.exe|MINGW\d*:.*|[^\s@]+@[^\s:]+:.*)$/i;
+const titleOf = (tab) => (tab.file || !shellTitle.test(tab.title || '') ? tab.title : shortPath(tab.cwd || home));
+/** "Mod+Shift+T" as this system writes it. */
+const keyName = (keys) => (isMac
+  ? keys.replace(/\+(?=.)/g, '').replace('Mod', '⌘').replace('Shift', '⇧').replace('Alt', '⌥').replace('Right', '→')
+  : keys.replace('Mod', 'Ctrl').replace('Right', '→'));
 const mod = (event) => (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
 const linkClick = (event) => event.ctrlKey || event.metaKey;
 
@@ -42,9 +58,10 @@ function locate(tabId) {
 // ---------- terminals ----------
 
 const THEME = {
-  background: '#0f1115', foreground: '#e6e8ec', cursor: '#e6e8ec', selectionBackground: '#3b4a6b',
-  black: '#20242d', red: '#f7768e', green: '#9ece6a', yellow: '#e0af68', blue: '#7aa2f7', magenta: '#bb9af7', cyan: '#7dcfff', white: '#c8ccd4',
-  brightBlack: '#6b7382', brightRed: '#ff8fa3', brightGreen: '#b4e084', brightYellow: '#f3c784', brightBlue: '#96b7ff', brightMagenta: '#cdb2ff', brightCyan: '#9bddff', brightWhite: '#ffffff',
+  // The Mac app's default theme, Apple System Colors.
+  background: '#1e1e1e', foreground: '#ffffff', cursor: '#98989d', cursorAccent: '#ffffff', selectionBackground: '#3f638b', selectionForeground: '#ffffff',
+  black: '#1a1a1a', red: '#cc372e', green: '#26a439', yellow: '#cdac08', blue: '#0869cb', magenta: '#9647bf', cyan: '#479ec2', white: '#98989d',
+  brightBlack: '#464646', brightRed: '#ff453a', brightGreen: '#32d74b', brightYellow: '#ffd60a', brightBlue: '#0a84ff', brightMagenta: '#bf5af2', brightCyan: '#76d6ff', brightWhite: '#ffffff',
 };
 
 function createTerminalView(tab) {
@@ -53,7 +70,7 @@ function createTerminalView(tab) {
   const term = new Terminal({
     allowProposedApi: true,
     cursorBlink: true,
-    fontFamily: '"Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace',
+    fontFamily: '"JetBrains Mono", "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace',
     fontSize: BASE_FONT + zoom,
     scrollback: 10000,
     theme: THEME,
@@ -80,6 +97,7 @@ function createTerminalView(tab) {
     if (!cwd || cwd === tab.cwd) return;
     tab.cwd = cwd;
     host.reportCwd(tab.id, cwd);
+    drawChrome();
     save();
   };
   term.parser.registerOscHandler(7, (data) => {
@@ -98,7 +116,8 @@ function createTerminalView(tab) {
   });
   term.onBell(() => attention(tab.id, 'Waiting for you'));
   term.onTitleChange((title) => {
-    tab.title = /\.exe$/i.test(title) ? baseName(title).replace(/\.exe$/i, '') : title;
+    if (tab.title === title) return;
+    tab.title = title;
     drawChrome();
   });
   term.onData((data) => {
@@ -144,6 +163,10 @@ function createMarkdownView(tab) {
   element.tabIndex = 0;
   const article = document.createElement('article');
   element.append(article);
+  const viewer = el('div', { className: 'viewer' }, el('div', { className: 'viewer-bar' },
+    el('span', { textContent: tilde(tab.file), title: tab.file }),
+    tool('reload', 'Reload', () => load()),
+    tool('copy', 'Copy the Markdown', async () => host.writeClipboard(await host.readMarkdown(tab.file)))), element);
   const load = async () => {
     try {
       await renderMarkdown(article, tab.file, await host.readMarkdown(tab.file));
@@ -166,7 +189,7 @@ function createMarkdownView(tab) {
   load();
   host.watchMarkdown(tab.id, tab.file);
   return {
-    element, load,
+    element: viewer, load,
     show() {}, hide() {}, fit() {}, zoom() {},
     focus: () => element.focus(),
     dispose: () => host.unwatchMarkdown(tab.id),
@@ -211,8 +234,10 @@ function openFolder(folder) {
 
 function selectWorkspace(workspace) {
   if (!workspace) return;
+  if (workspace === current) return focusPane(current.pane);
   current = workspace;
   render();
+  refreshBranches();
 }
 
 function activate(tabId) {
@@ -305,11 +330,42 @@ function focusPane(id) {
     drawChrome();
   }
   const tab = activeTab(focusedPane());
-  tab.unread = false;
+  if (tab.unread) { tab.unread = false; drawChrome(); }
+  visit(tab.id);
   views.get(tab.id)?.focus();
 }
 
+// ---------- back and forward ----------
+
+const visited = [];
+let place = -1;
+let travelling = false;
+function visit(tabId) {
+  if (travelling || visited[place] === tabId) return;
+  visited.splice(place + 1, Infinity, tabId);
+  if (visited.length > 100) visited.shift();
+  place = visited.length - 1;
+  drawToolbar();
+}
+const nextVisit = (step) => {
+  for (let i = place + step; i >= 0 && i < visited.length; i += step) if (locate(visited[i]) && visited[i] !== visited[place]) return i;
+  return -1;
+};
+function travel(step) {
+  const to = nextVisit(step);
+  if (to < 0) return;
+  place = to;
+  travelling = true;
+  activate(visited[to]);
+  travelling = false;
+  drawToolbar();
+}
+
 // ---------- attention ----------
+
+const tabsOf = (workspace) => panesOf(workspace.root).flatMap((pane) => pane.tabs);
+const unreadTabs = () => workspaces.flatMap(tabsOf).filter((tab) => tab.unread);
+const nextUnread = () => { const tab = unreadTabs()[0]; if (tab) activate(tab.id); };
 
 function attention(tabId, body) {
   const found = locate(tabId);
@@ -317,8 +373,9 @@ function attention(tabId, body) {
   const visible = current === found.workspace && found.pane.active === tabId;
   if (visible && document.hasFocus()) return;
   found.tab.unread = true;
+  found.tab.message = String(body).slice(0, 200);
   drawChrome();
-  host.notify({ title: found.workspace.name, body: String(body).slice(0, 200), id: tabId });
+  host.notify({ title: found.workspace.name, body: found.tab.message, id: tabId });
 }
 window.addEventListener('focus', () => focusPane(focusedPane().id));
 
@@ -330,26 +387,128 @@ function el(tag, properties = {}, ...children) {
   return element;
 }
 
-function drawTabs(pane, bar) {
-  bar.replaceChildren(
-    ...pane.tabs.map((tab, index) => {
-      const item = el('div', { className: `tab${tab.id === pane.active ? ' active' : ''}${tab.unread ? ' unread' : ''}`, title: tab.file || tab.title });
-      item.setAttribute('role', 'tab');
-      item.setAttribute('aria-selected', String(tab.id === pane.active));
-      if (index < 9) item.append(el('kbd', { textContent: index + 1 }));
-      const close = el('button', { textContent: '×', ariaLabel: `Close ${tab.title}` });
-      close.addEventListener('click', (event) => { event.stopPropagation(); closeTab(tab.id); });
-      item.append(el('span', { textContent: tab.title }), close);
-      item.addEventListener('mousedown', (event) => {
-        if (event.target === close) return;
-        event.preventDefault();
-        if (event.button === 1) closeTab(tab.id);
-        else if (event.button === 0) activate(tab.id);
-      });
-      return item;
-    }),
-    el('button', { textContent: '+', title: `New tab (${isMac ? '⌘⇧T' : 'Ctrl+Shift+T'})`, ariaLabel: 'New tab', onclick: () => { current.pane = pane.id; newTab(); } }),
+function tool(name, label, onclick, keys) {
+  const button = el('button', { className: 'tool', title: keys ? `${label} (${keyName(keys)})` : label, ariaLabel: label, onclick }, icon(name));
+  button.addEventListener('mousedown', (event) => event.preventDefault());
+  return button;
+}
+
+function drawToolbar() {
+  const unread = unreadTabs().length;
+  const bell = tool('bell', unread ? 'Go to the latest alert' : 'No alerts', nextUnread, 'Mod+Shift+U');
+  bell.id = 'bell';
+  if (unread) bell.append(el('span', { className: 'badge', textContent: unread }));
+  const back = tool('back', 'Back', () => travel(-1), 'Mod+[');
+  const forward = tool('forward', 'Forward', () => travel(1), 'Mod+]');
+  back.disabled = nextVisit(-1) < 0;
+  forward.disabled = nextVisit(1) < 0;
+  $('toolbar').replaceChildren(
+    tool('sidebar', 'Show or hide the sidebar', toggleSidebar, 'Mod+Shift+B'), bell,
+    tool('plus', 'New workspace', showPicker, 'Mod+Shift+O'), back, forward,
   );
+  document.documentElement.style.setProperty('--toolbar', `${$('toolbar').offsetWidth}px`);
+}
+function toggleSidebar() {
+  document.body.classList.toggle('no-sidebar');
+  localStorage.sidebarHidden = document.body.classList.contains('no-sidebar') ? '1' : '';
+}
+
+function drawTabs(pane, bar) {
+  bar.replaceChildren(...pane.tabs.map((tab, index) => {
+    const title = titleOf(tab);
+    const item = el('div', { className: `tab${tab.id === pane.active ? ' active' : ''}${tab.unread ? ' unread' : ''}`, title: tab.file || (tab.cwd ? `${title}\n${tab.cwd}` : title) });
+    item.setAttribute('role', 'tab');
+    item.setAttribute('aria-selected', String(tab.id === pane.active));
+    const close = el('button', { className: 'close', ariaLabel: `Close ${title}` }, icon('close'));
+    close.addEventListener('click', (event) => { event.stopPropagation(); closeTab(tab.id); });
+    item.append(icon(tab.file ? 'document' : 'tab'), el('span', { textContent: title }), close);
+    if (index < 9) item.append(el('kbd', { textContent: index + 1 }));
+    item.addEventListener('mousedown', (event) => {
+      if (close.contains(event.target)) return;
+      event.preventDefault();
+      if (event.button === 1) closeTab(tab.id);
+      else if (event.button === 0) activate(tab.id);
+    });
+    item.addEventListener('contextmenu', () => menu([
+      ['Close Tab', () => closeTab(tab.id)],
+      ['Close Other Tabs', () => pane.tabs.filter((t) => t !== tab).forEach((t) => closeTab(t.id)), pane.tabs.length > 1],
+    ]));
+    return item;
+  }));
+  bar.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+let renaming = null;
+function drawWorkspaces() {
+  if (renaming && $('workspaces').querySelector('input')) return;
+  $('workspaces').replaceChildren(...workspaces.map((workspace, index) => {
+    const tabs = tabsOf(workspace);
+    const unread = tabs.filter((tab) => tab.unread);
+    const name = el('div', { className: 'name' });
+    if (unread.length) name.append(el('span', { className: 'badge', textContent: unread.length }));
+    if (renaming === workspace) {
+      const input = el('input', { value: workspace.name, ariaLabel: 'Workspace name' });
+      const finish = (keep) => {
+        if (renaming !== workspace) return;
+        renaming = null;
+        if (keep) workspace.name = input.value.trim() || baseName(workspace.folder);
+        input.remove();
+        drawChrome();
+        save();
+        focusPane(current.pane);
+      };
+      input.addEventListener('blur', () => finish(true));
+      input.addEventListener('keydown', (event) => {
+        event.stopPropagation();
+        if (event.key === 'Enter') finish(true);
+        if (event.key === 'Escape') finish(false);
+      });
+      name.append(input);
+      requestAnimationFrame(() => { input.focus(); input.select(); });
+    } else {
+      name.append(el('b', { textContent: workspace.name }));
+    }
+    const close = el('span', { className: 'close', title: 'Close workspace' }, icon('close'));
+    const item = el('div', { className: `workspace${workspace === current ? ' active' : ''}`, title: workspace.folder }, name);
+    if (unread.length) item.append(el('small', { textContent: unread.at(-1).message || 'Needs your attention' }));
+    if (workspace.branch) item.append(el('small', { className: 'path', textContent: workspace.branch }));
+    item.append(el('small', { className: 'path', textContent: tilde(workspace.folder) }), close);
+    if (index < 9) item.append(el('kbd', { textContent: index + 1 }));
+    item.setAttribute('role', 'option');
+    item.setAttribute('aria-selected', String(workspace === current));
+    item.addEventListener('click', (event) => {
+      if (close.contains(event.target)) closeWorkspace(workspace);
+      else if (event.target.tagName !== 'INPUT') selectWorkspace(workspace);
+    });
+    item.addEventListener('dblclick', () => rename(workspace));
+    item.addEventListener('contextmenu', () => menu([
+      ['Rename Workspace…', () => rename(workspace)],
+      ['Copy Path', () => host.writeClipboard(workspace.folder)],
+      null,
+      ['Close Workspace', () => closeWorkspace(workspace)],
+    ]));
+    return item;
+  }));
+}
+function rename(workspace) {
+  document.body.classList.remove('no-sidebar');
+  renaming = workspace;
+  drawWorkspaces();
+}
+function closeWorkspace(workspace) {
+  for (const tab of tabsOf(workspace)) closeTab(tab.id);
+}
+
+async function refreshBranches() {
+  const before = workspaces.map((w) => w.branch).join('\n');
+  await Promise.all(workspaces.map(async (w) => { w.branch = await host.branch(w.folder); }));
+  if (workspaces.map((w) => w.branch).join('\n') !== before) drawWorkspaces();
+}
+
+/** Items are [label, action, enabled]; null draws a line. */
+async function menu(items) {
+  const chosen = await host.menu(items.map((item) => item && { label: item[0], enabled: item[2] ?? true }));
+  if (chosen >= 0) items[chosen][1]();
 }
 
 function drawNode(node) {
@@ -357,7 +516,26 @@ function drawNode(node) {
     const bar = el('div', { className: 'tabs' });
     bar.setAttribute('role', 'tablist');
     const body = el('div', { className: 'body' });
-    const element = el('section', { className: 'pane' }, bar, body);
+    const inPane = (action) => () => { current.pane = node.id; action(); };
+    const tools = el('div', { className: 'tools' },
+      tool('terminal', 'New terminal', inPane(newTab), 'Mod+Shift+T'),
+      tool('columns', 'Split right', inPane(() => split('row')), 'Mod+Right'),
+      tool('rows', 'Split down', inPane(() => split('column')), 'Mod+Shift+E'));
+    const element = el('section', { className: 'pane' }, el('div', { className: 'bar' }, bar, tools), body);
+    body.addEventListener('contextmenu', () => {
+      const { term } = focusedView();
+      const selected = term ? term.getSelection() : String(getSelection());
+      menu([
+        ['Copy', () => host.writeClipboard(selected), Boolean(selected)],
+        ['Paste', paste, Boolean(term)],
+        null,
+        ['Split Right', () => split('row')],
+        ['Split Down', () => split('column')],
+        ['New Tab', newTab],
+        null,
+        ['Close Tab', () => closeTab(activeTab(focusedPane()).id)],
+      ]);
+    });
     element.dataset.id = node.id;
     element.addEventListener('mousedown', () => {
       if (current.pane !== node.id) { current.pane = node.id; drawChrome(); }
@@ -393,18 +571,14 @@ function drawChrome() {
     const pane = panesOf(current.root).find((p) => p.id === element.dataset.id);
     if (!pane) continue;
     element.classList.toggle('focused', pane.id === current.pane);
+    element.classList.toggle('alert', Boolean(activeTab(pane).unread));
     drawTabs(pane, element.querySelector('.tabs'));
   }
-  $('workspaces').replaceChildren(...workspaces.map((workspace) => {
-    const unread = panesOf(workspace.root).some((p) => p.tabs.some((t) => t.unread));
-    const item = el('button', { className: `workspace${workspace === current ? ' active' : ''}${unread ? ' unread' : ''}`, title: workspace.folder },
-      el('b', { textContent: workspace.name }), el('small', { textContent: tilde(workspace.folder) }));
-    item.setAttribute('role', 'option');
-    item.setAttribute('aria-selected', String(workspace === current));
-    item.addEventListener('click', () => selectWorkspace(workspace));
-    return item;
-  }));
-  document.title = `${current.name} - ATC`;
+  drawWorkspaces();
+  drawToolbar();
+  const title = titleOf(activeTab(focusedPane()));
+  $('title').textContent = title;
+  document.title = `${title} - ATC`;
 }
 
 function render() {
@@ -424,7 +598,7 @@ function save() {
     const plain = (node) => (node.split
       ? { split: node.split, ratio: node.ratio, a: plain(node.a), b: plain(node.b) }
       : { id: node.id, active: node.active, tabs: node.tabs.map(({ id, cwd, file, title }) => ({ id, cwd, file, title: file ? title : 'Terminal' })) });
-    host.saveSession({ current: current.id, workspaces: workspaces.map((w) => ({ ...w, root: plain(w.root) })) });
+    host.saveSession({ current: current.id, workspaces: workspaces.map((w) => ({ ...w, branch: undefined, root: plain(w.root) })) });
   }, 200);
 }
 
@@ -453,38 +627,48 @@ function applyZoom() {
 
 // ---------- recent folders ----------
 
+// One list for folders and commands: { name, detail, run }.
+let listed = [];
 let choices = [];
 let selected = 0;
-let recents = [];
-const matches = (path, query) => {
+const matches = (text, query) => {
   let from = 0;
   for (const letter of query.toLowerCase().replace(/\s/g, '')) {
-    from = path.toLowerCase().indexOf(letter, from) + 1;
+    from = text.toLowerCase().indexOf(letter, from) + 1;
     if (!from) return false;
   }
   return true;
 };
 function drawPicker() {
   const query = $('picker-input').value;
-  const exact = (p) => (baseName(p).toLowerCase().includes(query.toLowerCase()) ? 0 : 1);
-  choices = recents.filter((p) => matches(p, query)).sort((a, b) => exact(a) - exact(b));
+  const exact = (item) => (item.name.toLowerCase().includes(query.toLowerCase()) ? 0 : 1);
+  choices = listed.filter((item) => item.always || matches(item.search, query))
+    .sort((a, b) => (a.always ? 1 : 0) - (b.always ? 1 : 0) || exact(a) - exact(b));
   selected = Math.min(selected, Math.max(0, choices.length - 1));
   $('picker-list').replaceChildren(...(choices.length
-    ? choices.map((path, index) => el('button', { className: index === selected ? 'selected' : '', onclick: () => choose(path) },
-      baseName(path), el('small', { textContent: tilde(path) })))
-    : [el('p', { textContent: recents.length ? 'No folders match.' : 'No recent folders yet. Folders you open or cd into appear here.' })]));
+    ? choices.map((item, index) => el('button', { className: index === selected ? 'selected' : '', onclick: () => choose(item) },
+      el('span', { textContent: item.name }), el('small', { textContent: item.detail })))
+    : [el('p', { textContent: 'Nothing matches.' })]));
   $('picker-list').querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
 }
-async function showPicker() {
-  recents = await host.recent();
+function openPicker(label, items) {
+  listed = items;
   selected = 0;
-  $('picker-input').value = '';
+  $('picker').setAttribute('aria-label', label);
+  Object.assign($('picker-input'), { value: '', placeholder: label });
   drawPicker();
   if (!$('picker').open) $('picker').showModal();
 }
-function choose(path) {
+async function showPicker() {
+  const folders = await host.recent();
+  openPicker('Open a recent folder', [
+    ...folders.map((path) => ({ name: baseName(path), detail: tilde(path), search: path, run: () => openFolder(path) })),
+    { name: 'Open another folder…', detail: keyName('Mod+Shift+N'), always: true, run: pickFolder },
+  ]);
+}
+function choose(item) {
   $('picker').close();
-  if (path) openFolder(path);
+  item?.run();
 }
 $('picker-input').addEventListener('input', () => { selected = 0; drawPicker(); });
 $('picker').addEventListener('keydown', (event) => {
@@ -499,13 +683,45 @@ $('picker').addEventListener('keydown', (event) => {
   }
 });
 $('picker').addEventListener('click', (event) => { if (event.target === $('picker')) $('picker').close(); });
-$('picker').addEventListener('close', () => focusPane(current.pane));
+$('picker').addEventListener('close', () => { if (!renaming) focusPane(current.pane); });
 async function pickFolder() {
   const folder = await host.pickFolder();
   if (folder) openFolder(folder);
 }
-$('open-recent').addEventListener('click', showPicker);
-$('open-folder').addEventListener('click', pickFolder);
+
+const COMMANDS = [
+  ['Open Recent Folder…', 'Mod+Shift+O', showPicker],
+  ['Open Folder…', 'Mod+Shift+N', pickFolder],
+  ['New Tab', 'Mod+Shift+T', newTab],
+  ['Close Tab', 'Mod+Shift+W', () => closeTab(activeTab(focusedPane()).id)],
+  ['Split Right', 'Mod+Right', () => split('row')],
+  ['Split Down', 'Mod+Shift+E', () => split('column')],
+  ['Rename Workspace…', '', () => rename(current)],
+  ['Close Workspace', '', () => closeWorkspace(current)],
+  ['Go to Latest Alert', 'Mod+Shift+U', nextUnread],
+  ['Back', 'Mod+[', () => travel(-1)],
+  ['Forward', 'Mod+]', () => travel(1)],
+  ['Show or Hide Sidebar', 'Mod+Shift+B', toggleSidebar],
+  ['Zoom In', 'Mod+=', () => setZoom(zoom + 1)],
+  ['Zoom Out', 'Mod+-', () => setZoom(zoom - 1)],
+  ['Reset Zoom', 'Mod+0', () => setZoom(0)],
+];
+const showCommands = () => openPicker('Run a command', COMMANDS.map(([name, keys, run]) => ({ name, detail: keyName(keys), search: name, run })));
+
+// ---------- sidebar width ----------
+
+const setSidebar = (width) => {
+  const bounded = Math.min(480, Math.max(170, width));
+  document.documentElement.style.setProperty('--sidebar', `${bounded}px`);
+  return bounded;
+};
+if (Number(localStorage.sidebar)) setSidebar(Number(localStorage.sidebar));
+document.body.classList.toggle('no-sidebar', localStorage.sidebarHidden === '1');
+$('resizer').addEventListener('pointerdown', (down) => {
+  $('resizer').setPointerCapture(down.pointerId);
+  $('resizer').onpointermove = (event) => { localStorage.sidebar = setSidebar(event.clientX); };
+  $('resizer').onpointerup = () => { $('resizer').onpointermove = null; };
+});
 
 // ---------- keyboard ----------
 
@@ -521,13 +737,26 @@ const withShift = {
   KeyE: () => split('column'),
   KeyO: showPicker,
   KeyN: pickFolder,
-  KeyB: () => document.body.classList.toggle('no-sidebar'),
+  KeyB: toggleSidebar,
+  KeyP: showCommands,
+  KeyU: nextUnread,
   KeyV: paste,
   KeyC: () => { const text = focusedView().term?.getSelection() || String(getSelection()); if (text) host.writeClipboard(text); },
 };
 
+// Holding the key that switches tabs or workspaces shows their numbers.
+let hintTimer;
+const hideHints = () => { clearTimeout(hintTimer); document.body.classList.remove('hint-tabs', 'hint-workspaces'); };
 window.addEventListener('keydown', (event) => {
-  if ($('picker').open) return;
+  hideHints();
+  const hint = { [isMac ? 'Meta' : 'Control']: 'hint-tabs', [isMac ? 'Control' : 'Alt']: 'hint-workspaces' }[event.key];
+  if (hint) hintTimer = setTimeout(() => document.body.classList.add(hint), 400);
+}, true);
+window.addEventListener('keyup', hideHints, true);
+window.addEventListener('blur', hideHints);
+
+window.addEventListener('keydown', (event) => {
+  if ($('picker').open || event.target.closest?.('#workspaces input')) return;
   const run = (action) => {
     event.preventDefault();
     event.stopPropagation();
@@ -549,6 +778,9 @@ window.addEventListener('keydown', (event) => {
     if (event.code === 'Digit0' || event.code === 'Numpad0') return run(() => setZoom(0));
     if (event.shiftKey && withShift[event.code]) return run(withShift[event.code]);
   }
+  if (plainMod && event.code === 'ArrowRight') return run(() => split('row'));
+  if (plainMod && event.code === 'BracketLeft') return run(() => travel(-1));
+  if (plainMod && event.code === 'BracketRight') return run(() => travel(1));
   if (mod(event) && event.altKey && event.key.startsWith('Arrow')) {
     return run(() => movePaneFocus(event.key.slice(5).toLowerCase()));
   }
@@ -558,6 +790,10 @@ window.addEventListener('keydown', (event) => {
   if (plainMod && event.code === 'KeyV') return run(paste);
   if (plainMod && event.code === 'KeyC' && term.hasSelection()) {
     return run(() => { host.writeClipboard(term.getSelection()); term.clearSelection(); });
+  }
+  // Ctrl+Right splits, so Alt+arrows move by word, as Option does on the Mac.
+  if (!isMac && event.altKey && !event.ctrlKey && !event.shiftKey && /^Arrow(Left|Right)$/.test(event.code)) {
+    return run(repeating(() => host.write(activeTab(focusedPane()).id, event.code === 'ArrowRight' ? '\x1b[1;5C' : '\x1b[1;5D')));
   }
   // Coding agents read this as "new line" instead of "send".
   if (event.key === 'Enter' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
@@ -586,7 +822,7 @@ if (platform !== 'win32') {
     const tab = activeTab(focusedPane());
     if (tab.file || !document.hasFocus()) return;
     const cwd = await host.cwd(tab.id);
-    if (cwd && cwd !== tab.cwd) { tab.cwd = cwd; save(); }
+    if (cwd && cwd !== tab.cwd) { tab.cwd = cwd; drawChrome(); save(); }
   }, 4000);
 }
 
@@ -594,5 +830,7 @@ workspaces = session?.workspaces || [];
 applyZoom();
 if (workspaces.length) selectWorkspace(workspaces.find((w) => w.id === session.current) || workspaces[0]);
 else openFolder(home);
+refreshBranches();
+setInterval(() => { if (document.hasFocus()) refreshBranches(); }, 3000);
 document.body.dataset.ready = 'true';
 if (new URLSearchParams(location.search).has('test')) window.testViews = views;

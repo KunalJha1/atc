@@ -7,17 +7,16 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<nav id="toolbar" aria-label="Window"></nav>
 <aside id="sidebar">
   <div id="workspaces" role="listbox" aria-label="Workspaces"></div>
-  <div id="actions">
-    <button id="open-folder">Open folder</button>
-    <button id="open-recent">Recent</button>
-  </div>
+  <div id="resizer"></div>
 </aside>
+<header id="header"><span id="title"></span></header>
 <main id="stage"></main>
 <div id="zoom" role="status" hidden></div>
 <dialog id="picker" aria-label="Open recent folder">
-  <input id="picker-input" type="text" placeholder="Open a recent folder" spellcheck="false" autocomplete="off" aria-label="Filter recent folders">
+  <input id="picker-input" type="text" spellcheck="false" autocomplete="off">
   <div id="picker-list"></div>
 </dialog>
 <script type="module" src="app.js"></script>
