@@ -35,10 +35,10 @@
     "npmRebuild": false,
     "files": ["src/**", "dist/**", "!**/*.map"],
     "asarUnpack": ["**/node-pty/**"],
-    "directories": { "output": "release", "buildResources": "build" },
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.png" },
+    "directories": { "output": "release", "buildResources": "src" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "src/icon.png" },
     "nsis": { "oneClick": true, "perMachine": false, "artifactName": "kunal-cmux-setup.${ext}" },
-    "mac": { "target": ["dir"], "icon": "build/icon.png", "identity": null },
-    "linux": { "target": ["AppImage"], "icon": "build/icon.png", "category": "Development" }
+    "mac": { "target": ["dir"], "icon": "src/icon.png", "identity": null },
+    "linux": { "target": ["AppImage"], "icon": "src/icon.png", "category": "Development" }
   }
 }

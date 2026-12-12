@@ -7,7 +7,7 @@ const pty = require('node-pty');
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
-const icon = path.join(__dirname, '..', 'build', 'icon.png');
+const icon = path.join(__dirname, 'icon.png');
 const MARKDOWN = /\.(md|markdown|mdx|mkd)$/i;
 const MAX_RECENT = 40;
 
