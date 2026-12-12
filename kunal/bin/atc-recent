@@ -8,7 +8,17 @@
 DB="$HOME/.local/share/atc-recent/dirs"
 MAX=60
 VSCODE_SEEN="${DB:h}/vscode"
-touch "$DB"
+mkdir -p "${DB:h}"; touch "$DB"
+
+# The list is rewritten inside this shell, one writer at a time. A pipeline that
+# is cut short, as when its window closes, would save only part of the list.
+zmodload zsh/system; zmodload -F zsh/files b:zf_mv
+_lock() { : >> "$DB.lock"; zsystem flock -t 5 "$DB.lock" || exit 1; }
+_read() { ours=("${(@f)$(<"$DB")}") || exit 1; ours=("${(@)ours:#}"); }
+_save() {
+  local -aU all; all=("$@"); all=("${(@)all:#}")
+  (( ${#all} )) && print -rl -- "${(@)all[1,MAX]}" > "$DB.new" && zf_mv -f "$DB.new" "$DB"
+}
 
 _root() { git -C "$1" rev-parse --show-toplevel 2>/dev/null || print -r -- "$1"; }
 
@@ -31,15 +41,14 @@ _sync_vscode() {
   local -a theirs ours fresh; local last d
   theirs=("${(@f)$(_vscode)}")
   [[ -z "${theirs[1]}" ]] && return
-  ours=("${(@f)$(<"$DB")}")
+  _read
   if [[ -f "$VSCODE_SEEN" ]]; then
     last="$(<"$VSCODE_SEEN")"
     [[ "$last" == "${theirs[1]}" ]] && return
     for d in "${theirs[@]}"; do [[ "$d" == "$last" ]] && break; fresh+=("$d"); done
     (( ${#fresh} == ${#theirs} )) && fresh=("${theirs[1]}")
   fi
-  local -aU all; all=("${fresh[@]}" "${ours[@]}" "${theirs[@]}")
-  print -rl -- "${(@)all:#}" | head -n $MAX > "$DB.tmp" && mv "$DB.tmp" "$DB"
+  _save "${fresh[@]}" "${ours[@]}" "${theirs[@]}"
   print -r -- "${theirs[1]}" > "$VSCODE_SEEN"
 }
 
@@ -55,12 +64,13 @@ case "$1" in
   add)
     local d="$(_root "${2:-$PWD}")"
     [[ "$d" == "$HOME" || "$d" == "/" || "$d" == /private/* || "$d" == /tmp* ]] && exit 0
-    { print -r -- "$d"; grep -vxF -- "$d" "$DB"; } | head -n $MAX > "$DB.tmp" && mv "$DB.tmp" "$DB"
+    _lock
+    local -a ours; _read; _save "$d" "${ours[@]}"
     ;;
-  list) _list ;;
-  rm) grep -vxF -- "${2:A}" "$DB" > "$DB.tmp"; mv "$DB.tmp" "$DB" ;;
+  list) _lock; _list ;;
+  rm) _lock; local -a ours; local target="${2:A}"; _read; _save "${(@)ours:#$target}" ;;
   *)
-    local -a dirs; dirs=("${(@f)$(_list)}")
+    local -a dirs; dirs=("${(@f)$(_lock; _list)}")
     [[ -z "${dirs[1]}" ]] && { echo "No recent folders yet. cd into some projects first."; exit 0; }
     local pick
     if command -v fzf >/dev/null; then

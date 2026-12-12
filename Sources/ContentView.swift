@@ -5221,7 +5221,7 @@ struct ContentView: View {
             }
             return commandPaletteSearchAllSurfaces
                 ? String(localized: "commandPalette.search.switcherPlaceholderAllSurfaces", defaultValue: "Search workspaces and surfaces")
-                : String(localized: "commandPalette.search.switcherPlaceholder", defaultValue: "Search workspaces")
+                : String(localized: "commandPalette.search.switcherPlaceholderRecentFolders", defaultValue: "Search workspaces and recent folders")
         }
     }
 
@@ -5235,7 +5235,7 @@ struct ContentView: View {
             }
             return commandPaletteSearchAllSurfaces
                 ? String(localized: "commandPalette.search.switcherEmptyAllSurfaces", defaultValue: "No workspaces or surfaces match your search.")
-                : String(localized: "commandPalette.search.switcherEmpty", defaultValue: "No workspaces match your search.")
+                : String(localized: "commandPalette.search.switcherEmptyRecentFolders", defaultValue: "No workspaces or recent folders match your search.")
         }
     }
 
@@ -5474,12 +5474,20 @@ struct ContentView: View {
     }
 
     private func commandPaletteOverlayCommandListStateSnapshot() -> CommandPaletteCommandListRenderState {
+        // As in VS Code, only the first recent folder carries the label.
+        let firstRecentFolderID = commandPaletteVisibleResults.first {
+            $0.id.hasPrefix(Self.commandPaletteRecentFolderIDPrefix)
+        }?.id
         let rows = commandPaletteVisibleResults.map { result in
-            CommandPaletteRenderResultRow(
+            let isRecentFolder = result.id.hasPrefix(Self.commandPaletteRecentFolderIDPrefix)
+            return CommandPaletteRenderResultRow(
                 id: result.id,
                 title: result.command.title,
+                detail: isRecentFolder ? result.command.subtitle : nil,
                 matchedIndices: result.titleMatchIndices,
-                trailingLabel: commandPaletteRenderTrailingLabel(for: result.command)
+                trailingLabel: isRecentFolder && result.id != firstRecentFolderID
+                    ? nil
+                    : commandPaletteRenderTrailingLabel(for: result.command)
             )
         }
         let selectedIndex = commandPaletteSelectedIndex(resultCount: rows.count)
@@ -5808,6 +5816,7 @@ struct ContentView: View {
             }
         }
         fingerprint = fingerprint &* 31 &+ (commandPaletteCloudWorkspaceTargetsFingerprint ?? 0)
+        fingerprint = fingerprint &* 31 &+ RecentFolders.shared.revision
         return fingerprint
     }
 
@@ -5864,6 +5873,7 @@ struct ContentView: View {
 
     static func commandPaletteRenderResultLabelContent(
         title: String,
+        detail: String? = nil,
         matchedIndices: Set<Int>,
         trailingLabel: CommandPaletteRenderTrailingLabel?
     ) -> some View {
@@ -5874,6 +5884,14 @@ struct ContentView: View {
             )
                 .cmuxFont(size: 13, weight: .regular)
                 .lineLimit(1)
+                .layoutPriority(1)
+            if let detail {
+                Text(detail)
+                    .cmuxFont(size: 11, weight: .regular)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
             Spacer()
             commandPaletteRenderTrailingLabelView(trailingLabel)
         }
@@ -6125,7 +6143,40 @@ struct ContentView: View {
             nextRank += 1
         }
 
+        entries += commandPaletteRecentFolderEntries(windowContexts: windowContexts, firstRank: nextRank)
         return entries
+    }
+
+    private static let commandPaletteRecentFolderIDPrefix = "switcher.recentFolder."
+
+    /// Recent folders that no workspace has open. Choosing one opens it in a new workspace.
+    private func commandPaletteRecentFolderEntries(
+        windowContexts: [CommandPaletteSwitcherWindowContext],
+        firstRank: Int
+    ) -> [CommandPaletteCommand] {
+        let open = Set(windowContexts.flatMap { $0.tabManager.tabs.map { $0.folder ?? $0.currentDirectory } })
+        let tabManager = tabManager
+        return RecentFolders.shared.paths.filter { !open.contains($0) }.enumerated().map { index, path in
+            let name = (path as NSString).lastPathComponent
+            return CommandPaletteCommand(
+                id: Self.commandPaletteRecentFolderIDPrefix + path,
+                rank: firstRank + index,
+                title: name,
+                subtitle: RecentFolders.displayPath(path),
+                shortcutHint: nil,
+                kindLabel: String(localized: "commandPalette.kind.recentFolder", defaultValue: "recently opened"),
+                keywords: CommandPaletteSwitcherSearchIndexer(
+                    baseKeywords: ["recent", "folder", "open", name],
+                    metadata: CommandPaletteSwitcherSearchMetadata(directories: [path]),
+                    detail: .workspace
+                ).keywords,
+                dismissOnRun: true,
+                action: {
+                    RecentFolders.shared.recordVisit(to: path)
+                    tabManager.addWorkspace(workingDirectory: path, select: true)
+                }
+            )
+        }
     }
 
     private func commandPaletteSwitcherWindowContexts() -> [CommandPaletteSwitcherWindowContext] {
@@ -10297,6 +10348,10 @@ struct ContentView: View {
     private func openCommandPaletteSwitcher() {
         invalidateCommandPaletteCloudWorkspaceTargets()
         handleCommandPaletteListRequest(scope: .switcher)
+        RecentFolders.shared.refresh {
+            guard isCommandPalettePresented, commandPaletteListScope == .switcher else { return }
+            scheduleCommandPaletteResultsRefresh(query: commandPaletteQuery, forceSearchCorpusRefresh: true)
+        }
     }
 
     private func handleCommandPaletteListRequest(scope: CommandPaletteListScope) {
