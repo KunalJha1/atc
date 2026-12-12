@@ -287,6 +287,10 @@ try {
     assert.equal(await page.locator('#bell .badge').textContent(), '1');
     assert.ok((await page.locator('.workspace.active').textContent()).includes('Needs you'));
     await page.screenshot({ path: path.join(out, 'alert.png') });
+    if (process.platform === 'win32') {
+      // Page screenshots leave out the window's own buttons.
+      execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save('${path.resolve(out, 'desktop.png')}')`]);
+    }
     await page.keyboard.press(`${MOD}+${count}`);
     assert.equal(await page.locator('.tab.unread').count(), 0);
   });
