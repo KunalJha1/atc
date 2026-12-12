@@ -3,7 +3,7 @@
 //
 //   my project                      2
 //   main  ~/my project
-//   🤖 Fix the login bug       2m 10s
+//   [robot] Fix the login bug       2m 10s
 //      Working · 2 subagents
 //      └ Read the auth code       34s
 //      └ Run the tests            12s
@@ -372,10 +372,12 @@ function handleMove(id, index, extra) {
 
 // --- terminals, agents and subagents -----------------------------------------
 const STATUS = {
-  needs_input: { color: "#FF9F0A", label: "Needs you" },
+  needs_input: { color: "#FF453A", label: "Needs you" },
   working: { color: "#32D74B", label: "Working" },
-  idle: { color: "#98989D", label: "Waiting for a prompt" },
+  idle: { color: "#FF453A", label: "Waiting for you" },
 };
+// An agent whose subagents are still going is not waiting for you yet.
+const stateOf = (a) => (a.status === "idle" && runningOf(a) ? "working" : a.status);
 // A finished subagent stays this long, so you can see that it finished.
 const FINISHED_SECS = 60;
 const MAX_SUBAGENTS = 6;
@@ -462,20 +464,45 @@ const lineBox = (view, w, line) => view
   .frame({ maxWidth: "infinity" })
   .onTap(() => openTerminal(w(), line()));
 
+// The "bot" icon from Lucide (lucide.dev, ISC license). Sidebars can only name
+// SF Symbols, which has no robot, so this places the icon's own coordinates:
+// a 24-unit grid with 2-unit round lines.
+// Use a solid color: see-through lines show where they overlap.
+function robotIcon(ink, size = 18) {
+  const u = size / 24;
+  const place = (view, x, y) => VStack({ spacing: 0, alignment: "leading" }, [view])
+    .paddingLeading(x * u).paddingTop(y * u);
+  // A round-capped line from (x1, y1) to (x2, y2).
+  const line = (x1, y1, x2, y2) => place(
+    Capsule().fill(ink).frame({ width: (x2 - x1 + 2) * u, height: (y2 - y1 + 2) * u }), x1 - 1, y1 - 1);
+  return ZStack({ alignment: "topLeading" }, [
+    Rectangle().fill("clear").frame({ width: size, height: size }),
+    line(12, 4, 12, 8),
+    line(8, 4, 12, 4),
+    // Shapes clip to their own edge, so the box is its outer edge with a
+    // double-width stroke, of which the inner half shows.
+    place(RoundedRectangle({ cornerRadius: 3 * u }).fill("clear").stroke(ink).strokeWidth(4 * u)
+      .frame({ width: 18 * u, height: 14 * u }), 3, 7),
+    line(2, 14, 4, 14),
+    line(20, 14, 22, 14),
+    line(15, 13, 15, 15),
+    line(9, 13, 9, 15),
+  ]).frame({ width: size, height: size });
+}
+
 function agentLine(w, line) {
   const a = () => line().agent;
   return lineBox(
     HStack({ spacing: 7, alignment: "top" }, [
-      Text("🤖").font(12),
+      robotIcon(() => STATUS[stateOf(a())].color),
       VStack({ spacing: 1, alignment: "leading" }, [
         Text(() => taskOf(line().tab, a())).font(12).weight("medium").lineLimit(2).truncation("tail"),
         HStack({ spacing: 5 }, [
-          Circle({ size: 6 }).fill(() => STATUS[a().status].color),
           Text(() => {
             const running = runningOf(a());
-            return STATUS[a().status].label + (running ? " · " + plural(running, "subagent") : "");
+            return STATUS[stateOf(a())].label + (running ? " · " + plural(running, "subagent") : "");
           }).font(10.5).lineLimit(1)
-            .color(() => (a().status === "needs_input" ? "#FF9F0A" : "secondary")),
+            .color(() => (a().status === "needs_input" ? STATUS.needs_input.color : "secondary")),
           Spacer({ minLength: 4 }),
           Text(() => (a().sinceEpoch ? elapsed(now() - a().sinceEpoch) : ""))
             .font(10).monospaced().color("tertiary").lineLimit(1).layoutPriority(2),
@@ -489,7 +516,7 @@ function agentLine(w, line) {
 function terminalLine(w, line) {
   return lineBox(
     HStack({ spacing: 7 }, [
-      Image("terminal").font(10).color("secondary").frame({ width: 16 }),
+      Image("terminal").font(11).color("secondary").frame({ width: 18 }),
       Text(() => line().tab.title || "Terminal").font(11.5).lineLimit(1).truncation("middle").color("secondary"),
       Spacer({ minLength: 0 }),
     ]).paddingLeading(10).paddingVertical(4),
@@ -525,7 +552,7 @@ const totals = computed(() => {
   const n = { working: 0, needs_input: 0, idle: 0, subagents: 0 };
   for (const w of data.workspaces() ?? []) {
     for (const a of agentsByTerminal(w).values()) {
-      n[a.status] += 1;
+      n[stateOf(a)] += 1;
       n.subagents += runningOf(a);
     }
   }
@@ -534,11 +561,11 @@ const totals = computed(() => {
 function summary() {
   const n = totals();
   const parts = [];
-  if (n.needs_input) parts.push(n.needs_input + (n.needs_input === 1 ? " needs you" : " need you"));
+  const waiting = n.needs_input + n.idle;
+  if (waiting) parts.push(waiting + " waiting for you");
   if (n.working) parts.push(n.working + " working");
   if (n.subagents) parts.push(plural(n.subagents, "subagent"));
-  if (parts.length) return parts.join(" · ");
-  return n.idle ? n.idle + " waiting for a prompt" : "No agents running";
+  return parts.join(" · ") || "No agents running";
 }
 
 // The folder as you'd type it; `~` when it is under /Users/<name>.
@@ -585,14 +612,31 @@ function workspaceMenu(w) {
   ];
 }
 
+// Workspaces whose terminals and agents are folded away.
+const [folded, setFolded] = signal([]);
+const isFolded = (id) => folded().includes(id);
+const toggleFold = (id) => setFolded(isFolded(id) ? folded().filter((x) => x !== id) : [...folded(), id]);
+
+// A double-click that switches workspace and renames it must not fold it too.
+let arrivedAt = 0;
+
 function workspaceRow(w, entry) {
   const on = () => isSelected(w());
+  const foldable = () => linesOf(w()).length > 0;
   const card = ZStack({ alignment: "topTrailing" }, [
     VStack({ spacing: 2, alignment: "leading" }, [
-      Text(() => workspaceName(w())).font(13).weight("semibold").lineLimit(1).truncation("tail").marquee()
-        .color(() => (on() ? "white" : "primary")),
+      HStack({ spacing: 5 }, [
+        Image("chevron.right").font(9).weight("semibold")
+          .color(() => (on() ? "#FFFFFFD0" : "tertiary"))
+          .opacity(() => (foldable() ? 1 : 0))
+          .rotation(() => (isFolded(w()?.id) ? 0 : 90))
+          .frame({ width: 10, height: 16 })
+          .onTap(() => toggleFold(w().id)),
+        Text(() => workspaceName(w())).font(13).weight("semibold").lineLimit(1).truncation("tail").marquee()
+          .color(() => (on() ? "white" : "primary")),
+      ]),
       Text(() => [w()?.branch, shortFolder(w()?.directory)].filter(Boolean).join("  "))
-        .font(10.5).monospaced().lineLimit(1).truncation("middle")
+        .font(10.5).monospaced().lineLimit(1).truncation("middle").paddingLeading(15)
         .color(() => (on() ? "#FFFFFFD0" : "secondary")),
     ])
       .frame({ maxWidth: "infinity", alignment: "leading" }),
@@ -625,12 +669,18 @@ function workspaceRow(w, entry) {
     .background(() => (isMultiSelected(w()) ? "#4C9EEB66" : (on() ? "#418CF5" : null)))
     .hoverBackground(() => (isMultiSelected(w()) ? "#4C9EEB66" : (on() ? "#418CF5" : "#7f7f7f24")))
     .frame({ maxWidth: "infinity" })
-    .onTap((payload) => handleRowClick(w(), payload))
+    .onTap((payload) => {
+      // Clicking the workspace you're in folds it; clicking another goes there.
+      const plain = !payload?.cmd && !payload?.shift;
+      if (plain && !on()) arrivedAt = Date.now();
+      else if (plain && foldable() && Date.now() - arrivedAt > 500) toggleFold(w().id);
+      handleRowClick(w(), payload);
+    })
     .onDoubleTap(() => setEditingId(w().id))
     .contextMenu(workspaceMenu(w));
   return VStack({ spacing: 1 }, [
     card,
-    ForEach({ items: () => linesOf(w()), key: (l) => l.key }, (line) => LINES[line().kind](w, line)),
+    ForEach({ items: () => (isFolded(w()?.id) ? [] : linesOf(w())), key: (l) => l.key }, (line) => LINES[line().kind](w, line)),
   ])
     .marginLeading(() => (entry().groupId ? 14 : 0))
     .frame({ maxWidth: "infinity" })
@@ -740,7 +790,7 @@ sidebar(() =>
   VStack({ spacing: 4 }, [
   HStack([
     Text(summary).font(10.5).lineLimit(1)
-      .color(() => (totals().needs_input ? "#FF9F0A" : "tertiary")),
+      .color(() => (totals().needs_input + totals().idle ? STATUS.needs_input.color : "tertiary")),
     Spacer(),
   ]).paddingHorizontal(10).paddingVertical(2),
   Reorderable(
