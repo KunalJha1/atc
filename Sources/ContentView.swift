@@ -15809,23 +15809,25 @@ struct SidebarFooterButtons: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            HStack(spacing: 0) {
-                if CmuxFeatureFlags.shared.isSidebarAccountButtonEnabled {
-                    SidebarAccountMenuButton()
+            if SidebarFooterPresentationPolicy.showsServiceControls {
+                HStack(spacing: 0) {
+                    if CmuxFeatureFlags.shared.isSidebarAccountButtonEnabled {
+                        SidebarAccountMenuButton()
+                    }
+                    if CmuxFeatureFlags.shared.isMobileConnectButtonEnabled {
+                        SidebarMobileConnectButton()
+                    }
+                    SidebarHelpMenuButton(onSendFeedback: onSendFeedback)
+                    // Right of Help and left of Upgrade, per the footer design.
+                    SidebarCloudButton()
                 }
-                if CmuxFeatureFlags.shared.isMobileConnectButtonEnabled {
-                    SidebarMobileConnectButton()
-                }
-                SidebarHelpMenuButton(onSendFeedback: onSendFeedback)
-                // Right of Help and left of Upgrade, per the footer design.
-                SidebarCloudButton()
             }
             // Command-hold reveal: appears immediately before Upgrade. It stays
             // mounted while its popover is open so releasing ⌘ does not dismiss it.
             if (showModifierHoldHints && modifierKeyMonitor.isModifierPressed) || isShortcutPopoverPresented {
                 ShortcutDiscoveryButton(isPopoverPresented: $isShortcutPopoverPresented)
             }
-            if SidebarFooterPresentationPolicy.isUpgradeVisible(
+            if SidebarFooterPresentationPolicy.showsServiceControls, SidebarFooterPresentationPolicy.isUpgradeVisible(
                 isProActive: accountFlow?.planTier?.includesPro == true,
                 isProStatusKnown: isProStatusKnownForUpgrade
             ) {
@@ -15850,7 +15852,7 @@ struct SidebarFooterButtons: View {
                 .accessibilityIdentifier("SidebarExtensionMenuButton")
                 .background(TitlebarControlAnchorView { extensionBrowserAnchorView = $0 })
             }
-            if let updateActionsHost = AppDelegate.shared {
+            if SidebarFooterPresentationPolicy.showsServiceControls, let updateActionsHost = AppDelegate.shared {
                 UpdatePill(model: updateViewModel, accent: cmuxAccent.color, actions: updateActionsHost).windowHintTarget(updateViewModel.text)
             }
         }

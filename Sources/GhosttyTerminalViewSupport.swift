@@ -178,7 +178,116 @@ final class TerminalPasswordInputIndicatorView: NSView {
     }
 }
 
+/// Brief "110%" badge shown in the terminal's bottom-trailing corner after a
+/// font zoom. The percentage is the terminal's real font size relative to the
+/// configured `font-size`.
+final class TerminalZoomIndicatorView: NSView {
+    private static let visibleDuration: TimeInterval = 1.1
+    private static let fadeDuration: TimeInterval = 0.3
+
+    private let backdrop = GhosttyPassthroughVisualEffectView(frame: .zero)
+    private let label = NSTextField(labelWithString: "")
+    private var lastPercent: Int?
+    private var hideTimer: Timer?
+    /// Distinguishes a finished fade from one superseded by another zoom.
+    private var presentationID = 0
+
+    override var acceptsFirstResponder: Bool { false }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        isHidden = true
+
+        backdrop.translatesAutoresizingMaskIntoConstraints = false
+        backdrop.material = .hudWindow
+        backdrop.blendingMode = .withinWindow
+        backdrop.state = .active
+        backdrop.wantsLayer = true
+        backdrop.layer?.cornerRadius = 8
+        backdrop.layer?.masksToBounds = true
+        backdrop.layer?.borderWidth = 1
+        backdrop.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
+
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        label.textColor = .labelColor
+        label.alignment = .center
+
+        addSubview(backdrop)
+        backdrop.addSubview(label)
+        NSLayoutConstraint.activate([
+            backdrop.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
+            backdrop.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
+            label.leadingAnchor.constraint(equalTo: backdrop.leadingAnchor, constant: 10),
+            label.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor, constant: -10),
+            label.topAnchor.constraint(equalTo: backdrop.topAnchor, constant: 5),
+            label.bottomAnchor.constraint(equalTo: backdrop.bottomAnchor, constant: -5),
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) not implemented")
+    }
+
+    static func percent(runtimePoints: Float32, configuredPoints: Float32) -> Int? {
+        guard runtimePoints.isFinite, configuredPoints.isFinite,
+              runtimePoints > 0, configuredPoints > 0 else { return nil }
+        return Int((Double(runtimePoints) / Double(configuredPoints) * 100).rounded())
+    }
+
+    /// Records the current zoom and shows the badge when it changed. The first
+    /// observation is the terminal's starting size, so it stays silent.
+    func update(percent: Int) {
+        let previous = lastPercent
+        lastPercent = percent
+        guard let previous, previous != percent else { return }
+
+        label.stringValue = (Double(percent) / 100).formatted(.percent.precision(.fractionLength(0)))
+        presentationID += 1
+        let id = presentationID
+        layer?.removeAllAnimations()
+        alphaValue = 1
+        isHidden = false
+        hideTimer?.invalidate()
+        hideTimer = Timer.scheduledTimer(withTimeInterval: Self.visibleDuration, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.fadeOut(id: id) }
+        }
+    }
+
+    private func fadeOut(id: Int) {
+        guard id == presentationID else { return }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = Self.fadeDuration
+            animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, id == self.presentationID else { return }
+                self.isHidden = true
+            }
+        })
+    }
+}
+
 extension GhosttySurfaceScrollView {
+    /// Shows the zoom badge when the terminal's font size changed.
+    @MainActor
+    func updateZoomIndicator(lineage: TerminalFontSizeLineage?) {
+        guard let lineage else { return }
+        let configuration = GhosttyApp.shared.terminalFontConfigurationSnapshot()
+        guard let percent = TerminalZoomIndicatorView.percent(
+            runtimePoints: CmuxSurfaceConfigTemplate.runtimeFontSize(
+                fromBasePoints: lineage.basePoints,
+                percent: configuration.magnificationPercent
+            ),
+            configuredPoints: configuration.configuredRuntimePoints
+        ) else { return }
+        zoomIndicatorView.update(percent: percent)
+    }
+
     /// Shows or clears the password input badge; safe from any thread.
     func setPasswordInputActive(_ active: Bool) {
         if !Thread.isMainThread {
