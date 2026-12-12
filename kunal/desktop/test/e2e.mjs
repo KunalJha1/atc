@@ -5,6 +5,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 import { _electron as electron } from 'playwright-core';
 
 const isMac = process.platform === 'darwin';
@@ -23,8 +25,21 @@ const plan = path.join(repo, 'docs', 'plan.md');
 fs.writeFileSync(plan, '# The plan\n\nSee [next](next.md) and [site](https://example.com/docs).\n\n```mermaid\nflowchart LR\n  You --> Claude --> Review\n```\n\n<img src=x onerror="window.pwned=1">\n\n| a | b |\n|---|---|\n| 1 | 2 |\n');
 fs.writeFileSync(path.join(repo, 'docs', 'next.md'), '# Next page\n');
 
+// Stands in for VS Code's own database.
+const vscodeDb = path.join(root, 'state.vscdb');
+const vscodeOpened = (...folders) => {
+  const db = new DatabaseSync(vscodeDb);
+  db.exec('create table if not exists ItemTable (key text primary key, value blob)');
+  db.prepare('insert or replace into ItemTable values (?, ?)').run('history.recentlyOpenedPathsList',
+    JSON.stringify({ entries: [{ fileUri: 'file:///x.txt' }, ...folders.map((f) => ({ folderUri: pathToFileURL(f).href }))] }));
+  db.close();
+};
+const [older, newer] = ['vs older', 'vs newer'].map((name) => path.join(root, name));
+fs.mkdirSync(older); fs.mkdirSync(newer);
+vscodeOpened(older);
+
 const executablePath = process.argv[2];
-const env = { ...process.env, KUNAL_CMUX_DATA: path.join(root, 'data'), KUNAL_CMUX_TEST: '1' };
+const env = { ...process.env, KUNAL_CMUX_DATA: path.join(root, 'data'), KUNAL_CMUX_TEST: '1', KUNAL_CMUX_VSCODE_DB: vscodeDb };
 let app; let page;
 async function launch() {
   app = await electron.launch(executablePath ? { executablePath, env } : { args: ['.'], env });
@@ -122,6 +137,34 @@ try {
     assert.equal(await page.locator('.workspace.active b').textContent(), 'Home');
     await page.keyboard.press(`${SPACE}+2`);
     assert.equal(await page.locator('.workspace.active b').textContent(), 'my project');
+  });
+
+  await step('folders opened in VS Code join the recents, newest on top', async () => {
+    const names = () => page.evaluate(async () => (await window.host.recent()).map((p) => p.split(/[\\/]/).pop()));
+    assert.deepEqual(await names(), ['my project', 'vs older']);
+    vscodeOpened(newer, older);
+    assert.deepEqual(await names(), ['vs newer', 'my project', 'vs older']);
+  });
+
+  await step("new tabs and splits start in the workspace's folder", async () => {
+    const where = isWin ? 'echo "at=$($PWD.Path)="' : 'echo "at=$PWD="';
+    const startsInRepo = async () => {
+      await until('a prompt', async () => (await screen()).trim());
+      await type(where);
+      await until('the folder', async () => (await screen()).replace(/\n/g, '').toLowerCase().includes(`at=${repo}=`.toLowerCase()));
+    };
+    await until('a prompt', async () => (await screen()).trim());
+    await type('cd docs');
+    await page.waitForTimeout(1500);
+    await page.keyboard.press(`${MOD}+Shift+T`);
+    await startsInRepo();
+    await page.keyboard.press(`${MOD}+Shift+W`);
+    await page.keyboard.press(`${MOD}+Shift+D`);
+    await startsInRepo();
+    await page.keyboard.press(`${MOD}+Shift+W`);
+    assert.equal(await page.locator('.pane').count(), 1);
+    await type('cd ..');
+    await page.waitForTimeout(1500);
   });
 
   await step('modifier-click on a .md path opens it rendered, with Mermaid', async () => {

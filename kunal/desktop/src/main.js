@@ -3,13 +3,15 @@ const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+const { fileURLToPath } = require('node:url');
 const pty = require('node-pty');
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
 const icon = path.join(__dirname, 'icon.png');
 const MARKDOWN = /\.(md|markdown|mdx|mkd)$/i;
-const MAX_RECENT = 40;
+const MAX_RECENT = 60;
 
 if (process.env.KUNAL_CMUX_DATA) app.setPath('userData', process.env.KUNAL_CMUX_DATA);
 app.setAppUserModelId('io.github.kunaljha1.kunal-cmux');
@@ -22,7 +24,7 @@ const watchers = new Map();
 // ---------- state ----------
 
 const stateFile = () => path.join(app.getPath('userData'), 'state.json');
-let state = { recent: [], session: null, zoom: 0, bounds: null, shell: null };
+let state = { recent: [], vscodeTop: null, session: null, zoom: 0, bounds: null, shell: null };
 
 function loadState() {
   try {
@@ -63,6 +65,48 @@ function addRecent(dir) {
   if (samePath(folder, os.homedir()) || path.dirname(folder) === folder) return;
   if (state.recent[0] && samePath(state.recent[0], folder)) return;
   state.recent = [folder, ...state.recent.filter((r) => !samePath(r, folder))].slice(0, MAX_RECENT);
+  saveState();
+}
+
+/** VS Code's recent local folders, newest first. Its database is only ever read. */
+function vscodeRecent() {
+  // VS Code has kept the list in both places.
+  const files = process.env.KUNAL_CMUX_VSCODE_DB ? [process.env.KUNAL_CMUX_VSCODE_DB] : [
+    path.join(os.homedir(), '.vscode-shared', 'sharedStorage', 'state.vscdb'),
+    path.join(app.getPath('appData'), 'Code', 'User', 'globalStorage', 'state.vscdb'),
+  ];
+  for (const file of files) {
+    if (!fs.existsSync(file)) continue;
+    let db;
+    try {
+      db = new DatabaseSync(file, { readOnly: true });
+      const row = db.prepare("select value from ItemTable where key = 'history.recentlyOpenedPathsList'").get();
+      if (!row) continue;
+      const value = typeof row.value === 'string' ? row.value : Buffer.from(row.value).toString('utf8');
+      return JSON.parse(value).entries
+        .filter((entry) => entry.folderUri?.startsWith('file:///'))
+        .map((entry) => fileURLToPath(entry.folderUri).replace(/^[a-z]:/, (drive) => drive.toUpperCase()));
+    } catch (error) {
+      console.error('Could not read recent folders from VS Code:', error.message);
+    } finally {
+      db?.close();
+    }
+  }
+  return [];
+}
+
+/**
+ * Neither list has dates. Folders ahead of the one that led VS Code's list last
+ * time were opened since, so they go on top; the first time, all go at the end.
+ */
+function syncVscodeRecent() {
+  const theirs = vscodeRecent();
+  if (!theirs.length || (state.vscodeTop && samePath(theirs[0], state.vscodeTop))) return;
+  const seen = state.vscodeTop ? theirs.findIndex((p) => samePath(p, state.vscodeTop)) : 0;
+  const fresh = theirs.slice(0, seen < 0 ? 1 : seen);
+  state.recent = [...fresh, ...state.recent, ...theirs]
+    .filter((p, i, all) => all.findIndex((q) => samePath(p, q)) === i).slice(0, MAX_RECENT);
+  state.vscodeTop = theirs[0];
   saveState();
 }
 
@@ -204,7 +248,7 @@ ipcMain.handle('app:init', () => ({
 }));
 ipcMain.on('app:session', (_event, session) => { state.session = session; saveState(); });
 ipcMain.on('app:zoom', (_event, zoom) => { state.zoom = zoom; saveState(); });
-ipcMain.handle('recent:list', () => state.recent.filter(isDirectory));
+ipcMain.handle('recent:list', () => { syncVscodeRecent(); return state.recent.filter(isDirectory); });
 ipcMain.on('recent:add', (_event, dir) => addRecent(dir));
 ipcMain.handle('folder:pick', async () => {
   const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });

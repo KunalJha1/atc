@@ -1,7 +1,7 @@
 {
   "name": "kunal-cmux",
   "productName": "kunal-cmux",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Cross-platform terminal workspace for running coding agents",
   "author": "KunalJha1",
@@ -33,12 +33,47 @@
   "build": {
     "appId": "io.github.kunaljha1.kunal-cmux",
     "npmRebuild": false,
-    "files": ["src/**", "dist/**", "!**/*.map"],
-    "asarUnpack": ["**/node-pty/**"],
-    "directories": { "output": "release", "buildResources": "src" },
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "src/icon.png" },
-    "nsis": { "oneClick": true, "perMachine": false, "artifactName": "kunal-cmux-setup.${ext}" },
-    "mac": { "target": ["dir"], "icon": "src/icon.png", "identity": null },
-    "linux": { "target": ["AppImage"], "icon": "src/icon.png", "category": "Development" }
+    "files": [
+      "src/**",
+      "dist/**",
+      "!**/*.map"
+    ],
+    "asarUnpack": [
+      "**/node-pty/**"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "src"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "src/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "kunal-cmux-setup.${ext}"
+    },
+    "mac": {
+      "target": [
+        "dir"
+      ],
+      "icon": "src/icon.png",
+      "identity": null
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "src/icon.png",
+      "category": "Development"
+    }
   }
 }

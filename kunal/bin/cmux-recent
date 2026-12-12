@@ -4,13 +4,47 @@
 #   cmux-recent add DIR    record DIR (git root if inside a repo)
 #   cmux-recent list       print recent folders, newest first
 #   cmux-recent rm DIR     forget DIR
+# Folders opened in VS Code are included. Its list is only ever read.
 DB="$HOME/.local/share/cmux-recent/dirs"
-MAX=40
+MAX=60
+VSCODE_SEEN="${DB:h}/vscode"
 touch "$DB"
 
 _root() { git -C "$1" rev-parse --show-toplevel 2>/dev/null || print -r -- "$1"; }
 
+# VS Code's recent local folders, newest first. It has kept them in both places.
+_vscode() {
+  local db rows
+  for db in "$HOME/.vscode-shared/sharedStorage/state.vscdb" \
+            "$HOME/Library/Application Support/Code/User/globalStorage/state.vscdb"; do
+    [[ -f "$db" ]] || continue
+    rows="$(/usr/bin/sqlite3 -readonly "$db" "select substr(json_extract(e.value,'$.folderUri'),8)
+      from ItemTable t, json_each(t.value,'$.entries') e
+      where t.key='history.recentlyOpenedPathsList' and json_extract(e.value,'$.folderUri') like 'file:///%'" 2>/dev/null)"
+    [[ -n "$rows" ]] && { print -r -- "$rows" | while IFS= read -r d; do printf '%b\n' "${${d//\\/\\\\}//\%/\\x}"; done; return; }
+  done
+}
+
+# Neither list has dates. Folders ahead of the one that led VS Code's list last
+# time were opened since, so they go on top; the first time, all go at the end.
+_sync_vscode() {
+  local -a theirs ours fresh; local last d
+  theirs=("${(@f)$(_vscode)}")
+  [[ -z "${theirs[1]}" ]] && return
+  ours=("${(@f)$(<"$DB")}")
+  if [[ -f "$VSCODE_SEEN" ]]; then
+    last="$(<"$VSCODE_SEEN")"
+    [[ "$last" == "${theirs[1]}" ]] && return
+    for d in "${theirs[@]}"; do [[ "$d" == "$last" ]] && break; fresh+=("$d"); done
+    (( ${#fresh} == ${#theirs} )) && fresh=("${theirs[1]}")
+  fi
+  local -aU all; all=("${fresh[@]}" "${ours[@]}" "${theirs[@]}")
+  print -rl -- "${(@)all:#}" | head -n $MAX > "$DB.tmp" && mv "$DB.tmp" "$DB"
+  print -r -- "${theirs[1]}" > "$VSCODE_SEEN"
+}
+
 _list() {
+  _sync_vscode
   local -a seen; local d
   while IFS= read -r d; do
     [[ -d "$d" && ${seen[(Ie)$d]} -eq 0 ]] && { seen+=("$d"); print -r -- "$d"; }

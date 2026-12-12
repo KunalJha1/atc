@@ -12,8 +12,9 @@ A stripped-down fork of [cmux](https://github.com/manaflow-ai/cmux): the termina
 
 - Web, pull request and port links open in the default browser.
 - Cmd+1-9 switches tabs in the pane, Ctrl+1-9 switches workspaces.
-- Cmd-click a `.md` path to open it rendered, Mermaid included.
-- `recent`, or "Open Recent Folder" in the command palette, reopens a recent folder.
+- Cmd-click or Ctrl-click a `.md` path to open it rendered, Mermaid included. Ctrl-click anywhere else still opens the menu.
+- A workspace remembers the folder it was opened for. New tabs and splits start there, wherever the current shell has moved to. A workspace with no chosen folder follows the shell.
+- `recent`, or "Open Recent Folder" in the command palette, reopens a recent folder. Folders opened in VS Code are included; its list is read, never changed.
 
 `zoom-hud/` is a standalone helper that shows the zoom level in the stock cmux app. This fork does not need it.
 
@@ -48,7 +49,7 @@ The cmux app is macOS only, so Windows has its own app in `desktop/` with the sa
 | Open a folder | Cmd+O | Ctrl+Shift+N |
 | Show or hide the sidebar | Cmd+B | Ctrl+Shift+B |
 | Zoom, with the percentage badge | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
-| Open a link in the browser, or a `.md` path rendered | Cmd-click | Ctrl-click |
+| Open a link in the browser, or a `.md` path rendered | Cmd-click or Ctrl-click | Ctrl-click |
 
 Tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell. To use another shell, close the app and set `"shell"` in `%APPDATA%\kunal-cmux\state.json`, for example `{ "file": "wsl.exe", "args": [] }`.
 

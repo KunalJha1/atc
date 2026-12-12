@@ -224,16 +224,20 @@ function activate(tabId) {
   render();
 }
 
+// New terminals start in the workspace's folder, as in VS Code. The Home
+// workspace has no project, so there they follow the focused terminal.
+const startFolder = (pane) => (current.folder === home && activeTab(pane).cwd) || current.folder;
+
 function newTab() {
   const pane = focusedPane();
-  const tab = newTerminalTab(activeTab(pane).cwd || current.folder);
+  const tab = newTerminalTab(startFolder(pane));
   pane.tabs.push(tab);
   activate(tab.id);
 }
 
 function split(direction) {
   const pane = focusedPane();
-  const added = newPane(activeTab(pane).cwd || current.folder);
+  const added = newPane(startFolder(pane));
   const replace = (node) => {
     if (node === pane) return { split: direction, ratio: 0.5, a: pane, b: added };
     if (node.split) { node.a = replace(node.a); node.b = replace(node.b); }
