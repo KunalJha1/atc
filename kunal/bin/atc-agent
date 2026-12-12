@@ -1,0 +1,190 @@
+#!/usr/bin/python3 -I
+"""Follows one Claude subagent: atc-agent SESSION_ID LABEL [STARTED_EPOCH]
+
+Claude Code records every subagent in its own file next to the session. This
+prints that file as a readable conversation and keeps up with it until you
+press q. It only reads.
+"""
+import glob, json, os, re, select, shutil, sys, termios, textwrap, time, tty
+from datetime import datetime
+
+BOLD, DIM, RESET = "\033[1m", "\033[2m", "\033[0m"
+GREEN, RED, BLUE = "\033[32m", "\033[31m", "\033[34m"
+# What an agent read can hold terminal commands; show text, never obey it.
+CONTROL = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+KEYS = ("description", "command", "file_path", "pattern", "url", "query", "prompt", "skill")
+
+
+def clean(text):
+    return CONTROL.sub("", str(text)).expandtabs(4)
+
+
+def find(session, label, started):
+    """The subagent's file: the one with this label that began closest to then."""
+    best = None
+    pattern = os.path.expanduser(f"~/.claude/projects/*/{glob.escape(session)}/subagents/*.meta.json")
+    for meta in glob.glob(pattern):
+        log = meta[: -len(".meta.json")] + ".jsonl"
+        try:
+            with open(meta) as file:
+                name = json.load(file).get("description")
+            with open(log) as file:
+                began = stamp(json.loads(file.readline())) or os.path.getmtime(log)
+        except (OSError, ValueError):
+            continue
+        if name == label and (best is None or abs(began - started) < best[0]):
+            best = (abs(began - started), log, meta)
+    return best and best[1:]
+
+
+def stamp(row):
+    try:
+        return datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00")).timestamp()
+    except (KeyError, ValueError):
+        return None
+
+
+def wrap(text, indent="", limit=None):
+    width = max(30, shutil.get_terminal_size().columns - 2)
+    lines = []
+    for line in clean(text).strip("\n").split("\n"):
+        lines += textwrap.wrap(line, width, initial_indent=indent, subsequent_indent=indent,
+                               replace_whitespace=False, drop_whitespace=False) or [""]
+    if limit and len(lines) > limit:
+        lines = lines[:limit] + [f"{indent}… {len(lines) - limit} more lines"]
+    return "\n".join(lines)
+
+
+def markdown(text):
+    out, code = [], False
+    for line in wrap(text).split("\n"):
+        if line.lstrip().startswith("```"):
+            code = not code
+            continue
+        if code:
+            line = f"{BLUE}{line}{RESET}"
+        elif re.match(r"#{1,6} ", line):
+            line = BOLD + line.lstrip("# ") + RESET
+        else:
+            line = re.sub(r"\*\*(.+?)\*\*", rf"{BOLD}\1{RESET}", line)
+            line = re.sub(r"`([^`]+)`", rf"{BLUE}\1{RESET}", line)
+        out.append(line)
+    return "\n".join(out)
+
+
+def blocks(content):
+    return [{"type": "text", "text": content}] if isinstance(content, str) else content or []
+
+
+def result_text(content):
+    return "\n".join(b.get("text", "") for b in blocks(content) if isinstance(b, dict))
+
+
+class View:
+    def __init__(self):
+        self.asked = False
+
+    def show(self, row):
+        kind, message = row.get("type"), row.get("message") or {}
+        if kind not in ("user", "assistant"):
+            return
+        for block in blocks(message.get("content")):
+            what = block.get("type")
+            if what == "text" and kind == "user":
+                text = re.sub(r"<system-reminder>.*?</system-reminder>", "", block["text"], flags=re.S).strip()
+                if text and not self.asked:
+                    self.asked = True
+                    print(f"{DIM}Asked to{RESET}\n{DIM}{wrap(text, '  ', 14)}{RESET}\n")
+            elif what == "text" and block["text"].strip():
+                print(markdown(block["text"].strip()) + "\n")
+            elif what == "tool_use":
+                given = block.get("input") or {}
+                about = next((str(given[k]) for k in KEYS if given.get(k)), "")
+                name = re.sub(r"^mcp__(.+?)__", r"\1 ", block.get("name", "tool"))
+                about = clean(about).split("\n")[0]
+                room = max(20, shutil.get_terminal_size().columns - len(name) - 6)
+                print(f"{GREEN}●{RESET} {BOLD}{clean(name)}{RESET}  {about[:room]}")
+                if block.get("name") == "SubagentHandback":
+                    print("\n" + markdown(str(given.get("report") or given.get("message") or next(iter(given.values()), ""))))
+            elif what == "tool_result":
+                text = result_text(block.get("content"))
+                if "Report delivered to your caller" in text:
+                    continue
+                color = RED if block.get("is_error") else DIM
+                if text.strip():
+                    print(f"{color}{wrap(text, '  ', 4)}{RESET}")
+                print()
+
+
+def main():
+    if len(sys.argv) < 3:
+        sys.exit(__doc__)
+    session, label = sys.argv[1], sys.argv[2]
+    started = float(sys.argv[3]) if len(sys.argv) > 3 else time.time()
+    print(f"\033]0;↳ {clean(label)}\007\033[2J\033[H{BOLD}{clean(label)}{RESET}  {DIM}subagent, read only{RESET}\n", flush=True)
+
+    stdin = sys.stdin.fileno()
+    interactive = os.isatty(stdin)
+    before = termios.tcgetattr(stdin) if interactive else None
+    if interactive:
+        tty.setcbreak(stdin)
+    try:
+        follow(session, label, started, stdin, interactive)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if interactive:
+            termios.tcsetattr(stdin, termios.TCSADRAIN, before)
+
+
+def follow(session, label, started, stdin, interactive):
+    def waited(seconds):
+        """True when asked to close."""
+        if not interactive:
+            time.sleep(seconds)
+            return False
+        ready, _, _ = select.select([stdin], [], [], seconds)
+        return bool(ready) and os.read(stdin, 1) in (b"q", b"\x04", b"")
+
+    deadline = time.time() + 15
+    while not (found := find(session, label, started)):
+        if time.time() > deadline:
+            print("This subagent's record could not be found. Press q to close.")
+            while interactive and not waited(60):
+                pass
+            return
+        if waited(0.5):
+            return
+    log, meta = found
+    view, last, finished, part = View(), started, False, ""
+    with open(log, encoding="utf-8", errors="replace") as file:
+        while True:
+            # Read whether it finished first, so nothing after it is missed.
+            try:
+                with open(meta) as m:
+                    done = bool(json.load(m).get("finished"))
+            except (OSError, ValueError):
+                done = False
+            while chunk := file.readline():
+                part += chunk
+                if not part.endswith("\n"):
+                    break
+                try:
+                    row = json.loads(part)
+                except ValueError:
+                    row = {}
+                part = ""
+                last = stamp(row) or last
+                view.show(row)
+            if done and not finished:
+                finished = True
+                took = max(0, int(last - started))
+                print(f"{GREEN}✓ Finished{RESET}{DIM} in {took // 60}m {took % 60:02d}s. Press q to close.{RESET}")
+            sys.stdout.flush()
+            if finished and not interactive:
+                return
+            if waited(0.4):
+                return
+
+
+main()

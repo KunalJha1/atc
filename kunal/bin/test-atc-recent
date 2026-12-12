@@ -1,0 +1,19 @@
+#!/bin/zsh
+# The list must survive shells that start together and tools that die midway.
+tool="${0:A:h}/atc-recent"; export HOME="$(mktemp -d "$HOME/.atc-test-XXXXXX")" # temp folders are never recorded
+trap 'rm -rf "$HOME"' EXIT
+db=$HOME/.local/share/atc-recent/dirs
+mkdir -p ${db:h} $HOME/p{1..40} $HOME/broken "$HOME/odd [x]* name"
+print -rl -- $HOME/p{1..40} > $db
+check() { local n=$("$tool" list | sort -u | wc -l | tr -d ' '); [[ $n == $2 ]] && echo "ok - $1" || { echo "FAILED - $1: $n of $2 left"; exit 1; }; }
+
+for i in {1..60}; do "$tool" add "$HOME/p$(( i * 7 % 40 + 1 ))" & done; wait
+check "shells starting together" 40
+
+printf "#!/bin/sh\nkill -9 \$\$\n" > $HOME/broken/grep; chmod +x $HOME/broken/grep
+PATH="$HOME/broken:$PATH" "$tool" add $HOME/p3 2>/dev/null
+check "a tool that dies midway" 40
+
+"$tool" add "$HOME/odd [x]* name"; check "adding a folder" 41
+[[ "$("$tool" list | head -1)" == "$HOME/odd [x]* name" ]] || { echo "FAILED - newest first"; exit 1; }
+"$tool" rm "$HOME/odd [x]* name"; check "removing a folder" 40

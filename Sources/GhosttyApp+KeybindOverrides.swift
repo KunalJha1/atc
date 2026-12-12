@@ -15,9 +15,7 @@ extension GhosttyApp {
         ]
         loadInlineGhosttyConfig(
             triggers.map { "keybind = \($0)=unbind" }.joined(separator: "\n")
-                + "\n" + Self.numberedWorkspaceGhosttyUnbinds
-                // Cmd+D also splits right; Ctrl+E still goes to the end of the line.
-                + "\nkeybind = super+arrow_right=new_split:right",
+                + "\n" + Self.numberedWorkspaceGhosttyUnbinds,
             into: config,
             prefix: "cmux-host-keybind-defaults",
             logLabel: "host keybind defaults"

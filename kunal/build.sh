@@ -32,10 +32,15 @@ bundle=com.cmuxterm.app.staging.atc
 derived="$HOME/Library/Developer/Xcode/DerivedData/kunal-cmux-release"
 target="/Applications/$name.app"
 
-if pgrep -qf "$target/Contents/MacOS/"; then
-  echo "Quit $name first: rebuilding replaces it." >&2
-  exit 1
-fi
+# ps, not pgrep: pgrep leaves out its own ancestors, so from a terminal inside
+# the app it would miss the app itself.
+require_closed() {
+  if [[ "$(ps -axo comm=)" == *"$target/Contents/MacOS/"* ]]; then
+    echo "Quit $name first: rebuilding replaces it." >&2
+    exit 1
+  fi
+}
+require_closed
 
 # Build for this Mac only, signed locally: cmux's entitlements belong to its Apple team.
 config="$(mktemp -t atc).xcconfig"
@@ -61,6 +66,7 @@ pkill -f "$built/Contents/MacOS/" || true
 ./kunal/rebrand.py "$built" "$name"
 codesign --force --sign - --timestamp=none "$built"
 codesign --verify --deep "$built"
+require_closed # it may have been opened during the build
 rm -rf "$target"
 ditto "$built" "$target"
 # Leave one copy for Spotlight and Launch Services to find.

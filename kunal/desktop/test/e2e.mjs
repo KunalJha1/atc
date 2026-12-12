@@ -148,6 +148,22 @@ try {
     assert.deepEqual(await names(), ['vs newer', 'my project', 'vs older']);
   });
 
+  await step(`${MOD}+P lists open workspaces, then recent folders`, async () => {
+    await page.keyboard.press(`${MOD}+p`);
+    await page.waitForSelector('#picker-input[placeholder^="Search workspaces"]');
+    const rows = await page.locator('#picker-list button').evaluateAll((all) => all.map((b) => [b.children[0].textContent, b.lastChild.textContent]));
+    assert.deepEqual(rows, [['Home', 'Workspace'], ['my project', 'Workspace'], ['vs newer', 'recently opened'], ['vs older', '']]);
+    await page.screenshot({ path: path.join(out, 'quick-open.png') });
+    await page.keyboard.type('home');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('.workspace.active b').textContent(), 'Home');
+    await page.keyboard.press(`${MOD}+p`);
+    await page.waitForSelector('#picker-input[placeholder^="Search workspaces"]');
+    await page.keyboard.type('my proj');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('.workspace.active b').textContent(), 'my project');
+  });
+
   await step("new tabs and splits start in the workspace's folder", async () => {
     const where = isWin ? 'echo "at=$($PWD.Path)="' : 'echo "at=$PWD="';
     const startsInRepo = async () => {

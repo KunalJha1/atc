@@ -15,6 +15,8 @@ struct CommandPaletteRenderTrailingLabel: Equatable {
 struct CommandPaletteRenderResultRow: Identifiable, Equatable {
     let id: String
     let title: String
+    /// Dimmed text beside the title, such as a folder's path.
+    var detail: String?
     let matchedIndices: Set<Int>
     let trailingLabel: CommandPaletteRenderTrailingLabel?
 }
@@ -152,6 +154,7 @@ struct CommandPaletteCommandListRowsView: View {
                         } label: {
                             ContentView.commandPaletteRenderResultLabelContent(
                                 title: row.title,
+                                detail: row.detail,
                                 matchedIndices: row.matchedIndices,
                                 trailingLabel: row.trailingLabel
                             )
