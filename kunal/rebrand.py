@@ -8,6 +8,8 @@ file and agent hooks depend on them. Sign the app again afterwards.
 import os, pathlib, plistlib, re, subprocess, sys
 
 WORD = re.compile(r"(?<![\w/.~$@:-])cmux(?![\w/]|-(?!owned|managed|aware)|\.\w|://)")
+# The all-caps spelling, but not environment variables such as CMUX_PORT.
+CAPS = re.compile(r"(?<![\w$/.-])CMUX(?![\w=/-])")
 # Where the word is a command to type rather than the app.
 BEFORE_COMMAND = re.compile(r"(?:^|[`'\"(]|[Uu]sage:|[Rr]un|\$|\|)\s*$", re.M)
 QUOTED = re.compile(r"`[^`\n]*`")
@@ -25,7 +27,7 @@ def rename(text, name, cli):
         if follows and (quote or (cli and BEFORE_COMMAND.search(before))):
             return name.lower()
         return name
-    return WORD.sub(swap, text)
+    return CAPS.sub(name, WORD.sub(swap, text))
 
 
 def walk(value, name, cli=False):
@@ -73,6 +75,10 @@ def main():
     for key, value in plist.items():
         if key.endswith("UsageDescription"):
             plist[key] = rename(value, name, False)
+    for service in plist.get("NSServices", []):
+        service["NSMenuItem"] = walk(service["NSMenuItem"], name)
+    for kind in plist.get("UTExportedTypeDeclarations", []):
+        kind["UTTypeDescription"] = rename(kind["UTTypeDescription"], name, False)
     plist["CFBundleName"] = plist["CFBundleDisplayName"] = name
     info.write_bytes(plistlib.dumps(plist))
     command = app / "Contents/Resources/bin" / name.lower()
