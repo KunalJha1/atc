@@ -352,9 +352,9 @@ try {
 
   await step('a copied image pastes as a file', async () => {
     await until('a prompt', async () => (await screen()).trim());
-    await app.evaluate(({ clipboard, nativeImage }) => {
-      clipboard.clear();
-      clipboard.writeImage(nativeImage.createFromBitmap(Buffer.alloc(8 * 8 * 4, 200), { width: 8, height: 8 }));
+    await app.evaluate(async ({ clipboard, ClipboardItem, nativeImage }) => {
+      const png = nativeImage.createFromBitmap(Buffer.alloc(8 * 8 * 4, 200), { width: 8, height: 8 }).toPNG();
+      await clipboard.write([new ClipboardItem({ 'image/png': new Blob([png], { type: 'image/png' }) })]);
     });
     const pasted = (await page.evaluate(() => window.host.readClipboard())).replaceAll('"', '');
     assert.match(pasted, /atc-pasted-images.image-\d+\.png$/);
@@ -364,6 +364,11 @@ try {
     await page.keyboard.press('Control+C');
     await app.evaluate(({ clipboard }) => clipboard.writeText('plain words'));
     assert.equal(await page.evaluate(() => window.host.readClipboard()), 'plain words');
+    if (process.platform === 'win32') {
+      execFileSync('powershell.exe', ['-NoProfile', '-Command', `Set-Clipboard -LiteralPath '${pasted}'`]);
+      const copied = (await page.evaluate(() => window.host.readClipboard())).replaceAll('"', '');
+      assert.equal(path.basename(copied).toLowerCase(), path.basename(pasted), `a file copied in Explorer, got "${copied}"`);
+    }
   });
 
   await step('workspaces come back after a restart', async () => {

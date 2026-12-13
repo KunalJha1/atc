@@ -275,27 +275,35 @@ ipcMain.handle('menu', (_event, items) => new Promise((resolve) => {
 // A terminal only takes text, so a copied image pastes as the path of a file.
 // Claude Code attaches an image when its path is pasted.
 const pastedDir = path.join(app.getPath('temp'), 'atc-pasted-images');
-function pastedImage() {
-  // A file copied in Explorer.
-  if (process.platform === 'win32') {
-    const copied = clipboard.readBuffer('FileNameW').toString('utf16le').split('\0')[0];
-    if (copied && fs.existsSync(copied)) return copied;
+async function clipboardData(type) {
+  for (const item of await clipboard.read()) {
+    if (item.types.includes(type)) return Buffer.from(await (await item.getType(type)).arrayBuffer());
   }
-  const image = clipboard.readImage();
-  if (image.isEmpty()) return '';
+  return null;
+}
+async function pastedImage() {
+  const png = await clipboardData('image/png');
+  if (!png?.length) return '';
   fs.mkdirSync(pastedDir, { recursive: true });
   for (const name of fs.readdirSync(pastedDir)) {
     const old = path.join(pastedDir, name);
     if (Date.now() - fs.statSync(old).mtimeMs > 24 * 60 * 60 * 1000) fs.rmSync(old, { force: true });
   }
   const file = path.join(pastedDir, `image-${Date.now()}.png`);
-  fs.writeFileSync(file, image.toPNG());
+  fs.writeFileSync(file, png);
   return file;
 }
-ipcMain.handle('clip:read', () => {
-  const text = clipboard.readText();
+// A file copied in Explorer.
+async function copiedFile() {
+  const format = 'electron application/osclipboard;format="FileNameW"';
+  if (process.platform !== 'win32' || !await clipboard.has(format)) return '';
+  const name = (await clipboardData(format))?.toString('utf16le').split('\0')[0] ?? '';
+  return fs.existsSync(name) ? name : '';
+}
+ipcMain.handle('clip:read', async () => {
+  const text = await clipboard.readText();
   if (text) return text;
-  const file = pastedImage();
+  const file = await copiedFile().catch(() => '') || await pastedImage();
   return /\s/.test(file) ? `"${file}"` : file;
 });
 ipcMain.on('clip:write', (_event, text) => clipboard.writeText(text));
