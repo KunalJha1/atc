@@ -460,6 +460,59 @@ struct LastSurfaceClosePreferenceTests {
         }
     }
 
+    @Test(arguments: [true, false])
+    func shellExitFollowsKeepWorkspaceOpenPreference(closesWorkspace: Bool) throws {
+        try withManager(closeWorkspaceOnLastSurface: closesWorkspace) { manager in
+            let firstWorkspace = manager.tabs[0]
+            let secondWorkspace = manager.addWorkspace()
+            manager.selectWorkspace(secondWorkspace)
+            let exitedPanelId = try #require(secondWorkspace.focusedPanelId)
+
+            manager.closePanelAfterChildExited(tabId: secondWorkspace.id, surfaceId: exitedPanelId)
+
+            #expect(secondWorkspace.panels[exitedPanelId] == nil)
+            if closesWorkspace {
+                #expect(manager.tabs.map(\.id) == [firstWorkspace.id])
+            } else {
+                #expect(manager.tabs.map(\.id) == [firstWorkspace.id, secondWorkspace.id])
+                #expect(manager.selectedTabId == secondWorkspace.id)
+                #expect(secondWorkspace.panels.count == 1)
+            }
+        }
+    }
+
+    @Test
+    func shellExitInOnlyWorkspaceKeepsItOpenWhenKeepWorkspaceOpenPreferenceIsEnabled() throws {
+        try withManager(closeWorkspaceOnLastSurface: false) { manager in
+            let workspace = manager.tabs[0]
+            let exitedPanelId = try #require(workspace.focusedPanelId)
+
+            manager.closePanelAfterChildExited(tabId: workspace.id, surfaceId: exitedPanelId)
+
+            #expect(manager.tabs.map(\.id) == [workspace.id])
+            #expect(workspace.panels[exitedPanelId] == nil)
+            #expect(workspace.panels.count == 1)
+        }
+    }
+
+    @Test
+    func terminalReplacingLastSurfaceOpensInWorkspaceDirectory() throws {
+        try withManager(closeWorkspaceOnLastSurface: false) { manager in
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("last-surface-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let workspace = manager.addWorkspace(workingDirectory: directory.path)
+            let closedPanelId = try #require(workspace.focusedPanelId)
+
+            #expect(workspace.closePanel(closedPanelId, force: true))
+
+            let replacementId = try #require(workspace.focusedPanelId)
+            #expect(replacementId != closedPanelId)
+            #expect(workspace.terminalPanel(for: replacementId)?.requestedWorkingDirectory == directory.path)
+        }
+    }
+
     private func withManager(
         closeWorkspaceOnLastSurface: Bool,
         run: (TabManager) throws -> Void
