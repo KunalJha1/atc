@@ -7,7 +7,9 @@
     "sendAnonymousTelemetry": false,
     // Cmd-click a path: .md opens the rendered viewer (Mermaid + live reload)
     "openMarkdownInCmuxViewer": true,
-    "openSupportedFilesInCmux": true
+    "openSupportedFilesInCmux": true,
+    // Closing the last tab leaves the workspace open with a fresh terminal
+    "keepWorkspaceOpenWhenClosingLastSurface": true
   },
   "chief": { "enabled": false },
   "cloud": { "beta": { "machines": { "enabled": false } } },

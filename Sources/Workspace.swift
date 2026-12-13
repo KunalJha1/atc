@@ -12522,10 +12522,20 @@ final class Workspace: Identifiable, ObservableObject, FilePreviewTabMetadataHos
             config.waitAfterCommand = true
             replacementConfig = config
         }
+        // The closed surface can no longer supply a directory, so start where a new tab
+        // would. `presentedCurrentDirectory` can be a remote path while remotely configured.
+        let replacementWorkingDirectory = pendingRemoteDisconnect != nil || usesRemoteDirectoryProvenance
+            ? nil
+            : ghosttyDefaultWorkingDirectoryIfNotInheriting(
+                \.tab,
+                requestedWorkingDirectory: nil,
+                isRemoteStartup: false
+            ) ?? presentedCurrentDirectory
         let newPanel = TerminalPanel(
             workspaceId: id,
             context: GHOSTTY_SURFACE_CONTEXT_TAB,
             configTemplate: replacementConfig,
+            workingDirectory: replacementWorkingDirectory,
             portOrdinal: portOrdinal,
             initialCommand: replacementInitialCommand,
             additionalEnvironment: startupEnvironmentMergingWorkspaceEnvironment([:])

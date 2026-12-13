@@ -15,6 +15,7 @@ Air traffic control for coding agents. A stripped-down fork of [cmux](https://gi
 - Cmd+1-9 switches tabs in the pane, Ctrl+1-9 switches workspaces.
 - Cmd-click or Ctrl-click a `.md` path to open it rendered, Mermaid included. Ctrl-click anywhere else still opens the menu.
 - A workspace remembers the folder it was opened for. New tabs and splits start there, wherever the current shell has moved to. A workspace with no chosen folder follows the shell.
+- On the Mac, closing the last terminal in a workspace, or typing `exit` in it, leaves the workspace open with a new terminal in the same folder. To close the workspace itself, press Cmd+Shift+W.
 - Cmd+P (Ctrl+P on Windows), or `recent` in a shell, reopens a recent folder. Folders opened in VS Code are included; its list is read, never changed.
 
 `zoom-hud/` is a standalone helper that shows the zoom level in the stock cmux app. This fork does not need it.
