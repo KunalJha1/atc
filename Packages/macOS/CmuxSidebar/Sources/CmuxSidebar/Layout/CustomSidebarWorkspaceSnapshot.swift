@@ -98,6 +98,9 @@ public struct CustomSidebarWorkspaceSnapshot: Sendable, Equatable {
     public let latestSubmittedAt: Date?
     /// Remote projection; omitted when `nil` (`workspaces[i].remote`).
     public let remote: Remote?
+    /// The workspace's number, from 1, among those shown side by side; omitted
+    /// when it is not in a split (`workspaces[i].split`).
+    public let splitNumber: Int?
     /// Coding-agent sessions hosted by this workspace's terminals, most
     /// recent first (`workspaces[i].agents`); the key is omitted when empty.
     public let agents: [CustomSidebarAgentSnapshot]
@@ -127,8 +130,10 @@ public struct CustomSidebarWorkspaceSnapshot: Sendable, Equatable {
         agents: [CustomSidebarAgentSnapshot] = [],
         groupId: UUID? = nil,
         taskStatus: String,
-        emoji: String? = nil
+        emoji: String? = nil,
+        splitNumber: Int? = nil
     ) {
+        self.splitNumber = splitNumber
         self.taskStatus = taskStatus
         self.groupId = groupId
         self.id = id

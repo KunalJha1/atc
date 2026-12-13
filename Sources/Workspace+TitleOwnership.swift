@@ -154,6 +154,9 @@ extension Workspace {
         guard remote != nil || shouldApplyRestoredPanelTitle(panelId: panelId, rawTitle: trimmed) else {
             return false
         }
+        if remote == nil, panels[panelId]?.panelType == .terminal {
+            noteClaudeTitle(title.trimmingCharacters(in: .whitespacesAndNewlines), panelId: panelId)
+        }
         // A cloud-projected terminal displays the cloud process title, so the
         // local PTY's stable title must not leak into panelTitles or the
         // workspace title there.

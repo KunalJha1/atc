@@ -3228,6 +3228,8 @@ final class Workspace: Identifiable, ObservableObject, FilePreviewTabMetadataHos
         get { sidebarMetadata.panelDirectoryDisplayLabels }
         set { sidebarMetadata.panelDirectoryDisplayLabels = newValue }
     }
+    /// Terminals whose current title was set by Claude Code.
+    var claudeTitledPanelIds: Set<UUID> = []
     @Published var panelTitles: [UUID: String] = [:] {
         didSet { surfaceCatalogPanelMetadataDidChange(old: oldValue, new: panelTitles) }
     }
@@ -6424,6 +6426,7 @@ final class Workspace: Identifiable, ObservableObject, FilePreviewTabMetadataHos
         if state == .promptIdle {
             _ = clearStaleAgentPIDs(panelId: panelId, refreshPorts: true)
             dropTransientProgramStatus(panelId: panelId)
+            claudeTitledPanelIds.remove(panelId)
         }
         // The restored agent's resume state may have just changed (for
         // example, completed when the shell prompt returned).
@@ -6970,6 +6973,7 @@ final class Workspace: Identifiable, ObservableObject, FilePreviewTabMetadataHos
         for panelId in Array(pendingTerminalInputObserversByPanelId.keys) where !validSurfaceIds.contains(panelId) {
             removePendingTerminalInputObservers(forPanelId: panelId)
         }
+        claudeTitledPanelIds.formIntersection(validSurfaceIds)
         panelDirectories = panelDirectories.filter { validSurfaceIds.contains($0.key) }
         panelDirectoryDisplayLabels = panelDirectoryDisplayLabels.filter { validSurfaceIds.contains($0.key) }
         remoteDirectoryTrustRequiredPanelIds = remoteDirectoryTrustRequiredPanelIds.filter { validSurfaceIds.contains($0) }

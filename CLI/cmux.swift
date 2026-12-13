@@ -46524,6 +46524,9 @@ struct CMUXTermMain {
         do {
             try await cli.run()
         } catch {
+            // A chat can outlive the app that started it. Its hooks then have
+            // nothing to do, and Claude would show each failure in the chat.
+            if isClaudeHookThatMayFail(CommandLine.arguments) { exit(0) }
             if !cli.shouldSuppressSSHPTYAttachRetryError(error) {
                 // Error text can carry strings from the app on the socket.
                 CMUXCLIOutput.writeStandardError(
@@ -46533,6 +46536,18 @@ struct CMUXTermMain {
             let exitCode = (error as? CLIError)?.exitCode ?? 1
             exit(exitCode)
         }
+    }
+
+    /// The Claude hooks that run this command directly. The others already
+    /// answer with a no-op when it fails.
+    static func isClaudeHookThatMayFail(_ arguments: [String]) -> Bool {
+        let command = Array(arguments.dropFirst())
+        return [
+            ["hooks", "claude", "auto-name"],
+            ["hooks", "claude", "inbox-wait"],
+            ["hooks", "claude", "cron-create-guard"],
+            ["hooks", "feed", "--source", "claude"],
+        ].contains(command)
     }
 
     /// ArgumentParser runs an invocation only when the first non-global argument

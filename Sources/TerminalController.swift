@@ -5532,7 +5532,8 @@ class TerminalController {
             "move_up", "move_down", "move_top",
             "close_others", "close_above", "close_below",
             "mark_read", "mark_unread",
-            "set_color", "clear_color", "mobile_connect"
+            "set_color", "clear_color", "mobile_connect",
+            "split", "show_only"
         ]
 
         var result: V2CallResult = .err(code: "invalid_params", message: "Unknown workspace action", data: [
@@ -5655,6 +5656,14 @@ class TerminalController {
             case "clear_description":
                 tabManager.clearCustomDescription(tabId: workspace.id)
                 finish(["description": NSNull()])
+
+            case "split":
+                tabManager.openSplitSlot(rightOf: workspace)
+                finish()
+
+            case "show_only":
+                tabManager.showOnly(workspace)
+                finish()
 
             case "move_up":
                 _ = tabManager.reorderWorkspace(tabId: workspace.id, by: -1)

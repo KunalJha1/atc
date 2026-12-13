@@ -64,6 +64,7 @@ extension CMUXCLI {
         ]
         if let effectiveCodexHome { params["codex_home"] = effectiveCodexHome }
         var response: [String: Any]
+        var waitedForOwner = false
         repeat {
             response = try RestoreAdmissionRetryPolicy.response {
                 try sendRestoreAdmission(params: &params, restorePayload: restorePayload, client: client)
@@ -72,6 +73,16 @@ extension CMUXCLI {
             // competing launch is terminal, even when an older app also sets
             // recovering=true on that response.
             params["wait_for_change"] = true
+            // Right after the app is replaced, the previous copy of the session
+            // is often still closing. Wait for it once rather than leave a shell.
+            if !waitedForOwner, response["admitted"] as? Bool != true,
+               let owner = (response["live_owner_pid"] as? NSNumber)?.int32Value {
+                waitedForOwner = true
+                if waitForRestoreOwnerExit(owner) {
+                    params["wait_for_change"] = nil
+                    response = ["recovering": true]
+                }
+            }
         } while response["recovering"] as? Bool == true
             && response["live_owner_pid"] == nil && response["launch_pending"] as? Bool != true
         guard response["admitted"] as? Bool == true else {
@@ -98,6 +109,24 @@ extension CMUXCLI {
             sessionID: sessionID,
             claimID: claimID
         )
+    }
+
+    /// Waits in an interactive terminal for `processID` to exit, and reports
+    /// whether it did. Scripts get the answer at once, as before.
+    private func waitForRestoreOwnerExit(_ processID: pid_t, seconds: Int = 120) -> Bool {
+        guard processID > 0, isatty(STDIN_FILENO) != 0 else { return false }
+        func isRunning() -> Bool { kill(processID, 0) == 0 || errno == EPERM }
+        guard isRunning() else { return true }
+        let notice = String(
+            localized: "cli.restore.notice.waitingForOwner",
+            defaultValue: "This chat is still closing somewhere else. It will reopen here as soon as it has (Ctrl+C to stop waiting)."
+        )
+        FileHandle.standardError.write(Data((notice + "\n").utf8))
+        for _ in 0..<(seconds * 4) {
+            usleep(250_000)
+            if !isRunning() { return true }
+        }
+        return false
     }
 
     /// Bounded retry for a retryable `busy` admission answer.

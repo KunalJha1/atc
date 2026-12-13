@@ -7117,7 +7117,7 @@ extension TabManager {
             workspaces: workspaceSnapshots,
             workspaceGroups: groupSnapshots,
             splitWorkspaceIndexes: splitIndexes.count == workspaceSplit.ids.count && splitIndexes.count > 1 ? splitIndexes : nil,
-            splitWorkspaceFractions: splitIndexes.count > 1 ? workspaceSplit.fractions.map(Double.init) : nil
+            splitWorkspaceFractions: splitIndexes.count == workspaceSplit.columns.count ? workspaceSplit.fractions.map(Double.init) : nil
         )
     }
 

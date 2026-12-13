@@ -1821,6 +1821,8 @@ struct ContentView: View {
         // the destination, exposing a blank transition and doing extra layout.
         let presentationMountedIds: [UUID]
         let visibleWorkspaceIds = tabManager.visibleWorkspaceIds
+        let columns = tabManager.visibleWorkspaceColumns
+        let isSplit = columns.count > 1
         if let selectedWorkspaceId, !visibleWorkspaceIds.allSatisfy(mountedWorkspaceIds.contains) {
             presentationMountedIds = resolvedMountedWorkspaceIds(
                 tabs: tabManager.tabs,
@@ -1866,11 +1868,10 @@ struct ContentView: View {
                     .accessibilityHidden(!isSelectedWorkspace)
                     .zIndex(isSelectedWorkspace ? 2 : 0)
                     .overlay(alignment: .top) {
-                        // Both sides' tabs carry the focus color, so fade the side without focus.
+                        // Both sides' tabs carry the focus line, so hide it on the side without focus.
                         if isPresentedWorkspace, selectedWorkspaceId != tab.id {
                             Color(nsColor: GhosttyApp.shared.defaultBackgroundColor)
-                                .opacity(0.55)
-                                .frame(height: tab.bonsplitController.configuration.appearance.tabBarHeight)
+                                .frame(height: 3)
                                 .allowsHitTesting(false)
                         }
                     }
@@ -1880,12 +1881,44 @@ struct ContentView: View {
                     ))
                     .layoutValue(
                         key: WorkspaceSplitLayout.Span.self,
-                        value: isSelectedWorkspace && visibleWorkspaceIds.count > 1
+                        value: isSelectedWorkspace && isSplit
                             ? tabManager.workspaceSplit.span(of: tab.id) : nil
                     )
                 }
-                if visibleWorkspaceIds.count > 1 {
-                    ForEach(Array(visibleWorkspaceIds.dropLast().enumerated()), id: \.element) { index, id in
+                if isSplit {
+                    ForEach(Array(columns.enumerated()), id: \.element) { index, id in
+                        Group {
+                            if let workspace = tabManager.tabs.first(where: { $0.id == id }) {
+                                WorkspaceSplitWorkspaceHeader(
+                                    workspace: workspace,
+                                    number: index + 1,
+                                    isActive: selectedWorkspaceId == id,
+                                    select: { tabManager.selectWorkspace(workspace) },
+                                    close: { tabManager.removeFromSplit(id) }
+                                )
+                            } else {
+                                WorkspaceSplitHeader(
+                                    number: index + 1,
+                                    title: String(localized: "splitWorkspace.slot.title", defaultValue: "Empty"),
+                                    isActive: false,
+                                    select: {},
+                                    close: { tabManager.removeFromSplit(id) }
+                                )
+                            }
+                        }
+                        .zIndex(3)
+                        .layoutValue(key: WorkspaceSplitLayout.Header.self, value: true)
+                        .layoutValue(key: WorkspaceSplitLayout.Span.self, value: tabManager.workspaceSplit.span(of: id))
+                    }
+                    if columns.contains(WorkspaceSplitModel.slot) {
+                        WorkspaceSplitSlot(manager: tabManager)
+                            .zIndex(3)
+                            .layoutValue(
+                                key: WorkspaceSplitLayout.Span.self,
+                                value: tabManager.workspaceSplit.span(of: WorkspaceSplitModel.slot)
+                            )
+                    }
+                    ForEach(Array(columns.dropLast().enumerated()), id: \.element) { index, id in
                         WorkspaceSplitDivider(model: tabManager.workspaceSplit, index: index)
                             .zIndex(3)
                             .layoutValue(
@@ -2886,7 +2919,7 @@ struct ContentView: View {
             reconcileMountedWorkspaceIds()
         })
 
-        view = AnyView(view.onChange(of: tabManager.workspaceSplit.ids) { _, _ in
+        view = AnyView(view.onChange(of: tabManager.workspaceSplit.columns) { _, _ in
             reconcileMountedWorkspaceIds()
         })
 
@@ -9818,7 +9851,7 @@ struct ContentView: View {
         }
         registry.register(commandId: "palette.splitWorkspace") {
             guard let workspace = tabManager.selectedWorkspace else { return }
-            tabManager.openSideBySide(folder: workspace.folder ?? workspace.currentDirectory, rightOf: workspace)
+            tabManager.openSplitSlot(rightOf: workspace)
         }
         registry.register(commandId: "palette.showOnlyWorkspace") {
             tabManager.workspaceSplit.clear()
@@ -11739,7 +11772,8 @@ struct VerticalTabsSidebar: View, Equatable {
             workspace.customSidebarWorkspaceSnapshot(
                 index: index,
                 selectedId: selectedId,
-                unreadCount: unreadSnapshot.unreadCount(forWorkspaceId: workspace.id)
+                unreadCount: unreadSnapshot.unreadCount(forWorkspaceId: workspace.id),
+                splitNumber: tabManager.workspaceSplit.number(of: workspace.id)
             )
         }
         let selectedWorkspace = tabManager.tabs.first { $0.id == selectedId }

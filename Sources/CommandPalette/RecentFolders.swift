@@ -8,12 +8,28 @@ import Foundation
 final class RecentFolders {
     static let shared = RecentFolders()
 
-    private(set) var paths: [String] = []
+    private(set) var paths: [String]
     /// Changes whenever `paths` does.
     private(set) var revision = 0
 
     private let tool = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".local/bin/atc-recent")
+
+    /// Starts from the saved list, so the first Cmd+P already has it. `refresh`
+    /// then adds what was opened in VS Code since.
+    private init() {
+        paths = Self.saved()
+    }
+
+    /// The saved list, newest first, without folders that are gone.
+    nonisolated static func saved() -> [String] {
+        let list = NSHomeDirectory() + "/.local/share/atc-recent/dirs"
+        guard let text = try? String(contentsOfFile: list, encoding: .utf8) else { return [] }
+        var isDirectory: ObjCBool = false
+        return text.split(separator: "\n").map(String.init).filter {
+            FileManager.default.fileExists(atPath: $0, isDirectory: &isDirectory) && isDirectory.boolValue
+        }
+    }
 
     /// Reads the list again and calls `onChange` if it is different.
     func refresh(onChange: @escaping @MainActor () -> Void) {

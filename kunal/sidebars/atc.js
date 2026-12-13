@@ -630,6 +630,9 @@ function workspaceMenu(w) {
       if (paths.length) clipboard.write(paths.join("\n"));
     }),
     Divider(),
+    Button("Split Workspace", act("split")),
+    Button("Show Only This Workspace", act("show_only")),
+    Divider(),
     Menu("Move", [
       Button("Move Up", act("move_up")),
       Button("Move Down", act("move_down")),
@@ -666,6 +669,13 @@ function workspaceRow(w, entry) {
           .rotation(() => (isFolded(w()?.id) ? 0 : 90))
           .frame({ width: 10, height: 16 })
           .onTap(() => toggleFold(w().id)),
+        // The number on this workspace's title bar while it is split.
+        ForEach({ items: () => (w()?.split ? [w().split] : []), key: (n) => "split" + n }, (n) =>
+          Text(() => String(n())).font(10.5).bold()
+            .color(() => (on() ? "#418CF5" : "white"))
+            .paddingHorizontal(5).paddingVertical(1)
+            .background(() => (on() ? "white" : "#7f7f7f80"))
+            .cornerRadius(4)),
         Text(() => workspaceName(w())).font(13).weight("semibold").lineLimit(1).truncation("tail").marquee()
           .color(() => (on() ? "white" : "primary")),
       ]),

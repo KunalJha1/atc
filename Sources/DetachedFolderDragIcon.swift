@@ -71,13 +71,18 @@ final class DraggableFolderNSView: NSView, NSDraggingSource {
 
     private static let displayNameLookups = DetachedFolderPathLookupCache<String>()
 
-    /// UTType-based generic folder icon. Avoid `icon(forFile:)`: it stats the
-    /// path, and remote tmux directories can block on the autofs automounter.
-    private static func genericFolderIcon(size: CGFloat) -> NSImage {
-        let generic = (NSWorkspace.shared.icon(for: .folder).copy() as? NSImage) ?? NSWorkspace.shared.icon(for: .folder)
-        generic.size = NSSize(width: size, height: size)
-        return generic
-    }
+    /// Lucide's "folder" (ISC license), in the app's blue.
+    private static let folderIcon: NSImage? = {
+        let svg = """
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#5AA9F8" \
+        fill-opacity="0.22" stroke="#5AA9F8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">\
+        <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13\
+        a2 2 0 0 0 2 2Z"/></svg>
+        """
+        let image = NSImage(data: Data(svg.utf8))
+        image?.size = NSSize(width: 16, height: 16)
+        return image
+    }()
 
     /// Resolves the localized display name for `path` off-main (the API
     /// stats), then runs `onResolved` on the main thread.
@@ -100,7 +105,7 @@ final class DraggableFolderNSView: NSView, NSDraggingSource {
         dispatchPrecondition(condition: .onQueue(.main))
         #endif
 
-        imageView.image = Self.genericFolderIcon(size: 16)
+        imageView.image = Self.folderIcon
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
@@ -182,9 +187,9 @@ final class DraggableFolderNSView: NSView, NSDraggingSource {
         let fileURL = URL(fileURLWithPath: directory)
         let draggingItem = NSDraggingItem(pasteboardWriter: fileURL as NSURL)
 
-        // Cosmetic drag image: use the generic folder rather than re-statting
+        // Cosmetic drag image: use the same folder icon rather than re-statting
         // `directory` — see updateIcon().
-        let iconImage = Self.genericFolderIcon(size: 32)
+        let iconImage = Self.folderIcon
         draggingItem.setDraggingFrame(bounds, contents: iconImage)
 
         let session = beginDraggingSession(with: [draggingItem], event: event, source: self)
@@ -238,7 +243,7 @@ final class DraggableFolderNSView: NSView, NSDraggingSource {
 
             let item = NSMenuItem(title: displayName, action: #selector(openPathComponent(_:)), keyEquivalent: "")
             item.target = self
-            item.image = Self.genericFolderIcon(size: 16)
+            item.image = Self.folderIcon
             item.representedObject = pathURL
             if path != "/" {
                 Self.localizedDisplayName(forPath: path) { [weak item] localizedName in

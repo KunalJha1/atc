@@ -101,4 +101,14 @@ const menu = above.toReversed().flatMap((n) => n.children.map((id) => nodes.get(
 const copy = menu.children.map((id) => nodes.get(id)).find((n) => n.props.text === 'Copy Path');
 context.__dispatch(copy.id, 'tap', '{}');
 assert.deepEqual(copied, ['/Users/me/hangar']);
-console.log('ok - robot colors, totals, folding, copying a path, and opening subagents');
+
+// Split Workspace acts on the workspace clicked, and the split's numbers show.
+const split = menu.children.map((id) => nodes.get(id)).find((n) => n.props.text === 'Split Workspace');
+calls.length = 0;
+context.__dispatch(split.id, 'tap', '{}');
+assert.ok(JSON.stringify(calls).includes('"split"') && JSON.stringify(calls).includes('w2'));
+assert.ok(!shown().includes('1') && !shown().includes('2'));
+set('workspaces', workspaces('w1').map((w, i) => ({ ...w, split: i + 1 })));
+assert.equal(shown()[shown().indexOf('Tower') - 1], '1');
+assert.equal(shown()[shown().indexOf('Hangar') - 1], '2');
+console.log('ok - robot colors, totals, folding, copying a path, opening subagents, and split numbers');

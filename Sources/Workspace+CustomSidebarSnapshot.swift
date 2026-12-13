@@ -8,7 +8,8 @@ extension Workspace {
     func customSidebarWorkspaceSnapshot(
         index: Int,
         selectedId: UUID?,
-        unreadCount: Int
+        unreadCount: Int,
+        splitNumber: Int?
     ) -> CustomSidebarWorkspaceSnapshot {
         let focusedPanelId = focusedPanelId
         let displayTitle = customTitle ?? title
@@ -49,7 +50,8 @@ extension Workspace {
             agents: customSidebarAgentSnapshots(),
             groupId: groupId,
             taskStatus: effectiveTaskStatus.rawValue,
-            emoji: Self.customSidebarLeadingEmoji(in: displayTitle)
+            emoji: Self.customSidebarLeadingEmoji(in: displayTitle),
+            splitNumber: splitNumber
         )
     }
 
@@ -90,6 +92,7 @@ extension Workspace {
         }
         let workspaceIdString = id.uuidString
         var agents: [CustomSidebarAgentSnapshot] = []
+        let liveStatus = ClaudeLiveStatusReader.shared.status()
         for record in records {
             let panelId = record.surfaceID.flatMap(UUID.init(uuidString:))
             if let panelId {
@@ -97,8 +100,8 @@ extension Workspace {
             } else {
                 guard record.workspaceID == workspaceIdString else { continue }
             }
-            let status: String
-            let stateSince: Date?
+            var status: String
+            var stateSince: Date?
             switch record.state {
             case .idle:
                 status = "idle"
@@ -113,9 +116,14 @@ extension Workspace {
                 status = "ended"
                 stateSince = nil
             }
+            let live = record.agentKind == .claude && status != "ended"
+                ? liveStatus.chat(sessionID: record.sessionID, pid: record.pid) : nil
+            if let reported = live?.sidebarStatus(hook: record.state) {
+                (status, stateSince) = reported
+            }
             agents.append(
                 CustomSidebarAgentSnapshot(
-                    sessionId: record.sessionID,
+                    sessionId: live?.sessionID ?? record.sessionID,
                     kind: record.agentKind.sourceName,
                     name: record.agentKind.displayName,
                     status: status,
@@ -125,9 +133,9 @@ extension Workspace {
                     panelId: panelId,
                     surfaceId: panelId.flatMap { customSidebarFocusSurfaceId(panelId: $0) },
                     workingDirectory: record.workingDirectory,
-                    transcriptPath: record.transcriptPath,
+                    transcriptPath: live?.transcriptPath ?? record.transcriptPath,
                     pid: record.pid,
-                    children: record.children.map { child in
+                    children: (live?.subagents ?? record.children).map { child in
                         CustomSidebarAgentChildSnapshot(
                             id: child.id,
                             label: child.label,

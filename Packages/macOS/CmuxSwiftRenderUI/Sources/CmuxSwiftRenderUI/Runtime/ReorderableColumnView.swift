@@ -223,6 +223,19 @@ struct ReorderableColumnView: View {
                 // Continuous: tracks the pointer, deliberately unanimated.
                 model.translation = value.translation.height
 
+                // Over a target outside the sidebar the row is leaving, so the
+                // others close the gap they opened for it.
+                if !model.isBlockDrag, SidebarRowDropTargets.drag(itemKey(forChild: childId)) {
+                    if model.targetIndex != model.sourceIndex || model.projectedIndent != nil {
+                        withAnimation(Self.gapSpring) {
+                            model.targetIndex = model.sourceIndex
+                            model.boundarySide = "above"
+                            model.projectedIndent = nil
+                        }
+                    }
+                    return
+                }
+
                 if model.isBlockDrag {
                     // Blocks target over the coarse item list; no X preview
                     // (blocks stay at the top level).
@@ -286,6 +299,10 @@ struct ReorderableColumnView: View {
             }
             .onEnded { _ in
                 guard model.draggedId == childId, !model.isCancelling else { return }
+                if !model.isBlockDrag, SidebarRowDropTargets.drop(itemKey(forChild: childId)) {
+                    cancelDrag()
+                    return
+                }
                 drop(childId: childId)
             }
     }
@@ -317,6 +334,7 @@ struct ReorderableColumnView: View {
         guard model.draggedId != nil, !model.isCancelling else { return }
         clearDragFeedback()
         Self.debugLog("cancel drag")
+        if let draggedId = model.draggedId { SidebarRowDropTargets.cancel(itemKey(forChild: draggedId)) }
         model.isCancelling = true
         removeEscapeMonitor()
         withAnimation(Self.settleSpring) {
