@@ -31,8 +31,27 @@ extension CMUXCLI {
     }
 
     func requestedRestoreWorkingDirectory(for record: RestoreRecord) -> String? {
-        normalizedRestoreWorkingDirectory(record.workingDirectory)
+        let saved = normalizedRestoreWorkingDirectory(record.workingDirectory)
             ?? normalizedRestoreWorkingDirectory(record.launchCommand?.workingDirectory)
+        guard record.kind == "claude", let saved, let sessionID = record.checkpointID else { return saved }
+        return Self.claudeWorkFolder(sessionID: sessionID, startedIn: saved) ?? saved
+    }
+
+    /// The project a chat started in the home folder works in. Reads only the recent part of a long chat.
+    static func claudeWorkFolder(sessionID: String, startedIn directory: String) -> String? {
+        let homeURL = FileManager.default.homeDirectoryForCurrentUser
+        guard sessionID.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }),
+              let config = try? Data(contentsOf: homeURL.appendingPathComponent(".claude.json")) else { return nil }
+        let finder = RestoreHomeFolder(home: homeURL.path, claudeConfig: config)
+        guard finder.isHome(directory) else { return nil }
+        let project = String(homeURL.path.map { $0.isLetter || $0.isNumber ? $0 : "-" })
+        let transcript = homeURL.appendingPathComponent(".claude/projects/\(project)/\(sessionID).jsonl")
+        guard let file = try? FileHandle(forReadingFrom: transcript), let size = try? file.seekToEnd() else { return nil }
+        defer { try? file.close() }
+        let recent: UInt64 = 4 * 1024 * 1024
+        guard (try? file.seek(toOffset: size > recent ? size - recent : 0)) != nil,
+              let data = try? file.readToEnd() else { return nil }
+        return finder.folder(transcript: data)
     }
 
     func normalizedRestoreWorkingDirectory(_ path: String?) -> String? {

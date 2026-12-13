@@ -6,13 +6,14 @@ public import Foundation
 /// Ghostty surface creation is spread across a small window so macOS does not
 /// run every login shell's PAM and Launch Services work at once. A restored
 /// agent resume (Codex, Claude and the like) holds a longer cooldown, so a
-/// window with many agent panes does not start every agent process together.
+/// window with many agent panes does not start every agent process together. It is
+/// short, because each of these chats is something the user is waiting for.
 @MainActor
 public final class TerminalSurfaceRestoreSpawnScheduler: TerminalSurfaceRuntimeSpawnScheduling {
     /// Default spacing between restored terminal native spawns.
     public static let defaultInterSpawnDelay: Duration = .milliseconds(125)
     /// Default spacing after a restored agent resume's native spawn.
-    public static let defaultAgentResumeInterSpawnDelay: Duration = .milliseconds(750)
+    public static let defaultAgentResumeInterSpawnDelay: Duration = .milliseconds(150)
 
     private let interSpawnDelay: Duration
     private let agentResumeInterSpawnDelay: Duration
