@@ -295,10 +295,9 @@ async function pastedImage() {
 }
 // A file copied in Explorer.
 async function copiedFile() {
-  const format = 'electron application/osclipboard;format="FileNameW"';
-  if (process.platform !== 'win32' || !await clipboard.has(format)) return '';
-  const name = (await clipboardData(format))?.toString('utf16le').split('\0')[0] ?? '';
-  return fs.existsSync(name) ? name : '';
+  const links = (await clipboardData('text/uri-list'))?.toString() ?? '';
+  const link = links.split(/\r?\n/).find((line) => line.startsWith('file:'));
+  return link ? fileURLToPath(link) : '';
 }
 ipcMain.handle('clip:read', async () => {
   const text = await clipboard.readText();

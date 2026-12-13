@@ -367,16 +367,7 @@ try {
     if (process.platform === 'win32') {
       execFileSync('powershell.exe', ['-NoProfile', '-Command', `Set-Clipboard -LiteralPath '${pasted}'`]);
       const copied = (await page.evaluate(() => window.host.readClipboard())).replaceAll('"', '');
-      const offered = () => app.evaluate(async ({ clipboard }) => {
-        const found = [];
-        for (const item of await clipboard.read()) found.push(...item.types);
-        for (const name of ['FileNameW', 'FileName', 'CF_HDROP']) {
-          const type = `electron application/osclipboard;format="${name}"`;
-          found.push(`${name}: ${await clipboard.has(type).catch(String)}`);
-        }
-        return found.join(', ');
-      });
-      assert.equal(path.basename(copied).toLowerCase(), path.basename(pasted), `a file copied in Explorer, got "${copied}", offered ${await offered()}`);
+      assert.equal(path.basename(copied).toLowerCase(), path.basename(pasted), `a file copied in Explorer, got "${copied}"`);
     }
   });
 
