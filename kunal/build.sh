@@ -1,5 +1,7 @@
 #!/bin/zsh
-# Builds ATC and installs it in /Applications, beside the stock cmux.
+# Builds ATC and installs it in /Applications, beside the stock cmux. ATC can stay
+# open while it builds; once built, this waits for you to quit it, then replaces
+# it and opens the new one.
 # With --dev, builds the developer version instead and leaves it uninstalled;
 # further arguments go to scripts/reload.sh, for example --launch.
 #
@@ -34,13 +36,7 @@ target="/Applications/$name.app"
 
 # ps, not pgrep: pgrep leaves out its own ancestors, so from a terminal inside
 # the app it would miss the app itself.
-require_closed() {
-  if [[ "$(ps -axo comm=)" == *"$target/Contents/MacOS/"* ]]; then
-    echo "Quit $name first: rebuilding replaces it." >&2
-    exit 1
-  fi
-}
-require_closed
+is_open() { [[ "$(ps -axo comm=)" == *"$target/Contents/MacOS/"* ]] }
 
 # Build for this Mac only, signed locally: cmux's entitlements belong to its Apple team.
 config="$(mktemp -t atc).xcconfig"
@@ -52,25 +48,30 @@ defaults write "$bundle" SUEnableAutomaticChecks -bool false
 defaults write "$bundle" SUAutomaticallyUpdate -bool false
 defaults write "$bundle" cmux.sparkle.automaticChecksMigration.v2 -bool true
 
-XCODE_XCCONFIG_FILE="$config" ./scripts/reloads.sh \
+CMUX_BUILD_ONLY=1 XCODE_XCCONFIG_FILE="$config" ./scripts/reloads.sh \
   --tag atc --name "$name" --bundle-id "$bundle" --derived-data "$derived"
 
-# reloads.sh opens the build it just made; install a renamed copy instead.
 built="$derived/Build/Products/Release/$name.app"
-# Asking it to quit would wait on its confirmation prompt.
-pkill -f "$built/Contents/MacOS/" || true
-for _ in {1..20}; do
-  pgrep -qf "$built/Contents/MacOS/" || break
-  sleep 0.5
-done
-pkill -9 -f "$built/Contents/MacOS/" || true
 ./kunal/rebrand.py "$built" "$name"
 codesign --force --sign - --timestamp=none "$built"
 codesign --verify --deep "$built"
-require_closed # it may have been opened during the build
+was_open=
+if is_open; then
+  was_open=1
+  echo "Ready: quit $name to install it."
+  while is_open; do sleep 1; done
+  sleep 2 # let it finish saving
+fi
 rm -rf "$target"
 ditto "$built" "$target"
 # Leave one copy for Spotlight and Launch Services to find.
 rm -rf "$built"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$target"
+# The sidebar uses actions that come with this build.
+mkdir -p ~/.config/cmux/sidebars
+cp kunal/sidebars/atc.js ~/.config/cmux/sidebars/atc.js
 echo "Installed $target"
+# Open it without this terminal's own cmux settings.
+if [[ -n "$was_open" ]]; then
+  env $(env | sed -nE 's/^((CMUX|CMUXD|GHOSTTY)[A-Z_0-9]*)=.*/-u \1/p') open "$target"
+fi

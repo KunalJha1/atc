@@ -237,18 +237,23 @@ if [[ -f "$INFO_PLIST" ]]; then
     || /usr/libexec/PlistBuddy -c "Add :LSEnvironment:CMUXD_UNIX_PATH string \"${CMUXD_SOCKET}\"" "$INFO_PLIST"
   /usr/libexec/PlistBuddy -c "Set :LSEnvironment:CMUX_SOCKET_PATH \"${CMUX_SOCKET_PATH_VALUE}\"" "$INFO_PLIST" 2>/dev/null \
     || /usr/libexec/PlistBuddy -c "Add :LSEnvironment:CMUX_SOCKET_PATH string \"${CMUX_SOCKET_PATH_VALUE}\"" "$INFO_PLIST"
-  if [[ -S "$CMUXD_SOCKET" ]]; then
+  # CMUX_BUILD_ONLY=1 leaves a running copy of the app, and its sockets, alone.
+  if [[ -S "$CMUXD_SOCKET" && "${CMUX_BUILD_ONLY:-}" != 1 ]]; then
     for PID in $(lsof -t "$CMUXD_SOCKET" 2>/dev/null); do
       kill "$PID" 2>/dev/null || true
     done
     rm -f "$CMUXD_SOCKET"
   fi
-  if [[ -S "$CMUX_SOCKET_PATH_VALUE" ]]; then
+  if [[ -S "$CMUX_SOCKET_PATH_VALUE" && "${CMUX_BUILD_ONLY:-}" != 1 ]]; then
     rm -f "$CMUX_SOCKET_PATH_VALUE"
   fi
   /usr/bin/codesign --force --sign - --timestamp=none --generate-entitlement-der "$STAGING_APP_PATH" >/dev/null 2>&1 || true
 fi
 APP_PATH="$STAGING_APP_PATH"
+if [[ "${CMUX_BUILD_ONLY:-}" == 1 ]]; then
+  echo "Built $APP_PATH"
+  exit 0
+fi
 
 # Ensure any running instance is fully terminated, regardless of DerivedData path.
 /usr/bin/osascript -e "tell application id \"${BUNDLE_ID}\" to quit" >/dev/null 2>&1 || true

@@ -33,12 +33,24 @@ a tab that follows its work (`bin/atc-agent`); press `q` there to close it.
 Claude doesn't say which subagent finished, so with several running the app marks
 the oldest as done: the count is right, the name may not be.
 
+To see two workspaces at once, right-click one and choose **Split Workspace**, then
+drag another from the sidebar into the empty space. Each side's title bar has a
+number, which the sidebar shows too; ✕ there takes it out of the split.
+
+A robot is green while its chat works, has subagents running, or waits for a
+background command, and red when it waits for you. This comes from the status
+Claude keeps in `~/.claude/sessions`, so it also covers background chats.
+
 ## Build
 
 ```bash
 xcodebuild -downloadComponent MetalToolchain   # once
 kunal/build.sh                                      # installs /Applications/ATC.app
 ```
+
+ATC can stay open while it builds. When the build is ready, quit ATC: the new one
+replaces it and opens. Run this from another terminal app, as quitting ATC ends
+its own terminals.
 
 ## Update from upstream
 
