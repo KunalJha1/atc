@@ -70,6 +70,8 @@ The Mac app is macOS only, so Windows has its own app in `desktop/` with the sam
 | Zoom, with the percentage badge | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
 | Open a link in the browser, or a `.md` path rendered | Cmd-click or Ctrl-click | Ctrl-click |
 
+Ctrl+V pastes a copied image, or an image file copied in Explorer, as the path of a file, which Claude Code attaches.
+
 Tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell. To use another shell, close the app and set `"shell"` in `%APPDATA%\ATC\state.json`, for example `{ "file": "wsl.exe", "args": [] }`.
 
 To work on the app: `cd kunal/desktop && npm install && npm start`. `npm test` drives the real app end to end. Every push builds the installer, installs it on Windows and runs the same test there before publishing.

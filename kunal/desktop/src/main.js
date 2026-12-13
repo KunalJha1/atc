@@ -272,7 +272,32 @@ ipcMain.handle('menu', (_event, items) => new Promise((resolve) => {
     // On some systems the menu reports closing before the click.
     .popup({ window: win, callback: () => setTimeout(() => resolve(chosen), 50) });
 }));
-ipcMain.handle('clip:read', () => clipboard.readText());
+// A terminal only takes text, so a copied image pastes as the path of a file.
+// Claude Code attaches an image when its path is pasted.
+const pastedDir = path.join(app.getPath('temp'), 'atc-pasted-images');
+function pastedImage() {
+  // A file copied in Explorer.
+  if (process.platform === 'win32') {
+    const copied = clipboard.readBuffer('FileNameW').toString('utf16le').split('\0')[0];
+    if (copied && fs.existsSync(copied)) return copied;
+  }
+  const image = clipboard.readImage();
+  if (image.isEmpty()) return '';
+  fs.mkdirSync(pastedDir, { recursive: true });
+  for (const name of fs.readdirSync(pastedDir)) {
+    const old = path.join(pastedDir, name);
+    if (Date.now() - fs.statSync(old).mtimeMs > 24 * 60 * 60 * 1000) fs.rmSync(old, { force: true });
+  }
+  const file = path.join(pastedDir, `image-${Date.now()}.png`);
+  fs.writeFileSync(file, image.toPNG());
+  return file;
+}
+ipcMain.handle('clip:read', () => {
+  const text = clipboard.readText();
+  if (text) return text;
+  const file = pastedImage();
+  return /\s/.test(file) ? `"${file}"` : file;
+});
 ipcMain.on('clip:write', (_event, text) => clipboard.writeText(text));
 ipcMain.on('notify', (_event, { title, body, id }) => {
   if (!win || win.isFocused()) return;

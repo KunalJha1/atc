@@ -350,6 +350,22 @@ try {
     assert.equal(await page.locator('.pane').count(), before);
   });
 
+  await step('a copied image pastes as a file', async () => {
+    await until('a prompt', async () => (await screen()).trim());
+    await app.evaluate(({ clipboard, nativeImage }) => {
+      clipboard.clear();
+      clipboard.writeImage(nativeImage.createFromBitmap(Buffer.alloc(8 * 8 * 4, 200), { width: 8, height: 8 }));
+    });
+    const pasted = (await page.evaluate(() => window.host.readClipboard())).replaceAll('"', '');
+    assert.match(pasted, /atc-pasted-images.image-\d+\.png$/);
+    assert.equal(fs.readFileSync(pasted).subarray(1, 4).toString(), 'PNG');
+    await page.keyboard.press(`${MOD}+V`);
+    await until('the path to be typed', async () => (await screen()).replace(/\s/g, '').includes('atc-pasted-images'));
+    await page.keyboard.press('Control+C');
+    await app.evaluate(({ clipboard }) => clipboard.writeText('plain words'));
+    assert.equal(await page.evaluate(() => window.host.readClipboard()), 'plain words');
+  });
+
   await step('workspaces come back after a restart', async () => {
     const before = await page.evaluate(() => [...document.querySelectorAll('.workspace b, .pane')].length);
     await page.waitForTimeout(800);
