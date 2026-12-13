@@ -373,10 +373,10 @@ function handleMove(id, index, extra) {
 // --- terminals, agents and subagents -----------------------------------------
 const STATUS = {
   needs_input: { color: "#FF453A", label: "Needs you" },
-  working: { color: "#32D74B", label: "Working" },
-  idle: { color: "#FF453A", label: "Waiting for you" },
+  working: { color: "#FF9F0A", label: "Working" },
+  idle: { color: "#32D74B", label: "Done" },
 };
-// An agent whose subagents are still going is not waiting for you yet.
+// An agent whose subagents are still going is not done yet.
 const stateOf = (a) => (a.status === "idle" && runningOf(a) ? "working" : a.status);
 // A finished subagent stays this long, so you can see that it finished.
 const FINISHED_SECS = 60;
@@ -448,6 +448,18 @@ function linesOf(w) {
   }
   return lines;
 }
+
+// An alert shows on its terminal's line. It shows on the workspace when that
+// line is folded away, or when no line has it.
+const hasAlert = (line) => (line.kind === "agent" || line.kind === "terminal") && !!line.tab.hasUnread;
+function workspaceAlerts(w) {
+  const listed = linesOf(w).filter(hasAlert).length;
+  return listed ? (isFolded(w.id) ? listed : 0) : w?.unread ?? 0;
+}
+// An empty item list, not an empty Text, so a line without one keeps its room.
+const alertBadge = (line) => ForEach({ items: () => (hasAlert(line()) ? [1] : []), key: () => "alert" }, (n) =>
+  Text(() => String(n())).font("caption2").bold().color("white")
+    .paddingHorizontal(5).paddingVertical(1).background("#418CF5").cornerRadius(7).fixedSize().layoutPriority(3));
 
 // A subagent has no terminal of its own, so clicking one opens a tab beside its
 // agent that follows its record. The tab names itself after the subagent.
@@ -525,7 +537,11 @@ function agentLine(w, line) {
     HStack({ spacing: 7, alignment: "top" }, [
       robotIcon(() => STATUS[stateOf(a())].color),
       VStack({ spacing: 1, alignment: "leading" }, [
-        Text(() => taskOf(line().tab, a())).font(12).weight("medium").lineLimit(2).truncation("tail"),
+        HStack({ spacing: 5, alignment: "top" }, [
+          Text(() => taskOf(line().tab, a())).font(12).weight("medium").lineLimit(2).truncation("tail"),
+          Spacer({ minLength: 0 }),
+          alertBadge(line),
+        ]),
         HStack({ spacing: 5 }, [
           Text(() => {
             const running = runningOf(a());
@@ -548,6 +564,7 @@ function terminalLine(w, line) {
       Image("terminal").font(11).color("secondary").frame({ width: 18 }),
       Text(() => line().tab.title || "Terminal").font(11.5).lineLimit(1).truncation("middle").color("secondary"),
       Spacer({ minLength: 0 }),
+      alertBadge(line),
     ]).paddingLeading(10).paddingVertical(4),
     w, line
   );
@@ -590,9 +607,9 @@ const totals = computed(() => {
 function summary() {
   const n = totals();
   const parts = [];
-  const waiting = n.needs_input + n.idle;
-  if (waiting) parts.push(waiting + " waiting for you");
+  if (n.needs_input) parts.push(n.needs_input + (n.needs_input === 1 ? " needs you" : " need you"));
   if (n.working) parts.push(n.working + " working");
+  if (n.idle) parts.push(n.idle + " done");
   if (n.subagents) parts.push(plural(n.subagents, "subagent"));
   return parts.join(" · ") || "No agents running";
 }
@@ -686,17 +703,17 @@ function workspaceRow(w, entry) {
       .frame({ maxWidth: "infinity", alignment: "leading" }),
     ZStack({}, [
       // Unread badge at rest; on hover it yields to the close button.
-      Text(() => (w()?.unread > 0 ? String(w().unread) : ""))
+      Text(() => (workspaceAlerts(w()) > 0 ? String(workspaceAlerts(w())) : ""))
         .font("caption2").bold()
         .color(() => (on() ? "#418CF5" : "white"))
-        .paddingHorizontal(() => (w()?.unread > 0 ? 5 : 0))
-        .paddingVertical(() => (w()?.unread > 0 ? 1 : 0))
-        .background(() => (w()?.unread > 0 ? (on() ? "white" : "#418CF5") : null))
+        .paddingHorizontal(() => (workspaceAlerts(w()) > 0 ? 5 : 0))
+        .paddingVertical(() => (workspaceAlerts(w()) > 0 ? 1 : 0))
+        .background(() => (workspaceAlerts(w()) > 0 ? (on() ? "white" : "#418CF5") : null))
         .cornerRadius(7)
         .hideOnHover(),
       Image("pin.fill")
         .font(8).color(() => (on() ? "white" : "tertiary"))
-        .opacity(() => (w()?.pinned && !(w()?.unread > 0) ? 1 : 0))
+        .opacity(() => (w()?.pinned && !(workspaceAlerts(w()) > 0) ? 1 : 0))
         .hideOnHover(),
       Image("xmark")
         .font(9).weight("semibold").color(() => (on() ? "white" : "secondary"))
@@ -834,7 +851,7 @@ sidebar(() =>
   VStack({ spacing: 4 }, [
   HStack([
     Text(summary).font(10.5).lineLimit(1)
-      .color(() => (totals().needs_input + totals().idle ? STATUS.needs_input.color : "tertiary")),
+      .color(() => (totals().needs_input ? STATUS.needs_input.color : "tertiary")),
     Spacer(),
   ]).paddingHorizontal(10).paddingVertical(2),
   Reorderable(

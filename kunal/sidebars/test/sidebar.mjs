@@ -57,9 +57,15 @@ const click = (text) => {
 };
 const robots = () => walk().filter(({ node }) => node.type === 'roundedRectangle').map(({ node }) => node.props.stroke);
 
-const GREEN = '#32D74B'; const RED = '#FF453A';
-assert.deepEqual(robots(), [GREEN, RED, GREEN], 'working, waiting, and waiting on its own subagent');
-assert.ok(shown().includes('1 waiting for you · 2 working · 2 subagents'), shown()[0]);
+const GREEN = '#32D74B'; const ORANGE = '#FF9F0A'; const RED = '#FF453A';
+assert.deepEqual(robots(), [ORANGE, GREEN, ORANGE], 'working, done, and still working through its own subagent');
+assert.ok(shown().includes('2 working · 1 done · 2 subagents'), shown()[0]);
+const asking = workspaces('w1');
+asking[0].agents[0].status = 'needs_input';
+set('workspaces', asking);
+assert.deepEqual(robots(), [RED, GREEN, ORANGE], 'only a question is red');
+assert.ok(shown().includes('1 needs you · 1 working · 1 done · 2 subagents'), shown()[0]);
+set('workspaces', workspaces('w1'));
 assert.ok(shown().includes('Read the code'));
 
 click('Tower');
@@ -111,4 +117,25 @@ assert.ok(!shown().includes('1') && !shown().includes('2'));
 set('workspaces', workspaces('w1').map((w, i) => ({ ...w, split: i + 1 })));
 assert.equal(shown()[shown().indexOf('Tower') - 1], '1');
 assert.equal(shown()[shown().indexOf('Hangar') - 1], '2');
-console.log('ok - robot colors, totals, folding, copying a path, opening subagents, and split numbers');
+
+// An alert is numbered on its terminal, and on the workspace only when the
+// terminal isn't listed.
+const badgesBeside = (text) => {
+  const { path } = find(text);
+  const row = path.findLast((n) => n.props.tappable);
+  return walk(row.id).filter(({ node }) => node.type === 'text' && /^\d+$/.test(node.props.text)).map(({ node }) => node.props.text);
+};
+const alerted = workspaces('w1');
+alerted[0].unread = 2; // a finished turn and the reminder about it
+alerted[0].tabs[1].hasUnread = true;
+alerted[1].unread = 1;
+set('workspaces', alerted);
+assert.deepEqual([badgesBeside('Tower'), badgesBeside('Fix login'), badgesBeside('Write docs')], [[], [], ['1']]);
+assert.deepEqual(badgesBeside('Hangar'), ['1'], 'a lone shell has no line of its own');
+click('Tower');
+assert.deepEqual(badgesBeside('Tower'), ['1'], 'folding moves it to the workspace');
+click('Tower');
+assert.deepEqual([badgesBeside('Tower'), badgesBeside('Write docs')], [[], ['1']]);
+set('workspaces', workspaces('w1'));
+assert.deepEqual(badgesBeside('Write docs'), []);
+console.log('ok - robot colors, alerts, totals, folding, copying a path, opening subagents, and split numbers');
