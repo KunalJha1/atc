@@ -57,12 +57,13 @@ XCODE_XCCONFIG_FILE="$config" ./scripts/reloads.sh \
 
 # reloads.sh opens the build it just made; install a renamed copy instead.
 built="$derived/Build/Products/Release/$name.app"
+# Asking it to quit would wait on its confirmation prompt.
+pkill -f "$built/Contents/MacOS/" || true
 for _ in {1..20}; do
-  osascript -e "tell application id \"$bundle\" to quit" >/dev/null 2>&1 || true
   pgrep -qf "$built/Contents/MacOS/" || break
   sleep 0.5
 done
-pkill -f "$built/Contents/MacOS/" || true
+pkill -9 -f "$built/Contents/MacOS/" || true
 ./kunal/rebrand.py "$built" "$name"
 codesign --force --sign - --timestamp=none "$built"
 codesign --verify --deep "$built"
