@@ -279,6 +279,20 @@ struct WorkspaceSplitActivator: NSViewRepresentable {
 
 // MARK: - Title bars and the empty space
 
+extension Workspace {
+    /// The name the sidebar shows: yours, or else the folder's. The title of an
+    /// unnamed workspace is only whatever its terminal is running.
+    var splitName: String {
+        if let customTitle, !customTitle.isEmpty { return customTitle }
+        let folder = (currentDirectory as NSString).standardizingPath
+        guard folder != NSHomeDirectory() else {
+            return String(localized: "splitWorkspace.home", defaultValue: "Home")
+        }
+        let name = (folder as NSString).lastPathComponent
+        return name.isEmpty ? title : name
+    }
+}
+
 /// A column's number, the same in its title bar and in the sidebar.
 struct WorkspaceSplitNumber: View {
     let number: Int
@@ -338,7 +352,7 @@ struct WorkspaceSplitWorkspaceHeader: View {
 
     var body: some View {
         WorkspaceSplitHeader(
-            number: number, title: workspace.customTitle ?? workspace.title,
+            number: number, title: workspace.splitName,
             isActive: isActive, select: select, close: close
         )
     }
@@ -420,7 +434,7 @@ struct WorkspaceSplitDropArea: NSViewRepresentable {
         func sidebarRow(_ key: String, draggedTo point: NSPoint) -> Bool {
             guard let window, let workspace = workspace(for: key) else { return false }
             let isOver = bounds.contains(convert(window.convertPoint(fromScreen: point), from: nil))
-            onDrag(workspace.customTitle ?? workspace.title, isOver)
+            onDrag(workspace.splitName, isOver)
             return isOver
         }
 
