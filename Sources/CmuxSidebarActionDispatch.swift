@@ -40,6 +40,9 @@ func makeCmuxSidebarActionDispatch() -> SidebarActionDispatch {
         // so nothing here blocks SwiftUI and ordering is preserved end to end.
         let controller = TerminalController.shared
         let commands = action.commands
+        for case let .cmux(method, params) in commands {
+            SidebarTerminalDeleteKey.shared.sidebarDidRun(method: method, params: params)
+        }
         let selectGeneration = sidebarSelectCoalescer.generation(for: commands)
         cmuxSidebarWorkerQueue.async {
             // A newer select is already queued behind this one: skip the heavy

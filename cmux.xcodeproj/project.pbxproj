@@ -3594,6 +3594,8 @@
 		D7344F010000000000000001 /* SidebarTabDragPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7344F010000000000000002 /* SidebarTabDragPayload.swift */; };
 		D73440010000000000000001 /* SidebarTabDragPayloadProviderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D73440010000000000000002 /* SidebarTabDragPayloadProviderTests.swift */; };
 		8430A0030000000000000003 /* SidebarTabItemSettingsSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8430B0030000000000000003 /* SidebarTabItemSettingsSnapshot.swift */; };
+		8777E65F9A3E816B134E3D53 /* SidebarTerminalDeleteKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA0DAB9DE70915C13674152F /* SidebarTerminalDeleteKey.swift */; };
+		D31077892D9EE66D98CC79E2 /* SidebarTerminalDeleteKeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A1C1E6E8A1614692B5C81A1 /* SidebarTerminalDeleteKeyTests.swift */; };
 		A6AC73F10000000000000001 /* SidebarTitleFirstLineCenterAlignment.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6AC73F10000000000000002 /* SidebarTitleFirstLineCenterAlignment.swift */; };
 		CA39C0304FE351A21C372429 /* SidebarWidthPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0171AF1F49F7547191CEE5 /* SidebarWidthPolicyTests.swift */; };
 		8430A0010000000000000001 /* SidebarWorkspaceBranchDirectorySettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8430B0010000000000000001 /* SidebarWorkspaceBranchDirectorySettings.swift */; };
@@ -8289,6 +8291,8 @@
 		D7344F010000000000000002 /* SidebarTabDragPayload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sidebar/SidebarTabDragPayload.swift; sourceTree = "<group>"; };
 		D73440010000000000000002 /* SidebarTabDragPayloadProviderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarTabDragPayloadProviderTests.swift; sourceTree = "<group>"; };
 		8430B0030000000000000003 /* SidebarTabItemSettingsSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarTabItemSettingsSnapshot.swift; sourceTree = "<group>"; };
+		CA0DAB9DE70915C13674152F /* SidebarTerminalDeleteKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarTerminalDeleteKey.swift; sourceTree = "<group>"; };
+		6A1C1E6E8A1614692B5C81A1 /* SidebarTerminalDeleteKeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SidebarTerminalDeleteKeyTests.swift"; sourceTree = "<group>"; };
 		A6AC73F10000000000000002 /* SidebarTitleFirstLineCenterAlignment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sidebar/SidebarTitleFirstLineCenterAlignment.swift; sourceTree = "<group>"; };
 		EE0171AF1F49F7547191CEE5 /* SidebarWidthPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarWidthPolicyTests.swift; sourceTree = "<group>"; };
 		8430B0010000000000000001 /* SidebarWorkspaceBranchDirectorySettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarWorkspaceBranchDirectorySettings.swift; sourceTree = "<group>"; };
@@ -12722,6 +12726,7 @@
 				17A22999A4C0E113B255C2E7 /* NotificationsPopoverView.swift */,
 				067ED4C318664E11B67921F3 /* AppDelegate+NotificationsPopoverDigits.swift */,
 				5B872B009CD110DB75518746 /* CmuxSettingsFileStore+CanvasSection.swift */,
+				CA0DAB9DE70915C13674152F /* SidebarTerminalDeleteKey.swift */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
@@ -14380,6 +14385,7 @@
 				DD478E70D2FE6862FA56B57E /* CanvasSettingsFileTests.swift */,
 				B24DB4915A72D8503BCCF30E /* SettingsFileIntegerRangeTests.swift */,
 				60CF2B9F0E4EBF8D5A35817D /* RemoteTmuxMirrorFilePreviewTests.swift */,
+				6A1C1E6E8A1614692B5C81A1 /* SidebarTerminalDeleteKeyTests.swift */,
 			);
 			path = cmuxTests;
 			sourceTree = "<group>";
@@ -17145,6 +17151,7 @@
 				F57072635F25EBCA741E125D /* SidebarState.swift in Sources */,
 				D7344F010000000000000001 /* SidebarTabDragPayload.swift in Sources */,
 				8430A0030000000000000003 /* SidebarTabItemSettingsSnapshot.swift in Sources */,
+				8777E65F9A3E816B134E3D53 /* SidebarTerminalDeleteKey.swift in Sources */,
 				A6AC73F10000000000000001 /* SidebarTitleFirstLineCenterAlignment.swift in Sources */,
 				8430A0010000000000000001 /* SidebarWorkspaceBranchDirectorySettings.swift in Sources */,
 				EDA24082C65B4E2A2A03F276 /* SidebarWorkspaceChecklistPopover.swift in Sources */,
@@ -19500,6 +19507,7 @@
 				B804C0020000000000000002 /* SidebarSelectionCoalescerTests.swift in Sources */,
 				C12791000000000000000007 /* SidebarSnapshotOwnerTests.swift in Sources */,
 				D73440010000000000000001 /* SidebarTabDragPayloadProviderTests.swift in Sources */,
+				D31077892D9EE66D98CC79E2 /* SidebarTerminalDeleteKeyTests.swift in Sources */,
 				CA39C0304FE351A21C372429 /* SidebarWidthPolicyTests.swift in Sources */,
 				6707F0176707F0176707F017 /* SidebarWorkspaceContextMenuWindowTargetsTests.swift in Sources */,
 				ADE7E6F82C428969BA12BC3C /* SidebarWorkspaceDragDelegateTests.swift in Sources */,
