@@ -53,7 +53,11 @@ CMUX_BUILD_ONLY=1 XCODE_XCCONFIG_FILE="$config" ./scripts/reloads.sh \
 
 built="$derived/Build/Products/Release/$name.app"
 ./kunal/rebrand.py "$built" "$name"
-codesign --force --sign - --timestamp=none "$built"
+# macOS ties permissions such as Accessibility to the signature. A locally made
+# certificate keeps it the same in every build; without one, each build counts as
+# a new app and macOS asks again.
+identity="$(security find-identity -p codesigning | awk '/"ATC Local Signing"/ { print $2; exit }')"
+codesign --force --sign "${identity:--}" --timestamp=none "$built"
 codesign --verify --deep "$built"
 was_open=
 if is_open; then
