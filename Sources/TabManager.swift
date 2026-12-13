@@ -3790,8 +3790,9 @@ class TabManager: ObservableObject {
         }
 
         // Child-exit on the last panel should collapse the workspace, matching explicit close
-        // semantics (and close the window when it was the last workspace).
-        if tab.panels.count <= 1 {
+        // semantics (and close the window when it was the last workspace). When the user keeps
+        // workspaces open, closing just the surface lets the workspace replace it.
+        if tab.panels.count <= 1, closeWorkspaceOnLastSurfacePreferenceEnabled() {
             if tabs.count <= 1 {
                 if let app = AppDelegate.shared {
                     // Notification cleanup belongs to the committed outcome:
