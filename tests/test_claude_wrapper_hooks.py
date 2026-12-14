@@ -1062,7 +1062,7 @@ def run_generated_settings_case(generated: str) -> tuple[int, list[str], str, st
         if index + 1 < len(real_argv):
             settings_path = Path(real_argv[index + 1])
             if settings_path.is_file():
-                settings_text = settings_path.read_text(encoding="utf-8").replace(HOOK_GUARD, "")
+                settings_text = settings_path.read_text(encoding="utf-8")
                 settings_path.unlink()
     return code, real_argv, stderr, settings_text, validations
 
@@ -1072,7 +1072,7 @@ def test_standard_generated_settings_skip_node_validation(failures: list[str]) -
     code, _real_argv, stderr, settings_text, validations = run_generated_settings_case(standard)
     expect(code == 0, f"standard settings: wrapper exited {code}: {stderr}", failures)
     expect(
-        settings_text == standard,
+        settings_text.replace(HOOK_GUARD, "") == standard,
         "standard settings: Claude must receive the bundled CLI document byte for byte",
         failures,
     )
@@ -1101,7 +1101,7 @@ def test_nonstandard_generated_settings_still_validated_by_node(failures: list[s
         expect(code == 0, f"nonstandard [{name}]: wrapper exited {code}: {stderr}", failures)
         expect(validations == 1, f"nonstandard [{name}]: expected one Node validation, ran {validations}", failures)
         expect(
-            settings_text == generated.rstrip("\n"),
+            settings_text.replace(HOOK_GUARD, "") == generated.rstrip("\n"),
             f"nonstandard [{name}]: Node-accepted settings should pass through unchanged",
             failures,
         )
