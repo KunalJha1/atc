@@ -2211,6 +2211,17 @@ if cmux_claude_collect_hook_settings "$CMUX_CLAUDE_HOOK_CMUX_BIN" \
 fi
 unset cmux_claude_hook_settings_value
 
+# A background chat keeps calling the app that started it, even after that app
+# was renamed or removed. Its hooks then have nothing to do, so end quietly
+# instead of showing "No such file or directory" after every reply.
+# sed, because bash 3.2 needs seconds to replace text in a string this long.
+if cmux_guarded_hooks="$(printf '%s' "$HOOKS_JSON" | /usr/bin/sed -E \
+    's/"command":"(\\"\$\{CMUX_CLAUDE_HOOK_CMUX_BIN:-cmux\}\\" hooks|if \[ -n \\"\$\{CMUX_CLAUDE_HOOK_SPOOL_DIR:-\}\\" \])/"command":"command -v \\"${CMUX_CLAUDE_HOOK_CMUX_BIN:-cmux}\\" >\/dev\/null 2>\&1 || exit 0; \1/g')" \
+    && [[ -n "$cmux_guarded_hooks" ]]; then
+    HOOKS_JSON="$cmux_guarded_hooks"
+fi
+unset cmux_guarded_hooks
+
 # Fold any user-provided --settings into HOOKS_JSON before launching.
 #
 # cmux injects its hook configuration via --settings. Passing it as a separate

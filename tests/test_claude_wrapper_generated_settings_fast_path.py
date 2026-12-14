@@ -11,6 +11,7 @@ fails on that drift.
 from __future__ import annotations
 
 import glob
+import json
 import os
 import shutil
 import subprocess
@@ -71,8 +72,18 @@ def main() -> int:
     failures = []
     if code != 0:
         failures.append(f"wrapper exited {code}: {stderr}")
-    if settings_text != generated.stdout.rstrip("\n"):
-        failures.append("Claude did not receive the CLI's settings document unchanged")
+    guard = r'command -v \"${CMUX_CLAUDE_HOOK_CMUX_BIN:-cmux}\" >/dev/null 2>&1 || exit 0; '
+    if settings_text.replace(guard, "") != generated.stdout.rstrip("\n"):
+        failures.append("Claude did not receive the CLI's settings document")
+    hooks = [h for groups in json.loads(settings_text)["hooks"].values() for g in groups for h in g["hooks"]]
+    for hook in hooks:
+        result = subprocess.run(
+            ["/bin/sh", "-c", hook["command"]],
+            env={"PATH": "/usr/bin:/bin", "CMUX_CLAUDE_HOOK_CMUX_BIN": "/Applications/removed.app/cmux"},
+            input="{}", capture_output=True, text=True, check=False, timeout=30,
+        )
+        if result.returncode != 0 or result.stderr:
+            failures.append(f"hook of a removed app was not quiet: {result.returncode} {result.stderr}")
     if validations != 0:
         failures.append(
             "the CLI's inject-settings document took the Node validation path; update "

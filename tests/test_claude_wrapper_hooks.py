@@ -265,6 +265,10 @@ def read_lines(path: Path) -> list[str]:
     return [line.rstrip("\n") for line in path.read_text(encoding="utf-8").splitlines()]
 
 
+# The wrapper starts every hook with this, so one from a removed app stays quiet.
+HOOK_GUARD = r'command -v \"${CMUX_CLAUDE_HOOK_CMUX_BIN:-cmux}\" >/dev/null 2>&1 || exit 0; '
+
+
 def parse_settings_arg(argv: list[str]) -> dict:
     if "--settings" not in argv:
         return {}
@@ -274,7 +278,7 @@ def parse_settings_arg(argv: list[str]) -> dict:
     value = argv[index + 1]
     if value.lstrip().startswith(("{", "[")):
         return json.loads(value)
-    return json.loads(Path(value).read_text(encoding="utf-8"))
+    return json.loads(Path(value).read_text(encoding="utf-8").replace(HOOK_GUARD, ""))
 
 
 def run_wrapper(
@@ -1058,7 +1062,7 @@ def run_generated_settings_case(generated: str) -> tuple[int, list[str], str, st
         if index + 1 < len(real_argv):
             settings_path = Path(real_argv[index + 1])
             if settings_path.is_file():
-                settings_text = settings_path.read_text(encoding="utf-8")
+                settings_text = settings_path.read_text(encoding="utf-8").replace(HOOK_GUARD, "")
                 settings_path.unlink()
     return code, real_argv, stderr, settings_text, validations
 
