@@ -60,6 +60,8 @@ CMUX_BUILD_ONLY=1 XCODE_XCCONFIG_FILE="$config" ./scripts/reloads.sh \
 
 built="$derived/Build/Products/Release/$name.app"
 ./kunal/rebrand.py "$built" "$name"
+# This path names the home folder of whoever built the app.
+[[ -z "$package" ]] || /usr/libexec/PlistBuddy -c "Delete :LSEnvironment:CMUXD_UNIX_PATH" "$built/Contents/Info.plist"
 # macOS ties permissions such as Accessibility to the signature. A locally made
 # certificate keeps it the same in every build; without one, each build counts as
 # a new app and macOS asks again.
