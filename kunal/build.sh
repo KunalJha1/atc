@@ -4,6 +4,8 @@
 # it and opens the new one.
 # With --dev, builds the developer version instead and leaves it uninstalled;
 # further arguments go to scripts/reload.sh, for example --launch.
+# With --package FILE.zip, installs nothing: it writes the app, its settings and
+# the installer to that zip, for release-mac.sh.
 #
 # Needs Xcode with the Metal toolchain (xcodebuild -downloadComponent MetalToolchain),
 # Rust and Go.
@@ -29,9 +31,14 @@ if [[ "${1:-}" == --dev ]]; then
     --cmux-tui-manifest-url "https://files.cmux.com/cmux-tui/$tui/manifest.json" "$@"
 fi
 
+package=
+if [[ "${1:-}" == --package ]]; then
+  package="${${2:?--package needs a zip path}:A}"
+fi
+
 name=ATC
 bundle=com.cmuxterm.app.staging.atc
-derived="$HOME/Library/Developer/Xcode/DerivedData/kunal-cmux-release"
+derived="${ATC_DERIVED_DATA:-$HOME/Library/Developer/Xcode/DerivedData/kunal-cmux-release}"
 target="/Applications/$name.app"
 
 # ps, not pgrep: pgrep leaves out its own ancestors, so from a terminal inside
@@ -59,6 +66,20 @@ built="$derived/Build/Products/Release/$name.app"
 identity="$(security find-identity -p codesigning | awk '/"ATC Local Signing"/ { print $2; exit }')"
 codesign --force --sign "${identity:--}" --timestamp=none "$built"
 codesign --verify --deep "$built"
+
+if [[ -n "$package" ]]; then
+  stage="$(mktemp -d -t atc-package)"
+  mkdir "$stage/ATC"
+  ditto "$built" "$stage/ATC/$name.app"
+  cp -R kunal/install.sh kunal/install-mac.sh kunal/cmux.json kunal/ghostty.conf \
+    kunal/recent.zsh kunal/bin kunal/sidebars "$stage/ATC/"
+  rm -rf "$stage/ATC/sidebars/test" "$stage/ATC/bin/test-atc-recent" "$package"
+  ditto -c -k --keepParent "$stage/ATC" "$package"
+  rm -rf "$stage" "$built"
+  echo "Packaged $package"
+  exit 0
+fi
+
 was_open=
 if is_open; then
   was_open=1

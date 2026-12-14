@@ -1,3 +1,11 @@
+> **This repository is ATC, a fork of cmux.** To install ATC on a Mac, nothing to compile:
+>
+> ```bash
+> gh release download mac-latest -R KunalJha1/atc -p install-mac.sh -O - | zsh
+> ```
+>
+> [Mac install notes, for people and agents](kunal/INSTALL-MAC.md) · [About ATC](kunal/README.md). The downloads below are for the official cmux, a different app.
+
 <h1 align="center">cmux</h1>
 <p align="center">A Ghostty-based macOS terminal with vertical tabs and notifications for AI coding agents</p>
 
