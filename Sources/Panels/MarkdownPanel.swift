@@ -6,9 +6,14 @@ import Foundation
 
 enum MarkdownPanelDisplayMode: String, CaseIterable, Identifiable {
     case preview
+    case edit
     case text
 
     var id: String { rawValue }
+
+    var isWebRendererMode: Bool {
+        self == .preview || self == .edit
+    }
 }
 
 /// A panel that renders a markdown file with live file-watching.
@@ -184,6 +189,21 @@ final class MarkdownPanel: Panel, ObservableObject, FilePreviewTextEditingPanel 
         rendererSession.onMarkdownRendered = { [weak self] in
             self?.replayPendingPreviewFocusAfterWindowAttach()
             self?.replayActiveFindAfterRender()
+        }
+        rendererSession.onEditorDirtyChanged = { [weak self] dirty in
+            guard let self else { return }
+            self.isDirty = dirty
+        }
+        rendererSession.onEditorMarkdownSynced = { [weak self] markdown in
+            self?.updateEditorMarkdown(markdown)
+        }
+        rendererSession.onEditorSaveRequested = { [weak self] markdown in
+            guard let self else { return }
+            self.updateEditorMarkdown(markdown)
+            _ = self.saveTextContent()
+        }
+        rendererSession.onEditorReloadFromDiskRequested = { [weak self] in
+            _ = self?.revertFromDisk()
         }
     }
 
@@ -399,7 +419,7 @@ final class MarkdownPanel: Panel, ObservableObject, FilePreviewTextEditingPanel 
     /// attached to its window. The callback is event-driven, so it cannot
     /// steal focus after this panel has been unfocused in the meantime.
     func replayPendingPreviewFocusAfterWindowAttach() {
-        guard pendingPreviewFocus, displayMode == .preview else { return }
+        guard pendingPreviewFocus, displayMode.isWebRendererMode else { return }
         focus()
     }
 
@@ -448,11 +468,26 @@ final class MarkdownPanel: Panel, ObservableObject, FilePreviewTextEditingPanel 
 
     func setDisplayMode(_ mode: MarkdownPanelDisplayMode) {
         guard displayMode != mode else { return }
+        let previousMode = displayMode
+        if previousMode == .edit, mode == .text {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let latest = await self.rendererSession.flushEditorMarkdown() {
+                    self.updateEditorMarkdown(latest)
+                }
+                self.displayMode = mode
+                self.hideFind()
+                self.focus()
+            }
+            return
+        }
         displayMode = mode
         if mode == .text {
             // The find bar and its highlights belong to the preview surface;
             // text mode has the NSTextView's native find panel instead.
             hideFind()
+            focus()
+        } else if mode == .edit {
             focus()
         }
     }
@@ -465,7 +500,7 @@ final class MarkdownPanel: Panel, ObservableObject, FilePreviewTextEditingPanel 
                 kind: .markdown,
                 filePath: filePath
             ))
-        case .preview:
+        case .preview, .edit:
             return await rendererSession.readSurfaceSelection(filePath: filePath)
         }
     }
@@ -503,6 +538,45 @@ final class MarkdownPanel: Panel, ObservableObject, FilePreviewTextEditingPanel 
         GlobalSearchCoordinator.shared.captureMarkdownPanel(self)
     }
 
+    func updateEditorMarkdown(_ nextContent: String) {
+        guard textContent != nextContent || content != nextContent else {
+            isDirty = nextContent != originalTextContent
+            return
+        }
+        textEditGeneration &+= 1
+        textContent = nextContent
+        content = nextContent
+        isDirty = nextContent != originalTextContent
+        GlobalSearchCoordinator.shared.captureMarkdownPanel(self)
+    }
+
+    @discardableResult
+    func saveEditorContent() -> Task<Void, Never>? {
+        guard !isSaving else { return nil }
+        return Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let latest = await self.rendererSession.flushEditorMarkdown() {
+                self.updateEditorMarkdown(latest)
+            }
+            if let saveTask = self.saveTextContent() {
+                await saveTask.value
+            } else {
+                self.rendererSession.setEditorSaveStatus(self.isDirty ? "unsaved" : "saved")
+            }
+        }
+    }
+
+    @discardableResult
+    func revertFromDisk() -> Task<Void, Never>? {
+        return Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.loadFileContent(replacingDirtyContent: true).value
+            if self.displayMode == .edit {
+                self.rendererSession.forceEditorMarkdown(self.content)
+            }
+        }
+    }
+
     @discardableResult
     func loadTextContent(replacingDirtyContent: Bool = true) -> Task<Void, Never>? {
         loadFileContent(replacingDirtyContent: replacingDirtyContent)
@@ -511,11 +585,12 @@ final class MarkdownPanel: Panel, ObservableObject, FilePreviewTextEditingPanel 
     @discardableResult
     func saveTextContent() -> Task<Void, Never>? {
         guard !isSaving else { return nil }
-        let currentContent = textView?.string ?? textContent
+        let currentContent = displayMode == .text ? (textView?.string ?? textContent) : textContent
         guard currentContent != originalTextContent else {
             textContent = currentContent
             content = currentContent
             isDirty = false
+            rendererSession.setEditorSaveStatus("saved")
             GlobalSearchCoordinator.shared.captureMarkdownPanel(self)
             return nil
         }
@@ -529,6 +604,7 @@ final class MarkdownPanel: Panel, ObservableObject, FilePreviewTextEditingPanel 
         isDirty = true
         isSaving = true
         activeSaveGeneration = generation
+        rendererSession.setEditorSaveStatus("saving")
         GlobalSearchCoordinator.shared.captureMarkdownPanel(self)
         let fileURL = URL(fileURLWithPath: filePath)
         let encoding = textEncoding
@@ -560,9 +636,11 @@ final class MarkdownPanel: Panel, ObservableObject, FilePreviewTextEditingPanel 
                 self.originalTextContent = currentContent
                 self.isDirty = self.textContent != currentContent
                 self.isFileUnavailable = false
+                self.rendererSession.setEditorSaveStatus(self.isDirty ? "unsaved" : "saved")
                 GlobalSearchCoordinator.shared.captureMarkdownPanel(self)
             case .failed(let fileExists):
                 self.isFileUnavailable = !fileExists
+                self.rendererSession.setEditorSaveStatus("unsaved")
                 GlobalSearchCoordinator.shared.captureMarkdownPanel(self)
             }
             await self.loadFileContent(replacingDirtyContent: false).value
@@ -652,10 +730,18 @@ final class MarkdownPanel: Panel, ObservableObject, FilePreviewTextEditingPanel 
         }
 
         if !replacingDirtyContent && isDirty {
+            let diskChanged = originalTextContent != newContent
             originalTextContent = newContent
             textEncoding = encoding
             isDirty = textContent != newContent
             isFileUnavailable = false
+            if displayMode == .edit {
+                if !isDirty {
+                    rendererSession.setEditorSaveStatus("saved")
+                } else if diskChanged {
+                    rendererSession.setEditorSaveStatus("conflict")
+                }
+            }
             GlobalSearchCoordinator.shared.captureMarkdownPanel(self)
             return
         }

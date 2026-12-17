@@ -7702,7 +7702,7 @@ struct ContentView: View {
             // the zoom commands when the panel is in raw text-edit mode.
             snapshot.setBool(
                 CommandPaletteContextKeys.panelIsMarkdown,
-                (panelContext.panel as? MarkdownPanel)?.displayMode == .preview
+                (panelContext.panel as? MarkdownPanel)?.displayMode.isWebRendererMode == true
             )
             snapshot.setBool(
                 CommandPaletteContextKeys.panelIsFilePreviewTextEditor,

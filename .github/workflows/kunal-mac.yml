@@ -1,0 +1,64 @@
+name: Mac app
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish build to mac-latest release
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: mac-app-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Ensure Rust and Go
+        run: |
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          if ! command -v go >/dev/null 2>&1; then
+            brew install go
+          fi
+          xcodebuild -version
+          xcrun -f metal >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+      - name: Verify markdown editor bundle
+        working-directory: markdown-editor
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+      - name: Build and package ATC
+        run: |
+          out="$RUNNER_TEMP/atc-release"
+          mkdir -p "$out"
+          ./kunal/build.sh --package "$out/ATC-mac-arm64.zip"
+          (cd "$out" && shasum -a 256 ATC-mac-arm64.zip > ATC-mac-arm64.zip.sha256)
+          cp kunal/install-mac.sh "$out/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATC-mac-arm64
+          path: ${{ runner.temp }}/atc-release
+      - name: Publish mac-latest release
+        if: ${{ inputs.publish == true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out="$RUNNER_TEMP/atc-release"
+          { cat kunal/INSTALL-MAC.md; printf '\nBuilt from %s.\n' "$GITHUB_SHA"; } > "$out/notes.md"
+          if gh release view mac-latest -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit mac-latest -R "$GITHUB_REPOSITORY" --title "ATC for Mac" --notes-file "$out/notes.md"
+          else
+            gh release create mac-latest -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+              --title "ATC for Mac" --notes-file "$out/notes.md"
+          fi
+          gh release upload mac-latest -R "$GITHUB_REPOSITORY" --clobber \
+            "$out/ATC-mac-arm64.zip" "$out/ATC-mac-arm64.zip.sha256" "$out/install-mac.sh"

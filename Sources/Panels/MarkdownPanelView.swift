@@ -75,9 +75,10 @@ struct MarkdownPanelView: View {
         ZStack {
             MarkdownWebRenderer(
                 markdown: panel.content,
+                isEditing: panel.displayMode == .edit,
                 theme: MarkdownWebTheme.resolve(backgroundColor: themeBackgroundColor),
                 backgroundColor: appearance.contentBackgroundColor,
-                isVisibleInUI: isVisibleInUI && panel.displayMode == .preview,
+                isVisibleInUI: isVisibleInUI && panel.displayMode.isWebRendererMode,
                 panelId: panel.id,
                 workspaceId: panel.workspaceId,
                 filePath: panel.filePath,
@@ -91,9 +92,9 @@ struct MarkdownPanelView: View {
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .opacity(panel.displayMode == .preview ? 1 : 0)
-            .allowsHitTesting(panel.displayMode == .preview)
-            .accessibilityHidden(panel.displayMode != .preview)
+            .opacity(panel.displayMode.isWebRendererMode ? 1 : 0)
+            .allowsHitTesting(panel.displayMode.isWebRendererMode)
+            .accessibilityHidden(!panel.displayMode.isWebRendererMode)
 
             if panel.displayMode == .text {
                 FilePreviewTextEditor(
@@ -109,7 +110,7 @@ struct MarkdownPanelView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            if panel.displayMode == .preview, let searchState = panel.searchState {
+            if panel.displayMode.isWebRendererMode, let searchState = panel.searchState {
                 BrowserSearchOverlay(
                     panelId: panel.id,
                     searchState: searchState,
@@ -132,22 +133,34 @@ struct MarkdownPanelView: View {
             filePath: panel.filePath,
             foregroundColor: themeForegroundColor
         ) {
-            if panel.displayMode == .text {
+            if panel.displayMode == .text || panel.displayMode == .edit {
                 PanelHeaderIconButton(
                     systemName: "arrow.counterclockwise",
                     label: String(localized: "markdown.toolbar.revert", defaultValue: "Revert"),
                     isDisabled: !panel.isDirty,
-                    action: { panel.loadTextContent() }
+                    action: {
+                        if panel.displayMode == .edit {
+                            panel.revertFromDisk()
+                        } else {
+                            panel.loadTextContent()
+                        }
+                    }
                 )
 
                 PanelHeaderIconButton(
                     systemName: "square.and.arrow.down",
                     label: String(localized: "markdown.toolbar.save", defaultValue: "Save"),
                     isDisabled: !panel.isDirty || panel.isSaving,
-                    action: { panel.saveTextContent() }
+                    action: {
+                        if panel.displayMode == .edit {
+                            panel.saveEditorContent()
+                        } else {
+                            panel.saveTextContent()
+                        }
+                    }
                 )
             }
-            if panel.displayMode == .preview {
+            if panel.displayMode.isWebRendererMode {
                 MarkdownTypographyControl(panel: panel)
                 PanelHeaderIconButton(
                     systemName: "arrow.clockwise",
@@ -155,7 +168,7 @@ struct MarkdownPanelView: View {
                     action: { panel.reloadFromDisk() }
                 )
             }
-            markdownModeButton
+            markdownModeButtons
             MarkdownPanelToolbar(
                 confirmation: copyConfirmation?.label,
                 onCopyMarkdown: { copyAsMarkdown() },
@@ -168,15 +181,37 @@ struct MarkdownPanelView: View {
         }
     }
 
-    private var markdownModeButton: some View {
+    @ViewBuilder
+    private var markdownModeButtons: some View {
         switch panel.displayMode {
         case .preview:
+            PanelHeaderIconButton(
+                systemName: "pencil",
+                label: String(localized: "markdown.mode.editDocument", defaultValue: "Edit Document"),
+                action: { panel.setDisplayMode(.edit) }
+            )
+            PanelHeaderIconButton(
+                systemName: "doc.plaintext",
+                label: String(localized: "markdown.mode.showTextEdit", defaultValue: "Show TextEdit"),
+                action: { panel.setDisplayMode(.text) }
+            )
+        case .edit:
+            PanelHeaderIconButton(
+                systemName: "eye",
+                label: String(localized: "markdown.mode.showPreview", defaultValue: "Show Preview"),
+                action: { panel.setDisplayMode(.preview) }
+            )
             PanelHeaderIconButton(
                 systemName: "doc.plaintext",
                 label: String(localized: "markdown.mode.showTextEdit", defaultValue: "Show TextEdit"),
                 action: { panel.setDisplayMode(.text) }
             )
         case .text:
+            PanelHeaderIconButton(
+                systemName: "pencil",
+                label: String(localized: "markdown.mode.editDocument", defaultValue: "Edit Document"),
+                action: { panel.setDisplayMode(.edit) }
+            )
             PanelHeaderIconButton(
                 systemName: "eye",
                 label: String(localized: "markdown.mode.showPreview", defaultValue: "Show Preview"),
@@ -228,17 +263,35 @@ struct MarkdownPanelView: View {
     // MARK: - Copy actions
 
     private func copyAsMarkdown() {
-        guard GhosttyApp.terminalPasteboard.writeString(
-            panel.content,
-            to: .general
-        ) else { return }
-        flashCopyConfirmation(.markdown)
+        Task { @MainActor in
+            let markdown: String
+            if panel.displayMode == .edit,
+               let flushed = await panel.rendererSession.flushEditorMarkdown() {
+                panel.updateEditorMarkdown(flushed)
+                markdown = flushed
+            } else {
+                markdown = panel.content
+            }
+            guard GhosttyApp.terminalPasteboard.writeString(
+                markdown,
+                to: .general
+            ) else { return }
+            flashCopyConfirmation(.markdown)
+        }
     }
 
     private func copyAsHTML() {
         Task { @MainActor in
-            guard let html = await panel.rendererSession.renderedHTML(markdown: panel.content) else { return }
-            let text = await panel.rendererSession.renderedText() ?? panel.content
+            let markdown: String
+            if panel.displayMode == .edit,
+               let flushed = await panel.rendererSession.flushEditorMarkdown() {
+                panel.updateEditorMarkdown(flushed)
+                markdown = flushed
+            } else {
+                markdown = panel.content
+            }
+            guard let html = await panel.rendererSession.renderedHTML(markdown: markdown) else { return }
+            let text = await panel.rendererSession.renderedText() ?? markdown
             // public.html for rich-text-aware targets (Notes, Mail, Pages, ...)
             // and a plain-text fallback so plain editors still receive content.
             let item = NSPasteboardItem()

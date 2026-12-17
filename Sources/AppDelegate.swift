@@ -15584,6 +15584,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return true
         }
 
+        if let shortcutWindow = resolvedShortcutEventWindow(event) ?? event.window ?? shortcutRoutingActiveWindow,
+           let responder = shortcutWindow.firstResponder,
+           let markdownWebView = shortcutWindow.cmuxOwningUndoableWebView(for: responder) as? MarkdownWebView,
+           markdownWebView.ownsRichMarkdownEditingShortcut(event) {
+            return false
+        }
+
         let canvasSurfaceDigitShortcutIsActive =
             shortcutEventFocusContext(event).shortcutContext.bool(ShortcutContextKnownKey.workspaceCanvasLayout.rawValue) &&
             shortcutWhenClauseAllows(action: .selectSurfaceByNumber, event: event) &&

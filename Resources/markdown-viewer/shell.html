@@ -239,6 +239,7 @@ html { scroll-behavior: smooth; }
 </head>
 <body>
 <article id="content" class="markdown-body"></article>
+<div id="editor-host" hidden></div>
 <script>
 {{markedJS}}
 </script>
@@ -254,8 +255,15 @@ html { scroll-behavior: smooth; }
 <script>
 (function() {
   var contentEl = document.getElementById('content');
+  var editorHostEl = document.getElementById('editor-host');
   var lightSheet = document.getElementById('hljs-light');
   var darkSheet  = document.getElementById('hljs-dark');
+  var editorModeActive = false;
+  var editorMountGeneration = 0;
+  var lastRenderedMarkdown = '';
+  var lastLocalImageRevision = 0;
+  var editorFontFamily = '';
+  var editorMaxWidth = 980;
   function showBootError(message) {
     if (!contentEl) { return; }
     contentEl.textContent = '';
@@ -630,10 +638,14 @@ html { scroll-behavior: smooth; }
   // src in place keeps each old image on screen until its new copy loads, and
   // leaves the rest of the page (scroll, open details, diagrams) as it was.
   window.__cmuxReloadLocalImages = function(revision) {
+    lastLocalImageRevision = revision || 0;
     contentEl.querySelectorAll('img[data-cmux-original-src]').forEach(function(img) {
       var rewritten = cmuxLocalImageURL(img.getAttribute('data-cmux-original-src'), revision);
       if (rewritten) { img.setAttribute('src', rewritten); }
     });
+    if (window.CmuxMarkdownEditor && window.CmuxMarkdownEditor.isMounted()) {
+      window.CmuxMarkdownEditor.refreshImages(resolveEditorImageSrc);
+    }
   };
 
   var remoteImageAllowedURLs = Object.create(null);
@@ -1848,6 +1860,14 @@ html { scroll-behavior: smooth; }
   }, true);
 
   window.__cmuxRenderMarkdown = function(md, localImageRevision) {
+    lastRenderedMarkdown = md || '';
+    if (typeof localImageRevision === 'number') {
+      lastLocalImageRevision = localImageRevision;
+    }
+    if (editorModeActive && window.CmuxMarkdownEditor && window.CmuxMarkdownEditor.isMounted()) {
+      window.CmuxMarkdownEditor.setMarkdown(lastRenderedMarkdown, false);
+      return;
+    }
     try {
       headingSlugCounts = Object.create(null);
       var documentParts = extractFrontmatter(md || '');
@@ -1935,14 +1955,34 @@ html { scroll-behavior: smooth; }
     return clone;
   }
 
+  function renderMarkdownToElement(targetEl, md) {
+    headingSlugCounts = Object.create(null);
+    var documentParts = extractFrontmatter(md || '');
+    var fragment = sanitizeMarkdownFragment(
+      renderFrontmatter(documentParts.frontmatter) + marked.parse(documentParts.body || '')
+    );
+    targetEl.replaceChildren(fragment);
+  }
+
   window.__cmuxRenderedHTML = function() {
+    if (editorModeActive && window.CmuxMarkdownEditor && window.CmuxMarkdownEditor.isMounted()) {
+      var tmp = document.createElement('article');
+      renderMarkdownToElement(tmp, window.CmuxMarkdownEditor.getMarkdown());
+      return tmp.innerHTML;
+    }
     var clone = cleanRenderedContentClone({ restoreImageSources: true });
     if (!clone) { return ''; }
     return clone.innerHTML;
   };
 
   window.__cmuxRenderedText = function() {
-    var clone = cleanRenderedContentClone({ restoreImageSources: false });
+    var clone;
+    if (editorModeActive && window.CmuxMarkdownEditor && window.CmuxMarkdownEditor.isMounted()) {
+      clone = document.createElement('article');
+      renderMarkdownToElement(clone, window.CmuxMarkdownEditor.getMarkdown());
+    } else {
+      clone = cleanRenderedContentClone({ restoreImageSources: false });
+    }
     if (!clone) { return ''; }
     var wrapper = document.createElement('div');
     var width = Math.max(1, Math.ceil(contentEl.getBoundingClientRect().width || contentEl.clientWidth || 800));
@@ -1972,6 +2012,9 @@ html { scroll-behavior: smooth; }
     // Mermaid caches its theme; force re-init on next render so
     // freshly added diagrams pick up the new palette.
     mermaidInitialized = false;
+    if (editorModeActive) {
+      try { window.dispatchEvent(new Event('cmux-editor-diagram-theme')); } catch (e) { /* ignore */ }
+    }
   };
   if (darkMql.addEventListener) {
     darkMql.addEventListener('change', window.__cmuxApplyTheme);
@@ -1979,6 +2022,179 @@ html { scroll-behavior: smooth; }
     darkMql.addListener(window.__cmuxApplyTheme);
   }
   window.__cmuxApplyTheme();
+  function postEditorMessage(payload) {
+    try {
+      window.webkit.messageHandlers.cmuxLib.postMessage(payload);
+    } catch (e) { /* no bridge */ }
+  }
+
+  function resolveEditorImageSrc(rawSrc) {
+    var local = cmuxLocalImageURL(rawSrc, lastLocalImageRevision);
+    if (local) { return local; }
+    return rawSrc || '';
+  }
+
+  function renderEditorDiagram(kind, source, target) {
+    if (!target) { return; }
+    if (kind === 'mermaid') {
+      loadLib('mermaid', function() {
+        if (typeof mermaid === 'undefined') {
+          renderErrorBox(target, 'Mermaid', 'library missing');
+          return;
+        }
+        try {
+          if (!mermaidInitialized) {
+            mermaid.initialize({
+              startOnLoad: false,
+              theme: darkMql.matches ? 'dark' : 'default',
+              securityLevel: 'strict',
+              fontFamily: 'ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif'
+            });
+            mermaidInitialized = true;
+          }
+          var id = 'cmux-edit-mermaid-' + Date.now() + '-' + Math.floor(Math.random() * 1e6);
+          mermaid.render(id, source).then(function(res) {
+            target.replaceChildren(sanitizeDiagramFragment(res.svg));
+          }).catch(function(err) {
+            renderErrorBox(target, 'Mermaid', (err && err.message) || err);
+          });
+        } catch (err) {
+          renderErrorBox(target, 'Mermaid', (err && err.message) || err);
+        }
+      });
+      return;
+    }
+    loadLib('vega-lite', function() {
+      if (typeof vegaEmbed === 'undefined') {
+        renderErrorBox(target, 'Vega', 'library missing');
+        return;
+      }
+      try {
+        var spec = JSON.parse(source);
+        var externalRef = firstVegaExternalReference(spec, 'spec', []);
+        if (externalRef) {
+          throw new Error('external resource references are not allowed at ' + externalRef);
+        }
+        var opts = { mode: kind === 'vega' ? 'vega' : 'vega-lite', actions: false, renderer: 'svg' };
+        if (darkMql.matches) { opts.theme = 'dark'; }
+        var host = document.createElement('div');
+        vegaEmbed(host, spec, opts).then(function(result) {
+          return result.view.toSVG().then(function(svg) {
+            target.replaceChildren(sanitizeDiagramFragment(svg));
+          }).finally(function() {
+            try { result.finalize(); } catch (e) { /* ignore */ }
+          });
+        }).catch(function(err) {
+          renderErrorBox(target, 'Vega', (err && err.message) || err);
+        });
+      } catch (e) {
+        renderErrorBox(target, 'Vega spec', (e && e.message) || e);
+      }
+    });
+  }
+
+  window.__cmuxSetEditorMode = function(enabled, md, localImageRevision) {
+    var nextEnabled = !!enabled;
+    if (typeof md === 'string') {
+      lastRenderedMarkdown = md;
+    }
+    if (typeof localImageRevision === 'number') {
+      lastLocalImageRevision = localImageRevision;
+    }
+    var savedScrollY = window.scrollY || 0;
+    editorMountGeneration += 1;
+    var gen = editorMountGeneration;
+
+    if (nextEnabled) {
+      editorModeActive = true;
+      contentEl.hidden = true;
+      editorHostEl.hidden = false;
+      loadLib('markdown-editor', function() {
+        if (!editorModeActive || gen !== editorMountGeneration) { return; }
+        if (!window.CmuxMarkdownEditor) {
+          renderErrorBox(editorHostEl, 'Markdown editor', 'library failed to initialize');
+          return;
+        }
+        if (window.CmuxMarkdownEditor.isMounted()) {
+          window.CmuxMarkdownEditor.setMarkdown(lastRenderedMarkdown, false);
+          window.CmuxMarkdownEditor.focus();
+          return;
+        }
+        window.CmuxMarkdownEditor.mount(editorHostEl, {
+          markdown: lastRenderedMarkdown,
+          fontFamily: editorFontFamily || contentEl.style.fontFamily || '',
+          maxWidth: editorMaxWidth,
+          host: {
+            resolveImageSrc: resolveEditorImageSrc,
+            renderDiagram: renderEditorDiagram
+          },
+          onDirtyChange: function(dirty) {
+            postEditorMessage({ action: 'markdownEditorDirty', dirty: !!dirty });
+          },
+          onSyncMarkdown: function(markdown, revision) {
+            lastRenderedMarkdown = markdown;
+            postEditorMessage({ action: 'markdownEditorSync', markdown: markdown, revision: revision });
+          },
+          onSaveMarkdown: function(markdown, revision) {
+            lastRenderedMarkdown = markdown;
+            postEditorMessage({ action: 'markdownEditorSave', markdown: markdown, revision: revision });
+          },
+          onReloadFromDisk: function() {
+            postEditorMessage({ action: 'markdownEditorReloadFromDisk' });
+          }
+        });
+        window.scrollTo(0, savedScrollY);
+      });
+      return;
+    }
+
+    editorModeActive = false;
+    var latest = lastRenderedMarkdown;
+    if (window.CmuxMarkdownEditor && window.CmuxMarkdownEditor.isMounted()) {
+      latest = window.CmuxMarkdownEditor.unmount();
+      lastRenderedMarkdown = latest;
+    }
+    editorHostEl.hidden = true;
+    contentEl.hidden = false;
+    window.__cmuxRenderMarkdown(latest, lastLocalImageRevision);
+    window.scrollTo(0, savedScrollY);
+  };
+
+  window.__cmuxFlushEditorMarkdown = function() {
+    if (window.CmuxMarkdownEditor && window.CmuxMarkdownEditor.isMounted()) {
+      var latest = window.CmuxMarkdownEditor.flushSync();
+      lastRenderedMarkdown = latest;
+      return latest;
+    }
+    return lastRenderedMarkdown;
+  };
+
+  window.__cmuxForceEditorMarkdown = function(md) {
+    lastRenderedMarkdown = md || '';
+    if (window.CmuxMarkdownEditor && window.CmuxMarkdownEditor.isMounted()) {
+      window.CmuxMarkdownEditor.setMarkdown(lastRenderedMarkdown, true);
+    } else if (!editorModeActive) {
+      window.__cmuxRenderMarkdown(lastRenderedMarkdown, lastLocalImageRevision);
+    }
+  };
+
+  window.__cmuxSetEditorSaveStatus = function(status) {
+    if (window.CmuxMarkdownEditor && window.CmuxMarkdownEditor.isMounted()) {
+      window.CmuxMarkdownEditor.setSaveStatus(status);
+    }
+  };
+
+  window.__cmuxSetEditorTypography = function(fontFamily, maxWidth) {
+    if (typeof fontFamily === 'string') { editorFontFamily = fontFamily; }
+    if (typeof maxWidth === 'number' && Number.isFinite(maxWidth)) { editorMaxWidth = maxWidth; }
+    if (window.CmuxMarkdownEditor && window.CmuxMarkdownEditor.isMounted()) {
+      window.CmuxMarkdownEditor.setTypography({
+        fontFamily: editorFontFamily,
+        maxWidth: editorMaxWidth
+      });
+    }
+  };
+
   window.__cmuxPerformViewerNavigationAction = function(action) {
     return CmuxViewerNavigation.performAction(action, markdownScroller());
   };

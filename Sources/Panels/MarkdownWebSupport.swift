@@ -262,6 +262,23 @@ final class MarkdownWebView: CmuxUndoableWebView {
         editableElementFocused
     }
 
+    func ownsRichMarkdownEditingShortcut(_ event: NSEvent) -> Bool {
+        guard editableElementFocused else { return false }
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard flags.contains(.command), !flags.contains(.control) else { return false }
+        let key = (event.charactersIgnoringModifiers ?? "").lowercased()
+        if flags == .command {
+            return key == "b" || key == "i" || key == "k" || key == "e" || key == "s" || key == "y"
+        }
+        if flags == [.command, .shift] {
+            return key == "x" || key == "b" || key == "7" || key == "8" || key == "9"
+        }
+        if flags == [.command, .option] {
+            return key == "0" || key == "1" || key == "2" || key == "3" || key == "4" || key == "c"
+        }
+        return false
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         PaneFirstClickFocusSettings.isEnabled()
     }
@@ -445,6 +462,38 @@ final class MarkdownRendererSession {
     var onMarkdownRendered: (() -> Void)? {
         get { ownedCoordinator.onMarkdownRendered }
         set { ownedCoordinator.onMarkdownRendered = newValue }
+    }
+
+    var onEditorDirtyChanged: ((Bool) -> Void)? {
+        get { ownedCoordinator.onEditorDirtyChanged }
+        set { ownedCoordinator.onEditorDirtyChanged = newValue }
+    }
+
+    var onEditorMarkdownSynced: ((String) -> Void)? {
+        get { ownedCoordinator.onEditorMarkdownSynced }
+        set { ownedCoordinator.onEditorMarkdownSynced = newValue }
+    }
+
+    var onEditorSaveRequested: ((String) -> Void)? {
+        get { ownedCoordinator.onEditorSaveRequested }
+        set { ownedCoordinator.onEditorSaveRequested = newValue }
+    }
+
+    var onEditorReloadFromDiskRequested: (() -> Void)? {
+        get { ownedCoordinator.onEditorReloadFromDiskRequested }
+        set { ownedCoordinator.onEditorReloadFromDiskRequested = newValue }
+    }
+
+    func flushEditorMarkdown() async -> String? {
+        await ownedCoordinator.flushEditorMarkdown()
+    }
+
+    func forceEditorMarkdown(_ markdown: String) {
+        ownedCoordinator.forceEditorMarkdown(markdown)
+    }
+
+    func setEditorSaveStatus(_ status: String) {
+        ownedCoordinator.setEditorSaveStatus(status)
     }
 
     func coordinator(
