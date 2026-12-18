@@ -90,6 +90,41 @@ public struct TerminalPathResolver: Sendable {
         return nil
     }
 
+    /// Resolves a path that a program broke across rows of the screen.
+    ///
+    /// Only answers for text that spans rows; a path within one row is left to
+    /// ``resolveVisibleLinePath(_:column:cwd:)``.
+    ///
+    /// - Parameters:
+    ///   - row: The zero-based row under the cursor.
+    ///   - column: The zero-based column under the cursor.
+    ///   - columns: The width of the screen.
+    ///   - cwd: The surface's working directory.
+    ///   - text: The text of a row, or `nil` outside the screen.
+    /// - Returns: The whole path as written plus its resolved path, or `nil`.
+    public func resolveWrappedPath(
+        row: Int,
+        column: Int,
+        columns: Int,
+        cwd: String?,
+        text: (Int) -> String?
+    ) -> (rawToken: String, path: String)? {
+        guard let word = TerminalWrappedWord(row: row, column: column, columns: columns, text: text) else {
+            return nil
+        }
+        // Quotes and brackets can open on one row and close on another.
+        let wrappers = CharacterSet(charactersIn: "`'\"“”‘’()[]{}<>,;!?*|")
+        for reading in word.readings.dropLast() {
+            // Part of a web link is not a local file.
+            if reading.contains("://"), !reading.lowercased().contains("file://") { return nil }
+            let unwrapped = reading.trimmingCharacters(in: wrappers)
+            for spelling in unwrapped == reading ? [reading] : [reading, unwrapped] {
+                if let path = resolveOpenURLFilePath(spelling, cwd: cwd) { return (spelling, path) }
+            }
+        }
+        return nil
+    }
+
     /// Resolves an open-URL request payload to an existing local file.
     ///
     /// The resolver tries the literal file spelling before interpreting a

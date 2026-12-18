@@ -238,6 +238,7 @@ enum KeyboardShortcutSettings {
         case markdownZoomIn
         case markdownZoomOut
         case markdownZoomReset
+        case toggleMarkdownSource
         case find
         case findInDirectory
         case findNext
@@ -421,6 +422,7 @@ enum KeyboardShortcutSettings {
             case .markdownZoomIn: return String(localized: "shortcut.markdownZoomIn.label", defaultValue: "Markdown Viewer: Zoom In")
             case .markdownZoomOut: return String(localized: "shortcut.markdownZoomOut.label", defaultValue: "Markdown Viewer: Zoom Out")
             case .markdownZoomReset: return String(localized: "shortcut.markdownZoomReset.label", defaultValue: "Markdown Viewer: Actual Size")
+            case .toggleMarkdownSource: return String(localized: "shortcut.toggleMarkdownSource.label", defaultValue: "Markdown Viewer: Show or Hide Source")
             case .find: return String(localized: "menu.find.find", defaultValue: "Find…")
             case .findInDirectory: return String(localized: "menu.find.findInDirectory", defaultValue: "Find in Directory…")
             case .findNext: return String(localized: "menu.find.findNext", defaultValue: "Find Next")
@@ -746,6 +748,8 @@ enum KeyboardShortcutSettings {
                 return StoredShortcut(key: "-", command: true, shift: false, option: false, control: false)
             case .markdownZoomReset:
                 return StoredShortcut(key: "0", command: true, shift: false, option: false, control: false)
+            case .toggleMarkdownSource:
+                return StoredShortcut(key: "v", command: true, shift: true, option: false, control: false)
             case .find:
                 return StoredShortcut(key: "f", command: true, shift: false, option: false, control: false)
             case .findInDirectory:

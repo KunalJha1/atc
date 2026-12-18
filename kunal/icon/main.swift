@@ -1,4 +1,4 @@
-// Renders the kunal-cmux icon. Usage: swift main.swift <out.png> <pixels> [light|dark]
+// Renders the ATC icon. Usage: swift main.swift <out.png> <pixels> [light|dark]
 import AppKit
 
 let args = CommandLine.arguments

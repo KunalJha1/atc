@@ -18,7 +18,7 @@ struct TerminalLinkOpenRequest: Sendable {
         case systemBrowser
     }
 
-    let rawValue: String
+    var rawValue: String
     let sourceWorkspaceId: UUID?
     let sourcePanelId: UUID?
     let workingDirectory: String?

@@ -212,6 +212,7 @@ extension ShortcutAction {
         case .markdownZoomIn: return "Markdown Viewer: Zoom In"
         case .markdownZoomOut: return "Markdown Viewer: Zoom Out"
         case .markdownZoomReset: return "Markdown Viewer: Actual Size"
+        case .toggleMarkdownSource: return String(localized: "shortcut.toggleMarkdownSource.label", defaultValue: "Markdown Viewer: Show or Hide Source")
         case .find: return "Find…"
         case .findInDirectory: return "Find in Directory…"
         case .findNext: return "Find Next"

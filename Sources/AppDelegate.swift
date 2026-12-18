@@ -16903,6 +16903,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return shortcutEventMarkdownPanel(event)?.resetZoom() ?? false
         }
 
+        if matchConfiguredShortcut(event: event, action: .toggleMarkdownSource) {
+            let editor = shortcutFocusedSavingTextView(in: resolvedShortcutEventWindow(event))
+            guard let panel = shortcutEventMarkdownPanel(event) ?? editor?.panel as? MarkdownPanel else { return false }
+            panel.toggleDisplayMode()
+            return true
+        }
+
         if matchConfiguredShortcut(event: event, action: .findInDirectory) {
             return focusFileSearchInActiveMainWindow(preferredWindow: resolvedShortcutEventWindow(event))
         }

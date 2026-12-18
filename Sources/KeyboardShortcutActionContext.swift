@@ -58,6 +58,9 @@ extension KeyboardShortcutSettings.Action {
         case browserOrFilePreviewTextEditor
         case filePreviewTextEditor
         case markdownPanel
+        /// The rendered Markdown viewer, or a file editor, which is what the
+        /// viewer becomes while it shows the source.
+        case markdownPanelOrFileEditor
         case simulatorPanel
         case rightSidebarFocus
         case canvasLayout
@@ -93,6 +96,7 @@ extension KeyboardShortcutSettings.Action {
             case .browserOrFilePreviewTextEditor: return focusedBrowserPanel || focusedFilePreviewTextEditor
             case .filePreviewTextEditor: return focusedFilePreviewTextEditor
             case .markdownPanel: return focusedMarkdownPanel
+            case .markdownPanelOrFileEditor: return focusedMarkdownPanel || focusedFilePreviewTextEditor
             case .simulatorPanel: return focusedSimulatorPanel
             case .rightSidebarFocus: return rightSidebarFocused
             case .canvasLayout: return workspaceCanvasLayout
@@ -111,7 +115,7 @@ extension KeyboardShortcutSettings.Action {
                 focusedBrowserPanel: context.browserPanel != nil,
                 focusedMarkdownPanel: context.markdownPanel != nil,
                 focusedSimulatorPanel: context.shortcutContext.bool(ShortcutContextKnownKey.simulatorFocus.rawValue),
-                focusedFilePreviewTextEditor: self == .filePreviewTextEditor
+                focusedFilePreviewTextEditor: self == .filePreviewTextEditor || self == .markdownPanelOrFileEditor
                     ? context.fileEditorFocused
                     : context.filePreviewTextEditorFocused,
                 rightSidebarFocused: context.rightSidebarFocused,
@@ -148,6 +152,8 @@ extension KeyboardShortcutSettings.Action {
             case .filePreviewTextEditor:
                 return .atom(.filePreviewTextEditorFocus)
             case .markdownPanel: return .atom(.markdownFocus)
+            case .markdownPanelOrFileEditor:
+                return .or(.atom(.markdownFocus), .atom(.filePreviewTextEditorFocus))
             case .simulatorPanel: return .atom(.simulatorFocus)
             case .rightSidebarFocus: return .atom(.sidebarFocus)
             case .canvasLayout: return .key(ShortcutContextKnownKey.workspaceCanvasLayout.rawValue)
@@ -176,6 +182,10 @@ extension KeyboardShortcutSettings.Action {
             if self == .outsideBrowserPanel || other == .outsideBrowserPanel {
                 let paired = self == .outsideBrowserPanel ? other : self
                 return paired != .browserPanel
+            }
+            if self == .markdownPanelOrFileEditor || other == .markdownPanelOrFileEditor {
+                let paired = self == .markdownPanelOrFileEditor ? other : self
+                return paired.overlaps(.markdownPanel) || paired.overlaps(.filePreviewTextEditor)
             }
             if (self == .markdownPanel && other == .nonBrowserPanel)
                 || (self == .nonBrowserPanel && other == .markdownPanel) {
@@ -276,6 +286,8 @@ extension KeyboardShortcutSettings.Action {
             return .filePreviewTextEditor
         case .markdownZoomIn, .markdownZoomOut, .markdownZoomReset:
             return .markdownPanel
+        case .toggleMarkdownSource:
+            return .markdownPanelOrFileEditor
         case .simulatorHome, .simulatorRotateLeft, .simulatorRotateRight,
              .simulatorToggleAppearance, .simulatorToggleSoftwareKeyboard:
             return .simulatorPanel

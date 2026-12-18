@@ -397,9 +397,11 @@ with:
   not read; only `_opencode_request_id` can correlate a stop event to a child.
 - `tabs` (per workspace) — array of surfaces. Always: `id`, `title`,
   `focused` (Bool), `pinned` (Bool), `hasUnread` (Bool, whether that surface
-  has an unread notification). It is named differently from the workspace-level
+  has an unread notification), `shown` (Bool, whether it is the tab its pane
+  shows: shown tabs with different `pane` values are on screen side by side). It is named differently from the workspace-level
   `unread`, which is a count, so that `w.unread > 0` and `t.hasUnread` cannot be
-  confused for one another. When available: `directory`, `branch` +
+  confused for one another. When available: `pane` (Int, the position of its
+  pane in the layout), `directory`, `branch` +
   `dirty`, `ports` (array of Int), `latestPrompt` (the prompt last submitted in
   that surface, not a pending state) + `latestAt` (epoch). Pair `latestPrompt`
   with `hasUnread` to show which of a workspace's agents is waiting, instead of

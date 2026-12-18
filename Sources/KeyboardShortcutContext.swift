@@ -72,7 +72,10 @@ struct ShortcutEventFocusContext {
     /// The context `action`'s `when` clause evaluates against: file-editor
     /// actions see every file editor, everything else the narrow preview scope.
     func whenClauseContext(for action: KeyboardShortcutSettings.Action) -> ShortcutContext {
-        action.shortcutContext == .filePreviewTextEditor ? fileEditorShortcutContext : shortcutContext
+        switch action.shortcutContext {
+        case .filePreviewTextEditor, .markdownPanelOrFileEditor: fileEditorShortcutContext
+        default: shortcutContext
+        }
     }
 }
 

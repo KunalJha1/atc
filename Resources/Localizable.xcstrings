@@ -550768,6 +550768,65 @@
         }
       }
     },
+    "shortcut.toggleMarkdownSource.label": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown Viewer: Show or Hide Source"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown ビューア: ソースの表示/非表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown 查看器：显示或隐藏源代码"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown-Viewer: Quelltext ein- oder ausblenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visionneuse Markdown : Afficher ou masquer la source"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عارض Markdown: إظهار المصدر أو إخفاؤه"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visor de Markdown: Mostrar u ocultar el código fuente"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown 檢視器：顯示或隱藏原始碼"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마크다운 뷰어: 소스 표시 또는 숨기기"
+          }
+        }
+      }
+    },
     "cli.ssh.authenticationFailed": {
       "extractionState": "manual",
       "localizations": {

@@ -79,7 +79,7 @@ struct SidebarAccountButtonPresentation: Equatable {
 }
 
 enum SidebarFooterPresentationPolicy {
-    /// kunal-cmux: the sidebar footer carries no account, mobile, help, cloud,
+    /// ATC: the sidebar footer carries no account, mobile, help, cloud,
     /// upgrade or update controls. Settings, Help and Check for Updates stay
     /// reachable from the menu bar.
     static let showsServiceControls = false

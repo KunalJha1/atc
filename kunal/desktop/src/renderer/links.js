@@ -43,7 +43,7 @@ export function markdownLinkProvider(term, resolve, open) {
         return file && {
           text: match.text,
           range: { start: cells[match.index], end: cells[match.index + match.text.length - 1] },
-          activate: (event) => { if (event.ctrlKey || event.metaKey) open(file); },
+          activate: (event) => open(file, event),
         };
       }));
       callback(links.filter(Boolean));

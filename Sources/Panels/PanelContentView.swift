@@ -304,13 +304,30 @@ struct PanelFilePathHeader<TrailingContent: View>: View {
                 .foregroundStyle(Color(nsColor: foregroundColor).opacity(0.68))
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .copyOnlyTextSelection(for: filePath)
+                .textSelection(.disabled)
+                .help(filePath)
+                .contextMenu { pathContextMenu }
             Spacer(minLength: 8)
             trailingContent()
         }
         .padding(.horizontal, RightSidebarChromeMetrics.contentIconLeadingPadding)
         .frame(height: RightSidebarChromeMetrics.secondaryBarHeight)
         .background(Color.clear)
+    }
+
+    @ViewBuilder
+    private var pathContextMenu: some View {
+        Button {
+            WorkspaceSurfaceIdentifierClipboardText.copy(filePath)
+        } label: {
+            Text(String(localized: "fileExplorer.contextMenu.copyPath", defaultValue: "Copy Path"))
+        }
+        Button {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: filePath)])
+        } label: {
+            Text(String(localized: "fileExplorer.contextMenu.revealInFinder", defaultValue: "Reveal in Finder"))
+        }
+        .disabled(!FileManager.default.fileExists(atPath: filePath))
     }
 }
 

@@ -80,14 +80,14 @@ extension Workspace {
     /// their stored workspace id matches, because that stored id goes stale
     /// across relaunches while the panel binding stays authoritative.
     private func customSidebarAgentSnapshots() -> [CustomSidebarAgentSnapshot] {
-        guard let service = TerminalController.shared.agentChatTranscriptService else { return [] }
-        let records = service.sessionRecords(workspaceID: nil)
-        guard !records.isEmpty else { return [] }
+        let records = TerminalController.shared.agentChatTranscriptService?.sessionRecords(workspaceID: nil) ?? []
         var localPanelIds: Set<UUID> = []
+        var terminalTitles: [UUID: String] = [:]
         for paneId in bonsplitController.allPaneIds {
             for tab in bonsplitController.tabs(inPane: paneId) {
                 guard let panelId = panelIdFromSurfaceId(tab.id) else { continue }
                 localPanelIds.insert(panelId)
+                terminalTitles[panelId] = panelTitles[panelId] ?? tab.title
             }
         }
         let workspaceIdString = id.uuidString
@@ -117,7 +117,10 @@ extension Workspace {
                 stateSince = nil
             }
             let live = record.agentKind == .claude && status != "ended"
-                ? liveStatus.chat(sessionID: record.sessionID, pid: record.pid) : nil
+                ? liveStatus.chat(
+                    sessionID: record.sessionID, pid: record.pid,
+                    terminalTitle: panelId.flatMap { terminalTitles[$0] }
+                ) : nil
             if let reported = live?.sidebarStatus(hook: record.state) {
                 (status, stateSince) = reported
             }
@@ -148,7 +151,45 @@ extension Workspace {
             )
             if agents.count >= Self.customSidebarAgentLimit { break }
         }
-        return agents
+        return agents + unreportedClaudeSnapshots(
+            liveStatus, terminalTitles: terminalTitles,
+            reported: Set(agents.filter { $0.status != "ended" }.compactMap(\.panelId))
+        )
+    }
+
+    /// Claude chats that no hook reported, found by the terminal they run in.
+    private func unreportedClaudeSnapshots(
+        _ liveStatus: ClaudeLiveStatus, terminalTitles: [UUID: String], reported: Set<UUID>
+    ) -> [CustomSidebarAgentSnapshot] {
+        // A remote terminal's name belongs to the other computer.
+        guard !isRemoteWorkspace else { return [] }
+        return terminalTitles.compactMap { panelId, title in
+            guard !reported.contains(panelId), let ttyName = surfaceTTYNames[panelId],
+                  let chat = liveStatus.chat(ttyName: ttyName, terminalTitle: title),
+                  let (status, since) = chat.sidebarStatus(hook: .idle) else { return nil }
+            return CustomSidebarAgentSnapshot(
+                sessionId: chat.sessionID,
+                kind: ChatAgentKind.claude.sourceName,
+                name: ChatAgentKind.claude.displayName,
+                status: status,
+                stateSince: since,
+                lastActivityAt: chat.since ?? .distantPast,
+                title: nil,
+                panelId: panelId,
+                surfaceId: customSidebarFocusSurfaceId(panelId: panelId),
+                workingDirectory: reportedPanelDirectory(panelId: panelId),
+                transcriptPath: chat.transcriptPath,
+                pid: chat.pid,
+                children: (chat.subagents ?? []).map { child in
+                    CustomSidebarAgentChildSnapshot(
+                        id: child.id, label: child.label, isRunning: child.isRunning,
+                        startedAt: child.startedAt, endedAt: child.endedAt
+                    )
+                }
+            )
+        }
+        // A dictionary has no order, and a changed order redraws the sidebar.
+        .sorted { $0.sessionId < $1.sessionId }
     }
 
     /// The id `surface.focus` accepts for a tab's panel, shared by tab and
@@ -161,7 +202,8 @@ extension Workspace {
 
     private func customSidebarSurfaceSnapshots(focusedPanelId: UUID?) -> [CustomSidebarSurfaceSnapshot] {
         var surfaces: [CustomSidebarSurfaceSnapshot] = []
-        for paneId in bonsplitController.allPaneIds {
+        for (paneIndex, paneId) in bonsplitController.allPaneIds.enumerated() {
+            let shownTabId = bonsplitController.selectedTab(inPane: paneId)?.id
             for tab in bonsplitController.tabs(inPane: paneId) {
                 guard let panelId = panelIdFromSurfaceId(tab.id) else { continue }
                 // Keep tab identity stable, but expose only IDs accepted by surface.*.
@@ -181,7 +223,9 @@ extension Workspace {
                         listeningPorts: surfaceListeningPorts[panelId] ?? [],
                         latestSubmittedMessage: prompt?.message,
                         latestSubmittedAt: prompt?.submittedAt,
-                        hasUnreadNotification: hasUnreadNotification(panelId: panelId)
+                        hasUnreadNotification: hasUnreadNotification(panelId: panelId),
+                        paneIndex: paneIndex,
+                        isShownInPane: tab.id == shownTabId
                     )
                 )
             }

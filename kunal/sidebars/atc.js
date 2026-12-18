@@ -9,6 +9,9 @@
 //      └ Run the tests            12s
 //   >_ npm run dev
 //
+// Workspaces shown side by side are one block, linked by a bracket, and so are
+// the terminals shown side by side inside a workspace.
+//
 // Built on the workspaces.js template, which supplies the drag, groups,
 // rename and menus. Installed to ~/.config/cmux/sidebars/; edits reload live.
 
@@ -67,7 +70,50 @@ function visibleWorkspaces() {
       ws = [...ws].sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
     }
   }
-  return ws;
+  return ws.filter((w) => splitOf(w, ws)[0] === w).flatMap((w) => splitOf(w, ws));
+}
+
+// The workspaces that share `w`'s row in the list: `w` alone, or its split from
+// left to right. The app keeps pinned workspaces first and groups whole, so only
+// workspaces of the same kind can be put together.
+function splitOf(w, ws) {
+  const joins = (x) => x.split && groupById(x.group)?.anchorId !== x.id;
+  const kind = (x) => x.group || !!x.pinned;
+  if (!joins(w)) return [w];
+  return ws.filter((x) => joins(x) && kind(x) === kind(w)).sort((a, b) => a.split - b.split);
+}
+
+// Moves the app's own order along, which Ctrl+1-9 follows. Asks once, in case
+// the app keeps another order.
+let askedOrder = null;
+computed(() => {
+  const groups = data.groups();
+  const ws = data.workspaces() ?? [];
+  if (!groups || ws.some((w) => w.group && !groupById(w.group))) return;
+  const wanted = visibleWorkspaces().map((w) => w.id);
+  // A drag or a close is already on its way.
+  if (orderOverride || closedOverride.size) return;
+  const key = wanted.join(",");
+  if (key === ws.map((w) => w.id).join(",")) askedOrder = null;
+  else if (key !== askedOrder) {
+    askedOrder = key;
+    cmux("workspace.reorder_many", { workspace_ids: JSON.stringify(wanted) });
+  }
+});
+
+// Moves a split one place up or down the list, past a whole group or split.
+function moveSplit(w, down) {
+  const ws = visibleWorkspaces();
+  const block = splitOf(w, ws);
+  const at = ws.indexOf(block[0]);
+  const next = down ? ws[at + block.length] : ws[at - 1];
+  if (!next || (w.group ? next.group !== w.group || groupById(w.group)?.anchorId === next.id : !next.group && !!next.pinned !== !!w.pinned)) return;
+  const passed = next.group && next.group !== w.group ? ws.filter((x) => x.group === next.group) : splitOf(next, ws);
+  const rest = ws.filter((x) => !block.includes(x));
+  rest.splice(rest.indexOf(passed[0]) + (down ? passed.length : 0), 0, ...block);
+  const ids = rest.map((x) => x.id);
+  setOrderOverride(ids);
+  cmux("workspace.reorder_many", { workspace_ids: JSON.stringify(ids) });
 }
 
 function closeWorkspace(id) {
@@ -95,7 +141,7 @@ function clearMultiSelect() {
 }
 
 function visibleRowIds() {
-  return flatEntries().filter((e) => e.kind === "ws").map((e) => e.wsId);
+  return flatEntries().filter((e) => e.kind === "ws").flatMap((e) => e.members);
 }
 
 function handleRowClick(w, payload) {
@@ -186,13 +232,11 @@ const flatEntries = computed(() => {
   const ws = visibleWorkspaces();
   const groups = new Map((data.groups() ?? []).map((g) => [g.id, g]));
   const editing = editingId();
-  const wsEntry = (w, groupId) => ({
-    kind: "ws",
-    id: w.id + (editing === w.id ? ":edit" : ""),
-    wsId: w.id,
-    editing: editing === w.id,
-    groupId,
-  });
+  // One entry per row of the list: a workspace, or a whole split.
+  const wsEntry = (w, groupId) => {
+    const members = splitOf(w, ws).map((x) => x.id);
+    return members[0] === w.id ? [{ kind: "ws", id: w.id, wsId: w.id, members, groupId }] : [];
+  };
   const groupSection = (g) => {
     const out = [{
       kind: "header",
@@ -201,7 +245,7 @@ const flatEntries = computed(() => {
       editing: editing === "h:" + g.id,
     }];
     if (!isCollapsed(g)) {
-      for (const m of memberRowsOf(g.id)) out.push(wsEntry(m, g.id));
+      for (const m of memberRowsOf(g.id)) out.push(...wsEntry(m, g.id));
     }
     return out;
   };
@@ -219,7 +263,7 @@ const flatEntries = computed(() => {
       seen.add(g.id);
       (g.pinned ? pinned : rest).push(...groupSection(g));
     } else if (!w.group) {
-      (w.pinned ? pinned : rest).push(wsEntry(w, null));
+      (w.pinned ? pinned : rest).push(...wsEntry(w, null));
     }
   }
   // Groups whose anchor never appeared (edge churn): append at the end.
@@ -287,9 +331,10 @@ function handleMove(id, index, extra) {
   // collapsed group) never move - what you see is what you drag.
   multiTick();
   const bulk = multiSelected.has(id) && multiSelected.size > 1;
-  const movingIds = bulk
-    ? visibleRowIds().filter((rid) => multiSelected.has(rid) || rid === id)
-    : [id];
+  // A split moves whole, whichever of its workspaces is selected.
+  const movingIds = flatEntries()
+    .filter((e) => e.kind === "ws" && (e.id === id || (bulk && e.members.some((m) => multiSelected.has(m)))))
+    .flatMap((e) => e.members);
   const moving = new Set(movingIds);
 
   const entries = flatEntries().filter((e) => e.id !== id);
@@ -344,7 +389,7 @@ function handleMove(id, index, extra) {
     }
   }
 
-  if (bulk) {
+  if (movingIds.length > 1) {
     // Atomic block placement: send the full tabs order with the moving rows
     // inserted contiguously before the anchor.
     const rest = ws.map((x) => x.id).filter((x) => !moving.has(x));
@@ -427,23 +472,45 @@ function taskOf(tab, agent) {
 
 const runningOf = (agent) => (agent.children ?? []).filter((c) => c.running).length;
 
+// The terminals on screen side by side: the tab each pane shows, in layout
+// order. Empty when the workspace shows only one.
+function sideBySide(tabs) {
+  const panes = new Map();
+  for (const tab of tabs) if (tab.shown && tab.pane != null && !panes.has(tab.pane)) panes.set(tab.pane, tab);
+  return panes.size < 2 ? [] : [...panes.values()];
+}
+
+// Side-by-side terminals are listed together, where the first of them was.
+function inListOrder(tabs) {
+  const linked = sideBySide(tabs);
+  if (!linked.length) return { tabs, linked };
+  const rest = tabs.filter((tab) => !linked.includes(tab));
+  const at = tabs.indexOf(linked[0]); // the tabs before it are not linked
+  return { tabs: [...rest.slice(0, at), ...linked, ...rest.slice(at)], linked };
+}
+
 // The lines under a workspace: each terminal, then its agent's subagents.
+// `link` says which part of the bracket a line has: its terminal starts, is
+// in the middle of, or ends the link; "through" passes beside a subagent.
 function linesOf(w) {
-  const tabs = (w?.tabs ?? []).filter((tab) => !isViewer(tab));
+  const { tabs, linked } = inListOrder((w?.tabs ?? []).filter((tab) => !isViewer(tab)));
   const agents = agentsByTerminal(w);
   // A lone shell says nothing the workspace's own row doesn't.
   if (tabs.length < 2 && agents.size === 0) return [];
   const lines = [];
   for (const tab of tabs) {
     const agent = agents.get(tab.id);
-    lines.push({ key: (agent ? "a:" : "t:") + tab.id, kind: agent ? "agent" : "terminal", tab, agent });
+    const place = linked.indexOf(tab);
+    const link = place < 0 ? null : place === 0 ? "start" : place === linked.length - 1 ? "end" : "middle";
+    const through = link === "start" || link === "middle" ? "through" : null;
+    lines.push({ key: (agent ? "a:" : "t:") + tab.id, kind: agent ? "agent" : "terminal", tab, agent, link });
     if (!agent) continue;
     const children = (agent.children ?? [])
       .filter((c) => c.running || now() - (c.endedEpoch ?? 0) < FINISHED_SECS)
       .sort((a, b) => (a.running === b.running ? (a.startedEpoch ?? 0) - (b.startedEpoch ?? 0) : a.running ? -1 : 1));
-    for (const child of children.slice(0, MAX_SUBAGENTS)) lines.push({ key: "c:" + tab.id + child.id, kind: "child", tab, agent, child });
+    for (const child of children.slice(0, MAX_SUBAGENTS)) lines.push({ key: "c:" + tab.id + child.id, kind: "child", tab, agent, child, link: through });
     if (children.length > MAX_SUBAGENTS) {
-      lines.push({ key: "m:" + tab.id, kind: "more", tab, more: children.length - MAX_SUBAGENTS });
+      lines.push({ key: "m:" + tab.id, kind: "more", tab, more: children.length - MAX_SUBAGENTS, link: through });
     }
   }
   return lines;
@@ -627,6 +694,7 @@ function workspaceMenu(w) {
       clearMultiSelect();
     }));
   const count = () => bulkIds(w()).length;
+  const isSplit = () => splitOf(w(), visibleWorkspaces()).length > 1;
   return [
     Button(() => (count() > 1 ? "New Group from " + count() + " Workspaces" : "New Group with This"), () => {
       cmux("workspace.group.create", {
@@ -651,9 +719,12 @@ function workspaceMenu(w) {
     Button("Show Only This Workspace", act("show_only")),
     Divider(),
     Menu("Move", [
-      Button("Move Up", act("move_up")),
-      Button("Move Down", act("move_down")),
-      Button("Move to Top", act("move_top")),
+      Button("Move Up", () => (isSplit() ? moveSplit(w(), false) : act("move_up")())),
+      Button("Move Down", () => (isSplit() ? moveSplit(w(), true) : act("move_down")())),
+      // The rest of a split follows its first workspace.
+      Button("Move to Top", () => cmux("workspace.action", {
+        action: "move_top", workspace_id: splitOf(w(), visibleWorkspaces())[0].id,
+      })),
     ]),
     Menu("Move to Group", groupItems),
     Button("Remove from Group", () => cmux("workspace.group.remove", { workspace_id: w().id })),
@@ -674,7 +745,73 @@ const toggleFold = (id) => setFolded(isFolded(id) ? folded().filter((x) => x !==
 // A double-click that switches workspace and renames it must not fold it too.
 let arrivedAt = 0;
 
-function workspaceRow(w, entry) {
+// A row of the list: a workspace, or a split with its workspaces linked.
+function entryRow(entry) {
+  const members = () => entry().members.map((id, index, all) => ({
+    id,
+    editing: editingId() === id,
+    // Which part of the link this workspace has.
+    link: all.length < 2 ? null : index === 0 ? "start" : index === all.length - 1 ? "end" : "middle",
+  }));
+  return VStack({ spacing: 0 }, [
+    ForEach({ items: members, key: (m) => m.id + (m.editing ? ":edit" : "") }, (m) => {
+      const { id, editing } = m(); // stable per key
+      const w = () => (data.workspaces() ?? []).find((x) => x.id === id);
+      return linkedRow(editing ? workspaceEditRow(w) : workspaceRow(w), () => m().link);
+    }),
+  ])
+    .marginLeading(() => (entry().groupId ? 14 : 0))
+    .frame({ maxWidth: "infinity" })
+    .block(() => (entry().groupId ? "h:" + entry().groupId : null))
+    .dragSet(() => (entry().members.some((id) => isMultiSelected({ id })) ? "multi" : null));
+}
+
+// The bracket that links a split. It runs down the left edge, beside the icons
+// and behind the rows, from the first workspace's name to the last one's.
+const LINK = { color: "#8E8E93", x: 3, width: 1.5, tick: 4, gap: 6, name: 15 };
+const linkBar = (size, x, y) => VStack({ spacing: 0 }, [Rectangle().fill(LINK.color).frame(size)])
+  .paddingLeading(x).paddingTop(y);
+
+function linkedRow(row, link) {
+  const below = () => link() === "middle" || link() === "end";
+  return ZStack({ alignment: "topLeading" }, [
+    ForEach({ items: () => (link() ? [link()] : []), key: (part) => part }, (part) => {
+      const name = LINK.name + (part() === "start" ? 0 : LINK.gap);
+      return ZStack({ alignment: "topLeading" }, [
+        part() === "end"
+          ? linkBar({ width: LINK.width, height: name }, LINK.x, 0)
+          : linkBar({ width: LINK.width }, LINK.x, part() === "start" ? name : 0),
+        linkBar({ width: LINK.tick, height: LINK.width }, LINK.x + (part() === "middle" ? LINK.width : 0), name - (part() === "start" ? 0 : LINK.width)),
+      ]);
+    }),
+    VStack({ spacing: 0 }, [row]).paddingTop(() => (below() ? LINK.gap : 0)).frame({ maxWidth: "infinity" }),
+  ]).fixedSize("vertical"); // makes the bracket as tall as its row
+}
+
+// The bracket that links side-by-side terminals: the same, a little further in,
+// from the first terminal's name to the last one's. Each line carries its part,
+// with the gap above it, so the parts meet.
+const LINE_LINK = { x: 6, tick: 3, gap: 1, name: { agent: 13, terminal: 11.5 } };
+
+function linkedLine(row, line) {
+  const part = () => (line().link ? line().link + ":" + line().kind : null);
+  return ZStack({ alignment: "topLeading" }, [
+    ForEach({ items: () => (part() ? [part()] : []), key: (key) => key }, (key) => {
+      const [at, kind] = key().split(":");
+      const name = LINE_LINK.name[kind];
+      if (at === "through" || name == null) return linkBar({ width: LINK.width }, LINE_LINK.x, 0);
+      return ZStack({ alignment: "topLeading" }, [
+        at === "end"
+          ? linkBar({ width: LINK.width, height: name }, LINE_LINK.x, 0)
+          : linkBar({ width: LINK.width }, LINE_LINK.x, at === "start" ? name : 0),
+        linkBar({ width: LINE_LINK.tick, height: LINK.width }, LINE_LINK.x + (at === "middle" ? LINK.width : 0), name - (at === "start" ? 0 : LINK.width)),
+      ]);
+    }),
+    VStack({ spacing: 0 }, [row]).paddingTop(LINE_LINK.gap).frame({ maxWidth: "infinity" }),
+  ]).fixedSize("vertical");
+}
+
+function workspaceRow(w) {
   const on = () => isSelected(w());
   const foldable = () => linesOf(w()).length > 0;
   const card = ZStack({ alignment: "topTrailing" }, [
@@ -739,18 +876,14 @@ function workspaceRow(w, entry) {
     })
     .onDoubleTap(() => setEditingId(w().id))
     .contextMenu(workspaceMenu(w));
-  return VStack({ spacing: 1 }, [
+  return VStack({ spacing: 0 }, [
     card,
-    ForEach({ items: () => (isFolded(w()?.id) ? [] : linesOf(w())), key: (l) => l.key }, (line) => LINES[line().kind](w, line)),
-  ])
-    .marginLeading(() => (entry().groupId ? 14 : 0))
-    .frame({ maxWidth: "infinity" })
-    .block(() => (entry().groupId ? "h:" + entry().groupId : null))
-    .dragSet(() => (isMultiSelected(w()) ? "multi" : null));
+    ForEach({ items: () => (isFolded(w()?.id) ? [] : linesOf(w())), key: (l) => l.key }, (line) => linkedLine(LINES[line().kind](w, line), line)),
+  ]).frame({ maxWidth: "infinity" });
 }
 
 // In-place editor row (same box as a workspace row).
-function workspaceEditRow(w, entry) {
+function workspaceEditRow(w) {
   return HStack({ spacing: 8 }, [
     TextField(() => w()?.title ?? "", {
       placeholder: "Workspace name",
@@ -772,7 +905,6 @@ function workspaceEditRow(w, entry) {
     .paddingVertical(6)
     .cornerRadius(8)
     .background("#7f7f7f3d")
-    .marginLeading(() => (entry().groupId ? 14 : 0))
     .frame({ maxWidth: "infinity" });
 }
 
@@ -862,12 +994,11 @@ sidebar(() =>
       onMove: handleMove,
     },
     (e, key) => {
-      const entry = e(); // kind, ids, and editing are stable per key
+      const entry = e(); // kind, group and editing are stable per key
       if (entry.kind === "header") {
         return entry.editing ? groupEditRow(entry.groupId) : groupHeader(entry.groupId);
       }
-      const w = () => (data.workspaces() ?? []).find((x) => x.id === entry.wsId);
-      return entry.editing ? workspaceEditRow(w, e) : workspaceRow(w, e);
+      return entryRow(e);
     }
   ),
   ]),

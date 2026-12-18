@@ -745,6 +745,12 @@ export const shortcutCategories: ShortcutCategory[] = [
         description: { en: "Markdown viewer: actual size", ja: "Markdownビューア: 実寸表示" },
         note: { en: "focused markdown viewer", ja: "フォーカス中のMarkdownビューア" },
       },
+      {
+        id: "toggleMarkdownSource",
+        combos: [["⇧", "⌘", "V"]],
+        description: { en: "Markdown viewer: show or hide source", ja: "Markdownビューア: ソースの表示/非表示" },
+        note: { en: "focused markdown viewer", ja: "フォーカス中のMarkdownビューア" },
+      },
       { id: "toggleBrowserDeveloperTools", combos: [["⌥", "⌘", "I"]], description: { en: "Toggle browser developer tools", ja: "ブラウザ開発者ツールを切り替え" } },
       { id: "showBrowserJavaScriptConsole", combos: [["⌥", "⌘", "C"]], description: { en: "Show browser JavaScript console", ja: "ブラウザJavaScriptコンソールを表示" } },
       {

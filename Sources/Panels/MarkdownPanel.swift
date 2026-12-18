@@ -492,6 +492,13 @@ final class MarkdownPanel: Panel, ObservableObject, FilePreviewTextEditingPanel 
         }
     }
 
+    /// Switches between the rendered document and its source, keeping the
+    /// keyboard in whichever one is showing.
+    func toggleDisplayMode() {
+        setDisplayMode(displayMode == .preview ? .text : .preview)
+        focus()
+    }
+
     func readSurfaceSelection() async -> SurfaceSelectionReadResult {
         switch displayMode {
         case .text:

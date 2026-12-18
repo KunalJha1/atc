@@ -54,7 +54,11 @@ struct MarkdownPanelView: View {
             if panel.isFileUnavailable {
                 fileUnavailableView
             } else {
+                // The page and the editor choose the pointer's shape over all of
+                // their own view. End them where a split divider's grab area
+                // begins, so the resize pointer shows on this side of it too.
                 markdownBody
+                    .padding([.horizontal, .bottom], PortalSplitDividerRegion.dividerHitExpansion)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

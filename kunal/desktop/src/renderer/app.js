@@ -34,6 +34,10 @@ const keyName = (keys) => (isMac
   : keys.replace('Mod', 'Ctrl').replace('Right', '→'));
 const mod = (event) => (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
 const linkClick = (event) => event.ctrlKey || event.metaKey;
+/** Whether a mouse release ends a click, not a drag that selects text. */
+const isClick = (event) => Math.hypot(event.clientX - pressedAt.x, event.clientY - pressedAt.y) < 4;
+let pressedAt = { x: 0, y: 0 };
+window.addEventListener('mousedown', (event) => { pressedAt = { x: event.clientX, y: event.clientY }; }, true);
 
 // A workspace holds a tree of splits; its leaves are panes with tabs.
 let workspaces = [];
@@ -92,7 +96,10 @@ function createTerminalView(tab) {
     ...(platform === 'win32' && { windowsPty: { backend: 'conpty', buildNumber: windowsBuild } }),
     linkHandler: {
       allowNonHttpProtocols: true,
-      activate: (event, uri) => { if (linkClick(event)) openLink(uri, { terminal: tab.id }); },
+      // A file opens on a click; a web link needs Ctrl, as anywhere in a terminal.
+      activate: (event, uri) => {
+        if (linkClick(event) || (/^file:/i.test(uri) && isClick(event))) openLink(uri, { terminal: tab.id });
+      },
     },
   });
   const fit = new FitAddon();
@@ -103,7 +110,7 @@ function createTerminalView(tab) {
   term.registerLinkProvider(markdownLinkProvider(
     term,
     (text) => host.resolveMarkdown(text, { terminal: tab.id }),
-    (file) => openMarkdown(file, tab.id),
+    (file, event) => { if (isClick(event)) openMarkdown(file, tab.id); },
   ));
 
   const view = { element, term, started: 0, webgl: null };
@@ -176,15 +183,26 @@ function createMarkdownView(tab) {
   element.className = 'markdown';
   element.tabIndex = 0;
   const article = document.createElement('article');
-  element.append(article);
+  const source = el('pre', { className: 'source', hidden: true });
+  element.append(article, source);
+  const toggleSource = () => {
+    source.hidden = !source.hidden;
+    article.hidden = !source.hidden;
+    element.scrollTop = 0;
+    element.focus();
+  };
   const viewer = el('div', { className: 'viewer' }, el('div', { className: 'viewer-bar' },
     el('span', { textContent: tilde(tab.file), title: tab.file }),
+    tool('code', 'Show or hide the source', toggleSource, 'Mod+Shift+V'),
     tool('reload', 'Reload', () => load()),
     tool('copy', 'Copy the Markdown', async () => host.writeClipboard(await host.readMarkdown(tab.file)))), element);
   const load = async () => {
     try {
-      await renderMarkdown(article, tab.file, await host.readMarkdown(tab.file));
+      const text = await host.readMarkdown(tab.file);
+      source.textContent = text;
+      await renderMarkdown(article, tab.file, text);
     } catch {
+      source.textContent = '';
       article.textContent = `Could not open ${tab.file}. It may have been moved or deleted.`;
     }
   };
@@ -203,7 +221,7 @@ function createMarkdownView(tab) {
   load();
   host.watchMarkdown(tab.id, tab.file);
   return {
-    element: viewer, load,
+    element: viewer, load, toggleSource,
     show() {}, hide() {}, fit() {}, zoom() {},
     focus: () => element.focus(),
     dispose: () => host.unwatchMarkdown(tab.id),
@@ -848,6 +866,8 @@ window.addEventListener('keydown', (event) => {
     if (event.code === 'Equal' || event.code === 'NumpadAdd') return run(repeating(() => setZoom(zoom + 1)));
     if (event.code === 'Minus' || event.code === 'NumpadSubtract') return run(repeating(() => setZoom(zoom - 1)));
     if (event.code === 'Digit0' || event.code === 'Numpad0') return run(() => setZoom(0));
+    // In a terminal this pastes; see `paste`.
+    if (event.shiftKey && event.code === 'KeyV' && focusedView()?.toggleSource) return run(focusedView().toggleSource);
     if (event.shiftKey && withShift[event.code]) return run(withShift[event.code]);
   }
   if (plainMod && event.code === 'ArrowRight') return run(() => split('row'));

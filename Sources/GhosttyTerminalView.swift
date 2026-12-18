@@ -3718,6 +3718,11 @@ class GhosttyApp {
                     return true
                 }
                 surfaceView.recordCommandClickReleaseRuntimeOutcome(.openURL)
+                var request = request
+                if isTerminalLink, let path = surfaceView.commandClickReleaseWrappedPath,
+                   path.contains(urlString) {
+                    request.rawValue = path
+                }
                 return TerminalLinkOpenCoordinator().open(request)
             }
         default:
@@ -3994,9 +3999,15 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
     /// The link ghostty last reported under the pointer, set synchronously so
     /// ``controlClickHitsLink(_:)`` can read the answer to its own probe.
     fileprivate var controlClickProbedLink: String?
+    /// The whole path under a Command-click when a program broke it across
+    /// rows. Ghostty sees one row, whose part of the path may name a folder.
+    fileprivate var commandClickReleaseWrappedPath: String?
     /// A Control-click that landed on a link is handled as a Command-click
     /// until its button is released.
     private var controlClickActsAsCommandClick = false
+    /// A plain press on a file link, held back from the terminal until it turns
+    /// out to be a click, which opens the file, or a drag, which selects text.
+    private var heldFileLinkPress: (event: NSEvent, path: String)?
     private var terminalPointerGesture = TerminalPointerGestureState()
     var codexActionCommandHovering = false
     private var pressedCodexActionCommand: CodexActionCommand?
@@ -4394,7 +4405,10 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
     fileprivate var isVisibleInUI: Bool { visibleInUI }
     fileprivate func setVisibleInUI(_ visible: Bool) {
         visibleInUI = visible
-        if !visible { terminalPointerGesture.cancel() }
+        if !visible {
+            terminalPointerGesture.cancel()
+            heldFileLinkPress = nil
+        }
     }
 
     override init(frame frameRect: NSRect) {
@@ -4996,6 +5010,7 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
     }
 
     private func resetGhosttyMouseButtonTracking() {
+        heldFileLinkPress = nil
         terminalPointerGesture.cancel()
         commandClickReleaseCanOpenURL = false
         ghosttyMouseSessionLedger.invalidate()
@@ -8632,16 +8647,66 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         let point = convert(event.locationInWindow, from: nil)
         guard bounds.contains(point), controlClickIsOnText(at: point) else { return false }
 
+        if probeLink(at: point, surface: surface) != nil { return true }
+        if resolveWordUnderCursorPath(at: point) != nil { return true }
+        ghostty_surface_mouse_pos(surface, point.x, bounds.height - point.y, mouseModsFromEvent(event))
+        return false
+    }
+
+    /// The link a Command-click at `point` would open. Leaves ghostty treating
+    /// Command as held; the caller sends the real modifiers afterwards.
+    private func probeLink(at point: NSPoint, surface: ghostty_surface_t) -> String? {
         // Leaving the viewport first makes ghostty look the link up again even
         // when the pointer has not changed cell.
         let commandMods = mouseModsFromFlags(.command)
         ghostty_surface_mouse_pos(surface, -1, -1, commandMods)
         controlClickProbedLink = nil
         ghostty_surface_mouse_pos(surface, point.x, bounds.height - point.y, commandMods)
-        if controlClickProbedLink?.isEmpty == false { return true }
-        if resolveWordUnderCursorPath(at: point) != nil { return true }
-        ghostty_surface_mouse_pos(surface, point.x, bounds.height - point.y, mouseModsFromEvent(event))
-        return false
+        return controlClickProbedLink.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The file a click with no modifier opens: a Markdown path, or a
+    /// `file://` link to anything. Only for terminals on this Mac.
+    private func plainClickFile(at point: NSPoint, flags: NSEvent.ModifierFlags, probesLinks: Bool) -> String? {
+        guard flags.isDisjoint(with: [.command, .control, .option, .shift]),
+              bounds.contains(point),
+              let surface, !ghostty_surface_has_selection(surface),
+              let snapshot = visibleWordPathSnapshot(at: point),
+              let terminalSurface, let workspace = terminalSurface.owningWorkspace(),
+              workspace.canResolveTerminalPathsAgainstLocalFilesystem(surfaceID: terminalSurface.id)
+        else { return nil }
+        let cwd = resolvedWordPathWorkingDirectory(workspace: workspace, terminalSurface: terminalSurface)
+        let resolver = TerminalPlainClickFileResolver { path, isFileURL in
+            let routes = FileRouteSettingsStore(defaults: .standard)
+            if FileRouteSettingsStore.isMarkdownPath(path) { return routes.shouldRouteMarkdown(path: path) }
+            return isFileURL && (routes.shouldRouteSupportedFile(path: path) || TerminalFolderOpener.isFolder(path))
+        }
+
+        if probesLinks {
+            let link = probeLink(at: point, surface: surface)
+            ghostty_surface_mouse_pos(surface, point.x, bounds.height - point.y, mouseModsFromFlags(flags))
+            // A link whose text is not its target, such as `[plan](docs/plan.md)`
+            // once rendered, says exactly what it opens. On a space, only a
+            // `file://` link counts: a path also matches the blank after it.
+            let isOnText = snapshot.line.dropFirst(snapshot.column).first?.isWhitespace == false
+            if let link, !snapshot.line.contains(link), isOnText || link.hasPrefix("file://") {
+                return resolver.path(link: link, cwd: cwd)
+            }
+        }
+        let columns = max(Int(ghostty_surface_size(surface).columns), 1)
+        return resolver.path(row: snapshot.row, column: snapshot.column, columns: columns, cwd: cwd) {
+            viewportRowText($0, columns: columns, surface: surface)
+        }
+    }
+
+    /// Sends a held press to the terminal once the pointer has moved, so
+    /// dragging across a path still selects it.
+    private func releaseHeldPressIfDragged(to event: NSEvent) {
+        guard let held = heldFileLinkPress else { return }
+        let start = held.event.locationInWindow, now = event.locationInWindow
+        guard hypot(now.x - start.x, now.y - start.y) >= 3 else { return }
+        heldFileLinkPress = nil
+        pressLeftMouse(with: held.event)
     }
 
     /// Both link lookups also match the blank space after a path. A
@@ -8668,6 +8733,21 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
 
     override func mouseDown(with originalEvent: NSEvent) {
         if routeInputDuringClipboardRead(originalEvent) { return }
+        heldFileLinkPress = nil
+        if originalEvent.clickCount == 1,
+           let path = plainClickFile(
+               at: convert(originalEvent.locationInWindow, from: nil),
+               flags: originalEvent.modifierFlags,
+               probesLinks: true
+           ) {
+            focusFromPointerDown()
+            heldFileLinkPress = (originalEvent, path)
+            return
+        }
+        pressLeftMouse(with: originalEvent)
+    }
+
+    private func pressLeftMouse(with originalEvent: NSEvent) {
         controlClickActsAsCommandClick = controlClickHitsLink(originalEvent)
         let event = controlClickActsAsCommandClick ? commandClickEvent(from: originalEvent) : originalEvent
         terminalPointerGesture.cancel()
@@ -8724,6 +8804,19 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         #if DEBUG
         cmuxDebugLog("terminal.mouseUp surface=\(terminalSurface?.id.uuidString.prefix(5) ?? "nil") mods=[\(debugModifierString(event.modifierFlags))]")
         #endif
+        releaseHeldPressIfDragged(to: event)
+        if let held = heldFileLinkPress {
+            heldFileLinkPress = nil
+            _ = TerminalLinkOpenCoordinator().open(
+                TerminalLinkOpenRequest(
+                    rawValue: held.path,
+                    sourceWorkspaceId: tabId,
+                    sourcePanelId: terminalSurface?.id,
+                    workingDirectory: nil
+                )
+            )
+            return
+        }
         completePendingLeftMouseRelease(with: event)
     }
 
@@ -8860,6 +8953,9 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         resolution: WordPathResolution?
     ) {
         beginCommandClickReleaseRouting(linkActivationAuthorized: linkActivationAuthorized)
+        // Read before the release: Ghostty opens links while it holds the terminal.
+        commandClickReleaseWrappedPath = linkActivationAuthorized ? wrappedPathResolution(at: point)?.rawToken : nil
+        defer { commandClickReleaseWrappedPath = nil }
         let consumed = sendGhosttyMouseButton(
             surface,
             state: GHOSTTY_MOUSE_RELEASE,
@@ -8911,6 +9007,7 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         }
 
         let snapshotPoint = preferredPointerPoint(from: point)
+        if let snapshotPoint, let wrapped = wrappedPathResolution(at: snapshotPoint) { return wrapped }
         let pointSnapshotResolution = snapshotPoint.flatMap {
             resolveVisibleWordPath(
                 at: $0,
@@ -9001,15 +9098,23 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
     }
     #endif
 
-    /// Update the pointing-hand cursor when Cmd-hovering over a bare filename
-    /// that exists in the terminal's CWD.
+    /// Update the pointing-hand cursor over a file a click would open: with
+    /// Command held, any that exists; otherwise one a plain click opens.
     private func updateWordPathHover(
         at point: NSPoint? = nil,
+        flags: NSEvent.ModifierFlags = [],
         cmdHeld: Bool,
         suppressPathHover: Bool = false
     ) {
         let hoverWasActive = wordPathHoverActive
         guard cmdHeld, !suppressPathHover else {
+            if !cmdHeld, let point, plainClickFile(at: point, flags: flags, probesLinks: false) != nil {
+                if !wordPathHoverActive {
+                    wordPathHoverActive = true
+                    NSCursor.pointingHand.push()
+                }
+                return
+            }
             if wordPathHoverActive {
                 wordPathHoverActive = false
                 NSCursor.pop()
@@ -9162,8 +9267,10 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         )
     }
 
-    /// The text of one row on screen, whatever the scroll position.
+    /// The text of one row on screen, whatever the scroll position, or `nil`
+    /// for the rows above and below the screen that a wrapped path asks about.
     private func viewportRowText(_ row: Int, columns: Int, surface: ghostty_surface_t) -> String? {
+        guard row >= 0, row < Int(ghostty_surface_size(surface).rows), columns > 0 else { return nil }
         func corner(_ x: Int) -> ghostty_point_s {
             ghostty_point_s(
                 tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT,
@@ -9180,7 +9287,7 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         return String(decoding: Data(bytes: bytes, count: Int(text.text_len)), as: UTF8.self)
     }
 
-    private func visibleWordPathSnapshot(at point: NSPoint) -> (line: String, column: Int)? {
+    private func visibleWordPathSnapshot(at point: NSPoint) -> (line: String, row: Int, column: Int)? {
         guard let surface else { return nil }
         // In points, with the padding ghostty really draws. Assuming centered
         // rows, or pixel-sized cells, picks a neighboring line.
@@ -9195,7 +9302,29 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         let row = max(0, min(rows - 1, Int((yFromTop - grid.padding_top) / grid.cell_height)))
         let column = max(0, min(cols - 1, Int((Double(point.x) - grid.padding_left) / grid.cell_width)))
         guard let line = viewportRowText(row, columns: cols, surface: surface) else { return nil }
-        return (line, column)
+        return (line, row, column)
+    }
+
+    /// The file or folder at `point` when a program, such as Claude Code,
+    /// broke its path across rows. Only for terminals on this Mac.
+    private func wrappedPathResolution(at point: NSPoint) -> WordPathResolution? {
+        guard let surface, let terminalSurface, let workspace = terminalSurface.owningWorkspace(),
+              workspace.canResolveTerminalPathsAgainstLocalFilesystem(surfaceID: terminalSurface.id),
+              let snapshot = visibleWordPathSnapshot(at: point) else { return nil }
+        let columns = max(Int(ghostty_surface_size(surface).columns), 1)
+        guard let resolution = TerminalPathResolver().resolveWrappedPath(
+            row: snapshot.row, column: snapshot.column, columns: columns,
+            cwd: resolvedWordPathWorkingDirectory(workspace: workspace, terminalSurface: terminalSurface),
+            text: { viewportRowText($0, columns: columns, surface: surface) }
+        ) else { return nil }
+        return makeWordPathResolution(path: resolution.path, source: .snapshot, rawToken: resolution.rawToken)
+    }
+
+    /// The whole path, when `link` is only the part of it on the row at `point`.
+    func wholePath(forLink link: String?, at point: NSPoint?) -> String? {
+        guard let link, let point, let wrapped = wrappedPathResolution(at: point),
+              wrapped.rawToken.contains(link) else { return link }
+        return wrapped.rawToken
     }
 
     private func resolveVisibleWordPath(
@@ -10099,6 +10228,7 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         )
         updateWordPathHover(
             at: eventPoint,
+            flags: event.modifierFlags,
             cmdHeld: event.modifierFlags.contains(.command),
             suppressPathHover: suppressCommandPathHover
         )
@@ -10126,6 +10256,7 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
         )
         updateWordPathHover(
             at: eventPoint,
+            flags: event.modifierFlags,
             cmdHeld: event.modifierFlags.contains(.command),
             suppressPathHover: suppressCommandPathHover
         )
@@ -10171,6 +10302,8 @@ class GhosttyNSView: NSView, NSUserInterfaceValidations {
 
     override func mouseDragged(with event: NSEvent) {
         if routeInputDuringClipboardRead(event) { return }
+        releaseHeldPressIfDragged(to: event)
+        guard heldFileLinkPress == nil else { return }
         pressedCodexActionCommand = nil
         synchronizeGhosttyMouseSurfaceIdentity()
         guard let surface = surface else { return }

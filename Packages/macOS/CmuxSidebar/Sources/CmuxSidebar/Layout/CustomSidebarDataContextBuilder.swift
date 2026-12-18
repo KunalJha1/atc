@@ -212,7 +212,11 @@ public struct CustomSidebarDataContextBuilder {
             "focused": .bool(surface.isFocused),
             "pinned": .bool(surface.isPinned),
             "hasUnread": .bool(surface.hasUnreadNotification),
+            "shown": .bool(surface.isShownInPane),
         ]
+        if let pane = surface.paneIndex {
+            surfaceFields["pane"] = .int(pane)
+        }
         if let surfaceId = surface.surfaceId {
             // The id surface.* verbs accept (surface.focus etc.); `id` above
             // is the panel behind the tab.

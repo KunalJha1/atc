@@ -2723,6 +2723,7 @@ enum CmuxEmbeddedConfigSchema {
               "markdownZoomIn",
               "markdownZoomOut",
               "markdownZoomReset",
+              "toggleMarkdownSource",
               "find",
               "findInDirectory",
               "findNext",

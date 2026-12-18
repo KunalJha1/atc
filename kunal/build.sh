@@ -38,7 +38,7 @@ fi
 
 name=ATC
 bundle=com.cmuxterm.app.staging.atc
-derived="${ATC_DERIVED_DATA:-$HOME/Library/Developer/Xcode/DerivedData/kunal-cmux-release}"
+derived="${ATC_DERIVED_DATA:-$HOME/Library/Developer/Xcode/DerivedData/atc-release}"
 target="/Applications/$name.app"
 
 # ps, not pgrep: pgrep leaves out its own ancestors, so from a terminal inside
@@ -89,8 +89,18 @@ if is_open; then
   while is_open; do sleep 1; done
   sleep 2 # let it finish saving
 fi
-rm -rf "$target"
-ditto "$built" "$target"
+# Copy first, then swap. macOS blocks changes to an app once it has been opened,
+# so opening ATC during a slow copy would leave half an app.
+staged="$(mktemp -d "$HOME/.atc-install.XXXXXX")"
+ditto "$built" "$staged/new.app"
+codesign --verify --deep "$staged/new.app"
+[[ ! -e "$target" ]] || mv "$target" "$staged/old.app"
+if ! mv "$staged/new.app" "$target"; then
+  [[ ! -e "$staged/old.app" ]] || mv "$staged/old.app" "$target"
+  echo "Could not install $name. The new build is in $built" >&2
+  exit 1
+fi
+rm -rf "$staged"
 # Leave one copy for Spotlight and Launch Services to find.
 rm -rf "$built"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$target"

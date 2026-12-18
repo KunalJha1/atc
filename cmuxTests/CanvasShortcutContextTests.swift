@@ -436,6 +436,60 @@ struct CanvasShortcutRoutingFeedbackTests {
         }
     }
 
+    /// The same key leaves the source editor, which no longer counts as the
+    /// rendered viewer.
+    @Test func commandShiftVTogglesMarkdownSourceBothWays() throws {
+        try withIsolatedShortcutSettings {
+            let appDelegate = try #require(AppDelegate.shared)
+            let windowId = appDelegate.createMainWindow()
+            defer { closeWindow(withId: windowId) }
+
+            let window = try #require(mainWindow(for: windowId))
+            let manager = try #require(appDelegate.tabManagerFor(windowId: windowId))
+            let workspace = try #require(manager.selectedWorkspace)
+            let event = try #require(makeKeyDownEvent(
+                key: "v",
+                modifiers: [.command, .shift],
+                keyCode: UInt16(kVK_ANSI_V),
+                windowNumber: window.windowNumber
+            ))
+            window.makeKeyAndOrderFront(nil)
+            let firstPane = try #require(workspace.bonsplitController.allPaneIds.first)
+            let fileURL = try temporaryMarkdownFile(contents: "# Preview\n")
+            defer { try? FileManager.default.removeItem(at: fileURL) }
+#if DEBUG
+            // With a terminal focused, the key still pastes.
+            #expect(!appDelegate.debugHandleCustomShortcut(event: event))
+
+            let panel = try #require(workspace.newMarkdownSurface(
+                inPane: firstPane, filePath: fileURL.path, focus: true
+            ))
+            #expect(panel.displayMode == .preview)
+            let shown = try #require(makeKeyDownEvent(
+                key: "v", modifiers: [.command, .shift],
+                keyCode: UInt16(kVK_ANSI_V), windowNumber: window.windowNumber
+            ))
+            #expect(appDelegate.debugHandleCustomShortcut(event: shown))
+            #expect(panel.displayMode == .text)
+
+            let textView = SavingTextView.makeFilePreviewTextView()
+            textView.panel = panel
+            panel.attachTextView(textView)
+            window.contentView?.addSubview(textView)
+            defer { textView.removeFromSuperview() }
+            #expect(window.makeFirstResponder(textView))
+            let hidden = try #require(makeKeyDownEvent(
+                key: "v", modifiers: [.command, .shift],
+                keyCode: UInt16(kVK_ANSI_V), windowNumber: window.windowNumber
+            ))
+            #expect(appDelegate.debugHandleCustomShortcut(event: hidden))
+            #expect(panel.displayMode == .preview)
+#else
+            Issue.record("debugHandleCustomShortcut is only available in DEBUG")
+#endif
+        }
+    }
+
     @Test func chordedViewZoomShortcutZoomsFocusedTextPreviewThroughAppRouter() throws {
         try withIsolatedShortcutSettings {
             KeyboardShortcutSettings.setShortcut(

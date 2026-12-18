@@ -38,6 +38,12 @@ public struct CustomSidebarSurfaceSnapshot: Sendable, Equatable {
     /// Whether this surface has an unread notification (`tabs[i].unread`,
     /// projected as `0`/`1` so it reads like the workspace-level count).
     public let hasUnreadNotification: Bool
+    /// The position of the surface's pane among the workspace's panes, in
+    /// layout order (`tabs[i].pane`); `nil` when not known.
+    public let paneIndex: Int?
+    /// Whether the surface is the tab its pane shows (`tabs[i].shown`). Two
+    /// shown surfaces in different panes are on screen side by side.
+    public let isShownInPane: Bool
 
     /// Creates a surface snapshot from already-resolved leaf values.
     public init(
@@ -52,7 +58,9 @@ public struct CustomSidebarSurfaceSnapshot: Sendable, Equatable {
         listeningPorts: [Int],
         latestSubmittedMessage: String? = nil,
         latestSubmittedAt: Date? = nil,
-        hasUnreadNotification: Bool = false
+        hasUnreadNotification: Bool = false,
+        paneIndex: Int? = nil,
+        isShownInPane: Bool = false
     ) {
         self.panelId = panelId
         self.surfaceId = surfaceId
@@ -66,5 +74,7 @@ public struct CustomSidebarSurfaceSnapshot: Sendable, Equatable {
         self.latestSubmittedMessage = latestSubmittedMessage
         self.latestSubmittedAt = latestSubmittedAt
         self.hasUnreadNotification = hasUnreadNotification
+        self.paneIndex = paneIndex
+        self.isShownInPane = isShownInPane
     }
 }

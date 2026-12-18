@@ -62,11 +62,11 @@ body.no-sidebar #stage { border-left: 0; }
 .split > .divider { position: relative; flex: none; background: var(--line); z-index: 1; }
 .split > .divider::after { content: ""; position: absolute; inset: 0; }
 .split.row > .divider { width: 1px; cursor: col-resize; }
-.split.row > .divider::after { inset: 0 -4px; }
+.split.row > .divider::after { inset: 0 -8px; }
 /* Between workspaces the gap is wider than between their panes. */
 .split.workspaces > .divider { width: 5px; background: linear-gradient(90deg, #141414 2px, var(--line) 2px 3px, #141414 3px); }
 .split.column > .divider { height: 1px; cursor: row-resize; }
-.split.column > .divider::after { inset: -4px 0; }
+.split.column > .divider::after { inset: -8px 0; }
 .pane { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .bar { flex: none; display: flex; height: var(--bar); border-bottom: 1px solid var(--line); }
 .tabs { flex: 1; min-width: 0; display: flex; margin-bottom: -1px; overflow-x: auto; scrollbar-width: none; }
@@ -103,6 +103,8 @@ kbd { display: none; place-items: center; height: 15px; padding: 0 5px; border-r
 .markdown { flex: 1; min-height: 0; overflow: auto; padding: 22px 28px 60px; font-size: calc(15px * var(--zoom, 1)); line-height: 1.6; user-select: text; }
 .markdown > article { max-width: 980px; margin: 0 auto; }
 .markdown > article > :first-child { margin-top: 0; }
+.markdown > .source { max-width: 980px; margin: 0 auto; padding: 0; border: 0; background: none; font: .88em/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.markdown > [hidden] { display: none; }
 .markdown h1, .markdown h2 { border-bottom: 1px solid var(--line); padding-bottom: .25em; }
 .markdown h1, .markdown h2, .markdown h3 { line-height: 1.25; margin: 1.5em 0 .6em; }
 .markdown a { color: var(--accent); }

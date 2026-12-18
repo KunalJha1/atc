@@ -76,7 +76,7 @@ extension KeyboardShortcutSettings.Action {
              .browserBack, .browserForward,
              .browserReload, .browserHardReload,
              .browserZoomIn, .browserZoomOut, .browserZoomReset,
-             .markdownZoomIn, .markdownZoomOut, .markdownZoomReset,
+             .markdownZoomIn, .markdownZoomOut, .markdownZoomReset, .toggleMarkdownSource,
              .toggleBrowserDeveloperTools,
              .showBrowserJavaScriptConsole,
              .toggleBrowserFocusMode,

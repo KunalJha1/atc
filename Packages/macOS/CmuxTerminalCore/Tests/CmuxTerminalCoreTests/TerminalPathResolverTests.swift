@@ -388,3 +388,62 @@ private func existsIn(_ existingPaths: Set<String>) -> @Sendable (String) -> Boo
         #expect(resolver.resolveRevealPath(candidates: ["Sources/App.swift"], cwd: nil) == nil)
     }
 }
+
+@Suite struct TerminalWrappedPathTests {
+    private let image = "/private/tmp/claude-501/s/859664313174/scratchpad/audit/fix/all.png"
+    /// As Claude Code prints it in a narrow terminal. The first row alone names a folder.
+    private let rows = [
+        "  To see the fixed pages side by side, run:",
+        "  ! open /private/tmp/claude-501/s/859664313174/",
+        "  scratchpad/audit/fix/all.png",
+        "",
+        "  Still wrong on the live site: the 2025 numbers",
+    ]
+
+    private func resolve(
+        _ target: String, in rows: [String], columns: Int, existing: Set<String>
+    ) throws -> (rawToken: String, path: String)? {
+        let row = try #require(rows.firstIndex { $0.contains(target) })
+        let range = try #require(rows[row].range(of: target))
+        return TerminalPathResolver(fileExists: { existing.contains($0) }).resolveWrappedPath(
+            row: row,
+            column: rows[row].distance(from: rows[row].startIndex, to: range.lowerBound),
+            columns: columns,
+            cwd: "/Users/dev/app",
+            text: { rows.indices.contains($0) ? rows[$0] : nil }
+        )
+    }
+
+    @Test(arguments: ["/private", "859664313174/", "scratchpad", "all.png"])
+    func eitherRowNamesTheWholeFile(_ target: String) throws {
+        // Foundation shortens `/private/tmp` to `/tmp`.
+        let path = String(image.dropFirst("/private".count))
+        let folder = "/tmp/claude-501/s/859664313174"
+        let found = try #require(try resolve(target, in: rows, columns: 48, existing: [path, folder]))
+        #expect(found.path == path)
+        #expect(found.rawToken == image)
+    }
+
+    @Test func leavesOtherTextAlone() throws {
+        let path = String(image.dropFirst("/private".count))
+        // The command before the path, a path on one row, and rows with room to spare.
+        #expect(try resolve("open", in: rows, columns: 48, existing: [path]) == nil)
+        #expect(try resolve("/Users", in: ["/Users/dev/app/a.png"], columns: 48, existing: ["/Users/dev/app/a.png"]) == nil)
+        #expect(try resolve("scratchpad", in: rows, columns: 120, existing: [path]) == nil)
+        #expect(try resolve("scratchpad", in: rows, columns: 48, existing: []) == nil)
+    }
+
+    @Test func keepsTheLineNumberAndDropsQuotes() throws {
+        let found = try #require(try resolve("App", in: ["see `src/App", "Delegate.swift:12`,"], columns: 12, existing: [
+            "/Users/dev/app/src/AppDelegate.swift",
+        ]))
+        #expect(found.path == "/Users/dev/app/src/AppDelegate.swift")
+        #expect(found.rawToken.hasSuffix(":12"))
+    }
+
+    @Test func leavesWebLinksAlone() throws {
+        #expect(try resolve("README", in: ["https://example.com/docs/", "README.md"], columns: 25, existing: [
+            "/Users/dev/app/README.md",
+        ]) == nil)
+    }
+}

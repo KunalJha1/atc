@@ -215,6 +215,7 @@ extension ShortcutAction {
         case .markdownZoomIn: return ShortcutStroke(key: "=", command: true)
         case .markdownZoomOut: return ShortcutStroke(key: "-", command: true)
         case .markdownZoomReset: return ShortcutStroke(key: "0", command: true)
+        case .toggleMarkdownSource: return ShortcutStroke(key: "v", command: true, shift: true)
         case .find: return ShortcutStroke(key: "f", command: true)
         case .findInDirectory: return ShortcutStroke(key: "f", command: true, shift: true)
         case .findNext: return ShortcutStroke(key: "g", command: true)

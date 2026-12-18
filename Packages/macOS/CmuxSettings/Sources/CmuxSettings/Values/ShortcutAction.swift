@@ -205,6 +205,7 @@ public enum ShortcutAction: String, CaseIterable, Sendable, Hashable, SettingCod
     case markdownZoomIn
     case markdownZoomOut
     case markdownZoomReset
+    case toggleMarkdownSource
     case find
     case findInDirectory
     case findNext
@@ -356,6 +357,8 @@ extension ShortcutAction {
             return .atom(.filePreviewTextEditorFocus)
         case .markdownZoomIn, .markdownZoomOut, .markdownZoomReset:
             return .atom(.markdownFocus)
+        case .toggleMarkdownSource:
+            return .or(.atom(.markdownFocus), .atom(.filePreviewTextEditorFocus))
         case .simulatorHome, .simulatorRotateLeft, .simulatorRotateRight,
              .simulatorToggleAppearance, .simulatorToggleSoftwareKeyboard:
             return .atom(.simulatorFocus)

@@ -138,4 +138,83 @@ click('Tower');
 assert.deepEqual([badgesBeside('Tower'), badgesBeside('Write docs')], [[], ['1']]);
 set('workspaces', workspaces('w1'));
 assert.deepEqual(badgesBeside('Write docs'), []);
-console.log('ok - robot colors, alerts, totals, folding, copying a path, opening subagents, and split numbers');
+
+// A split's workspaces are one block in the list: linked at the same
+// level, they move together, and the app's own order follows.
+const field = (id, split) => ({ id, title: id.toUpperCase(), directory: `/Users/me/${id}`, split, tabs: [], agents: [] });
+const listed = () => shown().filter((text) => /^[A-E]$/.test(text)).join('');
+const list = () => walk().find(({ node }) => node.type === 'reorderable').node;
+const ordersSent = () => calls.filter((call) => call.method === 'workspace.reorder_many').map((call) => JSON.parse(call.params.workspace_ids).join(''));
+const move = (id, index, side = 'above') => context.__dispatch(list().id, 'move', JSON.stringify({ id, index, side, block: false }));
+const links = () => walk().filter(({ node }) => node.type === 'rectangle' && node.props.fill === '#8E8E93').length;
+calls.length = 0;
+set('workspaces', ['a', 'b', 'c', 'd'].map((id) => field(id)));
+assert.equal(links(), 0);
+assert.deepEqual(ordersSent(), [], 'nothing moves without a split');
+const apart = [field('a'), field('b', 2), field('c'), field('d', 1)];
+set('workspaces', apart);
+assert.equal(listed(), 'ACDB', 'the second goes under the first, wherever it was');
+assert.ok(links() > 0);
+const indent = (text) => find(text).path.reduce((sum, n) => sum + (n.props.marginLeading ?? 0) + (n.props.paddingLeading ?? 0), 0);
+assert.equal(indent('D'), indent('A'));
+assert.equal(indent('B'), indent('A'), 'neither is nested');
+assert.deepEqual(JSON.parse(list().props.itemKeys), ['a', 'c', 'd'], 'nothing can be dropped between them');
+assert.deepEqual(ordersSent(), ['acdb']);
+set('workspaces', apart.map((w) => ({ ...w, branch: 'main' })));
+assert.deepEqual(ordersSent(), ['acdb'], 'asked for only once');
+const together = [field('a'), field('c'), field('d', 1), field('b', 2)];
+set('workspaces', together);
+assert.equal(listed(), 'ACDB');
+
+calls.length = 0;
+move('d', 0);
+assert.deepEqual(ordersSent(), ['dbac'], 'dragging moves both');
+assert.equal(listed(), 'DBAC');
+set('workspaces', [field('d', 1), field('b', 2), field('a'), field('c')]);
+calls.length = 0;
+move('a', 0);
+assert.deepEqual(calls.map((call) => call.params), [{ workspace_id: 'a', index: '0' }], 'another workspace lands before the pair');
+set('workspaces', [field('a'), field('d', 1), field('b', 2), field('c')]);
+
+const menuOf = (text) => find(text).path.toReversed().flatMap((n) => n.children.map((id) => nodes.get(id))).find((n) => n.type === 'contextMenu');
+const choose = (text, item) => {
+  const all = (n) => [n, ...n.children.flatMap((id) => all(nodes.get(id)))];
+  context.__dispatch(all(menuOf(text)).find((n) => n.props.text === item).id, 'tap', '{}');
+};
+calls.length = 0;
+choose('B', 'Move Down');
+assert.deepEqual(ordersSent(), ['acdb'], 'the menu moves both too');
+set('workspaces', together);
+calls.length = 0;
+choose('B', 'Move Up');
+assert.deepEqual(ordersSent(), ['adbc']);
+set('workspaces', [field('a'), field('d', 1), field('b', 2), field('c')]);
+
+// Ending the split drops the link and leaves them where they are.
+calls.length = 0;
+set('workspaces', [field('a'), field('d'), field('b'), field('c')]);
+assert.equal(listed(), 'ADBC');
+assert.equal(links(), 0);
+// A pinned workspace stays with the pinned ones, and a group keeps its own.
+set('workspaces', [{ ...field('a', 2), pinned: true }, field('b'), field('c', 1)]);
+assert.equal(listed(), 'ABC');
+assert.equal(links(), 0);
+assert.deepEqual(ordersSent(), []);
+
+// Two terminals side by side in one workspace are linked the same way, and
+// listed together: the one each pane shows, even with another tab between.
+const pane = (id, title, paneIndex, shown) => ({ id, surfaceId: 's' + id, title, pane: paneIndex, shown });
+const lineOrder = () => shown().filter((text) => ['Left', 'Hidden', 'Right', 'Sub'].includes(text)).join(' ');
+const sideBySide = (panes) => [{ id: 'p', title: 'Panes', directory: '/Users/me/panes', selected: true,
+  tabs: panes, agents: [agent('l', 'working', [{ id: 'c9', label: 'Sub', running: true }]), agent('r', 'idle')] }];
+set('selectedId', 'p');
+set('workspaces', sideBySide([pane('l', 'Left', 0, true), pane('h', 'Hidden', 0, false), pane('r', 'Right', 1, true)]));
+assert.equal(lineOrder(), 'Left Sub Right Hidden', 'the split terminals stay together, subagents under theirs');
+assert.ok(links() > 0, 'the split terminals are linked');
+set('workspaces', sideBySide([pane('l', 'Left', 0, true), pane('h', 'Hidden', 0, false), pane('r', 'Right', 0, false)]));
+assert.equal(lineOrder(), 'Left Sub Hidden Right', 'tabs of one pane keep their order');
+assert.equal(links(), 0, 'one pane: nothing to link');
+set('workspaces', sideBySide([pane('l', 'Left', 0, true), pane('r', 'Right', 1, true)]));
+click('Right');
+assert.ok(calls.some((call) => call.method === 'surface.focus' && call.params.surface_id === 'sr'), 'a linked line still opens its terminal');
+console.log('ok - robot colors, alerts, totals, folding, copying a path, opening subagents, split numbers, split workspaces kept together, and split terminals linked');

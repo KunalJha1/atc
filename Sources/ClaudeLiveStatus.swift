@@ -19,6 +19,9 @@ struct ClaudeLiveStatus: Sendable, Equatable {
         let jobID: String?
         /// The background chat this terminal is showing.
         let parkedJobID: String?
+        var name: String?
+        /// The terminal it runs in, such as "ttys003".
+        var ttyName: String?
         var transcriptPath: String?
         /// Nil unless Claude lists this chat's subagents.
         var subagents: [AgentChatChildRun]?
@@ -28,14 +31,55 @@ struct ClaudeLiveStatus: Sendable, Equatable {
     private(set) var chats: [Chat] = []
 
     /// The chat that a terminal's recorded session is really showing.
-    func chat(sessionID: String, pid: Int?) -> Chat? {
+    ///
+    /// Once a chat has moved to the background, its terminal can open any other
+    /// background chat from Claude's list. Claude still reports the one that
+    /// moved, and only the terminal's title names the one on screen.
+    func chat(sessionID: String, pid: Int?, terminalTitle: String? = nil) -> Chat? {
         guard let own = chats.first(where: { $0.sessionID == sessionID })
             ?? chats.first(where: { $0.pid == pid }) else { return nil }
         guard let job = own.parkedJobID else { return own }
-        return chats.first { $0.jobID == job } ?? own
+        let parked = chats.first { $0.jobID == job }
+        // Claude puts a status symbol before the name.
+        let title = String((terminalTitle ?? "").drop { !$0.isLetter && !$0.isNumber })
+        if !title.isEmpty, parked?.name != title {
+            let named = chats.filter { $0.jobID != nil && $0.name == title }
+            if named.count == 1 { return named[0] }
+        }
+        return parked ?? own
     }
 
-    static func read(from root: URL, isAlive: (Int) -> Bool = { kill(pid_t($0), 0) == 0 || errno == EPERM }) -> Self {
+    /// The chat in a terminal that no hook reported, such as one started while
+    /// the app was too busy to answer.
+    func chat(ttyName: String, terminalTitle: String? = nil) -> Chat? {
+        let tty = Self.shortTTYName(ttyName)
+        guard !tty.isEmpty, let own = chats
+            .filter({ $0.jobID == nil && $0.ttyName == tty })
+            .max(by: { ($0.since ?? .distantPast) < ($1.since ?? .distantPast) }) else { return nil }
+        return chat(sessionID: own.sessionID, pid: own.pid, terminalTitle: terminalTitle)
+    }
+
+    private static func shortTTYName(_ name: String) -> String {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.hasPrefix("/dev/") ? String(name.dropFirst(5)) : name
+    }
+
+    /// The terminal a process is attached to.
+    static func ttyName(ofProcess pid: Int) -> String? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
+        guard proc_pidinfo(pid_t(pid), PROC_PIDTBSDINFO, 0, &info, size) == size,
+              info.e_tdev != UInt32.max else { return nil }
+        var name = [CChar](repeating: 0, count: 128)
+        guard devname_r(dev_t(bitPattern: info.e_tdev), S_IFCHR, &name, Int32(name.count)) != nil else { return nil }
+        return String(decoding: name.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+    }
+
+    static func read(
+        from root: URL,
+        isAlive: (Int) -> Bool = { kill(pid_t($0), 0) == 0 || errno == EPERM },
+        ttyName: (Int) -> String? = Self.ttyName(ofProcess:)
+    ) -> Self {
         let sessions = root.appendingPathComponent("sessions", isDirectory: true)
         let files = (try? FileManager.default.contentsOfDirectory(at: sessions, includingPropertiesForKeys: nil)) ?? []
         var result = Self()
@@ -47,7 +91,9 @@ struct ClaudeLiveStatus: Sendable, Equatable {
             var chat = Chat(
                 pid: pid, sessionID: sessionID, status: status,
                 since: date(entry["statusUpdatedAt"]),
-                jobID: entry["jobId"] as? String, parkedJobID: entry["parkedJobId"] as? String
+                jobID: entry["jobId"] as? String, parkedJobID: entry["parkedJobId"] as? String,
+                name: entry["name"] as? String,
+                ttyName: ttyName(pid)
             )
             // The id names a folder, so take nothing that could leave it.
             if let job = chat.jobID, job.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }),

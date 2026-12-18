@@ -215,5 +215,6 @@ Values for `shortcuts.bindings.<action>`:
 - `shortcuts.bindings.markdownZoomIn`
 - `shortcuts.bindings.markdownZoomOut`
 - `shortcuts.bindings.markdownZoomReset`
+- `shortcuts.bindings.toggleMarkdownSource`
 - `shortcuts.bindings.openDiffViewer`
 - `shortcuts.bindings.toggleChecklistItemComplete`

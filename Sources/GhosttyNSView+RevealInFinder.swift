@@ -60,7 +60,7 @@ extension GhosttyNSView {
             ? nil
             : terminalSurface.hostedView.linkHoverIndicatorView.url
         if let path = TerminalPathResolver().resolveRevealPath(
-            candidates: [hoveredLink, selection],
+            candidates: [wholePath(forLink: hoveredLink, at: pointerLocation), selection],
             cwd: cwd
         ) {
             return path

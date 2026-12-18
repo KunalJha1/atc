@@ -551,6 +551,31 @@ struct CustomSidebarDataContextBuilderTests {
         #expect(bare.member("hasUnread") == .bool(false))
     }
 
+    @Test("Surface pane and shown fields project per surface")
+    func surfacePaneFields() {
+        let builder = CustomSidebarDataContextBuilder()
+        let shown = CustomSidebarSurfaceSnapshot(
+            panelId: UUID(),
+            title: "claude",
+            isFocused: false,
+            isPinned: false,
+            directory: nil,
+            gitBranch: nil,
+            gitIsDirty: false,
+            listeningPorts: [],
+            paneIndex: 1,
+            isShownInPane: true
+        )
+
+        let value = builder.surfaceValue(shown)
+        #expect(value.member("pane") == .int(1))
+        #expect(value.member("shown") == .bool(true))
+
+        let bare = builder.surfaceValue(minimalSurface(id: UUID()))
+        #expect(bare.member("pane") == nil)
+        #expect(bare.member("shown") == .bool(false))
+    }
+
     @Test("Empty surface prompt is omitted like the workspace-level field")
     func surfaceEmptyPromptOmitted() {
         let builder = CustomSidebarDataContextBuilder()

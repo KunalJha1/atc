@@ -1,92 +1,162 @@
+<div align="center">
+
+<img src="icon/icon.png" alt="ATC icon" width="112">
+
 # ATC
 
-Air traffic control for coding agents. A stripped-down fork of [cmux](https://github.com/manaflow-ai/cmux): the terminal, without the account, cloud and upgrade extras.
+**Air traffic control for coding agents.**
 
-**App changes** (branch `kunal/setup`)
+A terminal for Mac and Windows that shows what every agent is doing, and the subagents it started.
 
-- The sidebar footer has no account, mobile, help, cloud, upgrade or update buttons.
-- Zooming a terminal shows its zoom level in the bottom-right corner.
-- The app is called ATC everywhere, in every language. `kunal/rebrand.py` renames each build, so text that arrives from upstream is covered. Commands are `atc ...`; the config file stays `~/.config/cmux/cmux.json`, which the app expects.
-- The app icon is an airplane. `kunal/icon/install-icons.sh` redraws it at every size.
+[Install](#install) · [Shortcuts](#shortcuts) · [Sidebar](#sidebar) · [Settings](#settings) · [Development](#development)
 
-**Setup** (`kunal/install.sh`)
+</div>
 
-- Web, pull request and port links open in the default browser.
-- Cmd+1-9 switches tabs in the pane, Ctrl+1-9 switches workspaces.
-- Cmd-click or Ctrl-click a `.md` path to open it rendered, Mermaid included. Ctrl-click anywhere else still opens the menu.
-- A workspace remembers the folder it was opened for. New tabs and splits start there, wherever the current shell has moved to. A workspace with no chosen folder follows the shell.
-- On the Mac, closing the last terminal in a workspace, or typing `exit` in it, leaves the workspace open with a new terminal in the same folder. To close the workspace itself, press Cmd+Shift+W.
-- Cmd+P (Ctrl+P on Windows), or `recent` in a shell, reopens a recent folder. Folders opened in VS Code are included; its list is read, never changed.
+ATC is a stripped-down fork of [cmux](https://github.com/manaflow-ai/cmux): the terminal, without the account, cloud, upgrade and update extras.
 
-`zoom-hud/` is a standalone helper that shows the zoom level in the stock cmux app. This fork does not need it.
+## Install
 
-## Sidebar
+### Mac
 
-`sidebars/atc.js` lists every workspace with its terminals, what each agent is
-doing, and the subagents it started. `install.sh` installs and selects it. Edits
-to `~/.config/cmux/sidebars/atc.js` reload live. Right-click the sidebar button to
-switch back to the built-in one.
-
-Click a workspace to go to it, and again to fold its list. Click a subagent to open
-a tab that follows its work (`bin/atc-agent`); press `q` there to close it.
-
-Claude doesn't say which subagent finished, so with several running the app marks
-the oldest as done: the count is right, the name may not be.
-
-To see two workspaces at once, right-click one and choose **Split Workspace**, then
-drag another from the sidebar into the empty space. Each side's title bar has a
-number, which the sidebar shows too; ✕ there takes it out of the split.
-
-A robot is green while its chat works, has subagents running, or waits for a
-background command, and red when it waits for you. This comes from the status
-Claude keeps in `~/.claude/sessions`, so it also covers background chats.
-
-## Build
+You need Xcode, Rust and Go.
 
 ```bash
 xcodebuild -downloadComponent MetalToolchain   # once
-kunal/build.sh                                      # installs /Applications/ATC.app
+kunal/install.sh                               # settings, sidebar and commands
+kunal/build.sh                                 # builds /Applications/ATC.app
 ```
 
-ATC can stay open while it builds. When the build is ready, quit ATC: the new one
-replaces it and opens. Run this from another terminal app, as quitting ATC ends
-its own terminals.
+ATC can stay open while it builds. When the build is ready, quit ATC: the new one replaces it and opens. Run the build from another terminal app, as quitting ATC ends its own terminals.
 
-## Update from upstream
+### Windows
 
-This repository starts from a single snapshot commit of cmux, so replay the commits on top of a newer upstream instead of merging:
+1. Download `ATC-setup.exe` from this repository's Releases page and run it.
+2. The installer is not code-signed, so SmartScreen warns the first time. Choose **More info**, then **Run anyway**.
+3. Open **ATC** from the Start menu.
+
+## Shortcuts
+
+### Tabs and workspaces
+
+| Action | Mac | Windows |
+| :--- | :--- | :--- |
+| Switch tabs in the pane | `Cmd+1`–`9` | `Ctrl+1`–`9` |
+| Switch workspaces | `Ctrl+1`–`9` | `Alt+1`–`9` |
+| New tab | `Cmd+T` | `Ctrl+Shift+T` |
+| Close tab | `Cmd+W` | `Ctrl+Shift+W` |
+| Go to a workspace or recent folder | `Cmd+P` | `Ctrl+P` |
+| Open a folder | `Cmd+O` | `Ctrl+Shift+N` |
+| Back / forward | `Cmd+[` / `Cmd+]` | `Ctrl+[` / `Ctrl+]` |
+
+### Splits
+
+| Action | Mac | Windows |
+| :--- | :--- | :--- |
+| Split right | `Cmd+Right` or `Cmd+D` | `Ctrl+Right` or `Ctrl+Shift+D` |
+| Split down | `Cmd+Shift+D` | `Ctrl+Shift+E` |
+| Move between panes | `Cmd+Option+arrows` | `Ctrl+Alt+arrows` |
+| Two workspaces side by side | Right-click > **Split Workspace** | Right-click > **Split Workspace** |
+
+### Everything else
+
+| Action | Mac | Windows |
+| :--- | :--- | :--- |
+| Command palette | `Cmd+Shift+P` | `Ctrl+Shift+P` |
+| Go to the latest alert | `Cmd+Shift+U` | `Ctrl+Shift+U` |
+| Show or hide the sidebar | `Cmd+B` | `Ctrl+Shift+B` |
+| Zoom in / out / reset | `Cmd+=` / `Cmd+-` / `Cmd+0` | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` |
+| Move by word in a command | `Option+arrows` | `Alt+arrows` |
+| Open a `.md` path, rendered | Click | Click |
+| Switch a `.md` file between rendered and source | `Cmd+Shift+V` | `Ctrl+Shift+V` |
+| Open a link in the browser | `Cmd`-click or `Ctrl`-click | `Ctrl`-click |
+
+## Sidebar
+
+The sidebar lists every workspace with its terminals, what each agent is doing, and its subagents.
+
+| Robot | Meaning |
+| :--- | :--- |
+| 🟠 Orange | The chat is working, has subagents running, or waits for a background command |
+| 🟢 Green | Done |
+| 🔴 Red | Needs an answer or a permission from you |
+
+| To | Do this |
+| :--- | :--- |
+| Open a workspace | Click it. Click again to fold its list. |
+| Follow a subagent | Click it. A tab opens with its work; press `q` there to close it. |
+| Close a terminal | Click it in the sidebar, then press `Cmd+Delete`. ATC asks first if something is running. |
+| See two workspaces at once | Right-click one, choose **Split Workspace**, then drag another into the empty space. ✕ on a side's title bar takes it out. |
+| Go back to the built-in sidebar | Right-click the sidebar button. |
+
+**Good to know**
+
+- A blue number is an alert. It is on the terminal it came from, or on the workspace while its list is folded.
+- Split workspaces stay together in the list, linked by a line, and move as one. A pinned workspace stays with the pinned ones, and a group keeps its own.
+- Terminals split side by side inside a workspace are linked the same way: the ones on screen are listed together under the workspace, joined by a line.
+- Colors come from the status Claude keeps in `~/.claude/sessions`, so background chats count too.
+- Claude doesn't always say which subagent finished. With several running, ATC may mark the oldest as done: the count is right, the name may not be.
+- `Cmd+Delete` closes a terminal only right after you click one in the sidebar. Once you type or click elsewhere, it deletes the line you are typing, as usual.
+
+## How it behaves
+
+- **Folders stick.** A workspace remembers the folder it was opened for, and new tabs and splits start there. A workspace with no chosen folder follows the shell.
+- **Workspaces stay open.** On the Mac, closing the last terminal, or typing `exit` in it, leaves the workspace open with a new terminal. `Cmd+Shift+W` closes the workspace itself.
+- **Recent folders.** `recent` in a shell on the Mac lists the same folders as `Cmd+P`. Folders opened in VS Code are included; its list is read, never changed.
+- **Links.** Web, pull request and port links open in your default browser. A click also opens `file://` links to other files and folders, and dragging across a path still selects it.
+- **Images on Windows.** `Ctrl+V` pastes a copied image, or an image file copied in Explorer, as a file path, which Claude Code attaches.
+
+## Settings
+
+| File | What it controls |
+| :--- | :--- |
+| `~/.config/cmux/cmux.json` | App settings and shortcuts. Reload with `Cmd+Shift+,`. |
+| `~/.config/cmux/sidebars/atc.js` | The sidebar. Edits reload live. |
+| `%APPDATA%\ATC\state.json` | The Windows app. Close ATC before editing. |
+
+The `cmux` in those paths is where the app looks, so it stays.
+
+On Windows, tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell. To use another shell, set `"shell"` in `state.json`, for example `{ "file": "wsl.exe", "args": [] }`.
+
+## Development
+
+Work happens on the `kunal/setup` branch. Everything ATC adds outside the app's own source is in this folder:
+
+| Path | What it is |
+| :--- | :--- |
+| `build.sh` | Builds, signs and installs the Mac app. `--dev` makes a separate test copy. |
+| `install.sh` | Installs the settings, sidebar and commands. It backs up `cmux.json` first. |
+| `rebrand.py` | Renames each build to ATC, in every language |
+| `cmux.json`, `ghostty.conf`, `recent.zsh` | The settings that `install.sh` copies |
+| `sidebars/` | The sidebar and its test |
+| `bin/` | `atc-recent` (recent folders) and `atc-agent` (follows a subagent) |
+| `desktop/` | The Windows app |
+| `icon/` | The airplane icon. `install-icons.sh` redraws it at every size. |
+| `zoom-hud/` | Shows the zoom level in stock cmux. ATC doesn't need it. |
+
+### Windows app
+
+```bash
+cd kunal/desktop
+npm install
+npm start
+npm test    # drives the real app end to end
+```
+
+A push to `kunal/setup` that changes `desktop/` builds the installer, installs it on Windows, runs the same test there, then publishes it.
+
+### Keeping Mac permissions between builds
+
+macOS ties permissions such as Accessibility to an app's signature. `build.sh` signs with a certificate named **ATC Local Signing** from your login keychain, so they carry over to the next build. Without that certificate the build still works, but macOS treats each one as a new app and asks again.
+
+### Updating from cmux
+
+This repository starts from a single snapshot of cmux, so replay ATC's commits on a newer version instead of merging:
 
 ```bash
 git fetch --depth 1 upstream main
 git rebase --onto upstream/main snapshot kunal/setup
 ```
 
-## Windows
+## License
 
-The Mac app is macOS only, so Windows has its own app in `desktop/` with the same workflow. Download `ATC-setup.exe` from this repository's Releases page, run it, then open **ATC** from the Start menu. The installer is not code-signed, so Windows SmartScreen warns the first time: choose **More info**, then **Run anyway**.
-
-| | Mac | Windows |
-| --- | --- | --- |
-| Switch tabs in the pane | Cmd+1-9 | Ctrl+1-9 |
-| Switch workspaces | Ctrl+1-9 | Alt+1-9 |
-| New tab / close tab | Cmd+T / Cmd+W | Ctrl+Shift+T / Ctrl+Shift+W |
-| Split right / down | Cmd+Right or Cmd+D / Cmd+Shift+D | Ctrl+Right or Ctrl+Shift+D / Ctrl+Shift+E |
-| Two workspaces side by side | Right-click a terminal > Split Workspace | same |
-| Move by word in a command | Option+arrows | Alt+arrows |
-| Command palette | Cmd+Shift+P | Ctrl+Shift+P |
-| Go to the latest alert | Cmd+Shift+U | Ctrl+Shift+U |
-| Back / forward | Cmd+[ / Cmd+] | Ctrl+[ / Ctrl+] |
-| Move between panes | Cmd+Option+arrows | Ctrl+Alt+arrows |
-| Go to a workspace or recent folder | Cmd+P | Ctrl+P |
-| Open a folder | Cmd+O | Ctrl+Shift+N |
-| Show or hide the sidebar | Cmd+B | Ctrl+Shift+B |
-| Zoom, with the percentage badge | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
-| Open a link in the browser, or a `.md` path rendered | Cmd-click or Ctrl-click | Ctrl-click |
-
-Ctrl+V pastes a copied image, or an image file copied in Explorer, as the path of a file, which Claude Code attaches.
-
-Tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell. To use another shell, close the app and set `"shell"` in `%APPDATA%\ATC\state.json`, for example `{ "file": "wsl.exe", "args": [] }`.
-
-To work on the app: `cd kunal/desktop && npm install && npm start`. `npm test` drives the real app end to end. Every push builds the installer, installs it on Windows and runs the same test there before publishing.
-
-Licensed under the same terms as cmux; see [LICENSE](../LICENSE).
+Same terms as cmux. See [LICENSE](../LICENSE).

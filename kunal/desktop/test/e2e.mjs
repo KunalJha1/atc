@@ -185,18 +185,37 @@ try {
     await page.waitForTimeout(1500);
   });
 
-  await step('modifier-click on a .md path opens it rendered, with Mermaid', async () => {
+  await step('clicking a .md path opens it rendered, with Mermaid', async () => {
     await until('a prompt', async () => (await screen()).trim());
     await type('echo "wrote docs/plan.md ok"');
     await until('the path', async () => (await screen()).includes('\nwrote docs/plan.md ok'));
+    await clickText('wrote docs');
+    assert.equal(await page.locator('.markdown').count(), 0, 'a click beside the path must not open it');
+    const at = await locateText('docs/plan.md');
+    await page.mouse.move(at.x - 20, at.y);
+    await page.waitForTimeout(700);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 20, at.y, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    assert.equal(await page.locator('.markdown').count(), 0, 'dragging across the path must only select it');
     await clickText('docs/plan.md');
-    assert.equal(await page.locator('.markdown').count(), 0, 'a plain click must not open it');
-    await clickText('docs/plan.md', MOD);
     await page.waitForSelector('.markdown h1', { timeout: 10000 });
     assert.equal(await page.locator('.markdown h1').textContent(), 'The plan');
     await page.waitForSelector('.markdown .mermaid svg', { timeout: 20000 });
     assert.equal(await page.evaluate(() => window.pwned), undefined);
     await page.screenshot({ path: path.join(out, 'markdown.png') });
+  });
+
+  await step('Mod+Shift+V shows the source, and again the rendered page', async () => {
+    const source = page.locator('.markdown .source');
+    assert.equal(await source.isVisible(), false);
+    await page.keyboard.press(`${MOD}+Shift+V`);
+    assert.ok((await source.textContent()).startsWith('# The plan'));
+    assert.deepEqual([await source.isVisible(), await page.locator('.markdown h1').isVisible()], [true, false]);
+    await page.screenshot({ path: path.join(out, 'markdown-source.png') });
+    await page.keyboard.press(`${MOD}+Shift+V`);
+    assert.deepEqual([await source.isVisible(), await page.locator('.markdown h1').isVisible()], [false, true]);
   });
 
   await step('the viewer reloads when the file changes', async () => {

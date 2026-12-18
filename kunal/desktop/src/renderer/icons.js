@@ -11,6 +11,7 @@ const paths = {
   columns: '<rect x="1.5" y="2.5" width="13" height="11" rx="1.8"/><path d="M8 2.5v11"/>',
   rows: '<rect x="1.5" y="2.5" width="13" height="11" rx="1.8"/><path d="M1.5 8h13"/>',
   close: '<path d="m4 4 8 8M12 4l-8 8"/>',
+  code: '<path d="m5 4-4 4 4 4M11 4l4 4-4 4M9.2 2.8 6.8 13.2"/>',
   reload: '<path d="M13.2 8a5.2 5.2 0 1 1-1.6-3.8"/><path d="M13.4 1.8v3h-3"/>',
   copy: '<rect x="5.5" y="5.5" width="8.5" height="9" rx="1.6"/><path d="M10.5 5.5V3.1c0-.9-.7-1.6-1.6-1.6H3.6C2.7 1.5 2 2.2 2 3.1v6.3c0 .9.7 1.6 1.6 1.6h1.9"/>',
   folder: '<path d="M1 4.2c0-1 .7-1.7 1.7-1.7h3.1l1.5 1.6h6c1 0 1.7.7 1.7 1.7v6c0 1-.7 1.7-1.7 1.7H2.7c-1 0-1.7-.7-1.7-1.7Z" fill="#5eb5ea" stroke="none"/><path d="M1 6.2h14v5.6c0 1-.7 1.7-1.7 1.7H2.7c-1 0-1.7-.7-1.7-1.7Z" fill="#86cdf6" stroke="none"/>',

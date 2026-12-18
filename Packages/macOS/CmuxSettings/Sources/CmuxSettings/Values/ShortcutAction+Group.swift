@@ -50,7 +50,7 @@ extension ShortcutAction {
         case .openDiffViewer, .saveFilePreview, .toggleFileEditorWordWrap, .openBrowser, .focusBrowserAddressBar,
              .browserBack, .browserForward, .browserReload, .browserHardReload,
              .browserZoomIn, .browserZoomOut, .browserZoomReset,
-             .markdownZoomIn, .markdownZoomOut, .markdownZoomReset,
+             .markdownZoomIn, .markdownZoomOut, .markdownZoomReset, .toggleMarkdownSource,
              .find, .findInDirectory, .findNext, .findPrevious,
              .hideFind, .useSelectionForFind, .toggleBrowserDeveloperTools,
              .showBrowserJavaScriptConsole, .toggleBrowserFocusMode,
