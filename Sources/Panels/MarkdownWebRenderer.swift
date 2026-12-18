@@ -9,6 +9,7 @@ struct MarkdownWebRenderer: NSViewRepresentable {
     static let remoteImageURLScheme = MarkdownWebViewerScheme.remoteImage.rawValue
 
     let markdown: String
+    var isEditing: Bool = false
     let theme: MarkdownWebTheme
     let backgroundColor: NSColor
     let isVisibleInUI: Bool
@@ -54,6 +55,7 @@ struct MarkdownWebRenderer: NSViewRepresentable {
             context.coordinator.setFontSize(fontSize)
             context.coordinator.setFontFamily(fontFamily)
             context.coordinator.setMaxContentWidth(maxContentWidth)
+            context.coordinator.update(markdown: markdown, theme: theme, isEditing: isEditing)
             return webView
         }
 
@@ -101,7 +103,7 @@ struct MarkdownWebRenderer: NSViewRepresentable {
         context.coordinator.setFontSize(fontSize)
         context.coordinator.setFontFamily(fontFamily)
         context.coordinator.setMaxContentWidth(maxContentWidth)
-        context.coordinator.loadShell(theme: theme, initialMarkdown: markdown)
+        context.coordinator.loadShell(theme: theme, initialMarkdown: markdown, isEditing: isEditing)
         return webView
     }
 
@@ -116,7 +118,7 @@ struct MarkdownWebRenderer: NSViewRepresentable {
         context.coordinator.setFontSize(fontSize)
         context.coordinator.setFontFamily(fontFamily)
         context.coordinator.setMaxContentWidth(maxContentWidth)
-        context.coordinator.update(markdown: markdown, theme: theme)
+        context.coordinator.update(markdown: markdown, theme: theme, isEditing: isEditing)
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
@@ -158,6 +160,10 @@ struct MarkdownWebRenderer: NSViewRepresentable {
         /// load included). Re-rendering replaces the content DOM, so an active
         /// find-in-page search must re-run to restore its highlights.
         var onMarkdownRendered: (() -> Void)?
+        var onEditorDirtyChanged: ((Bool) -> Void)?
+        var onEditorMarkdownSynced: ((String) -> Void)?
+        var onEditorSaveRequested: ((String) -> Void)?
+        var onEditorReloadFromDiskRequested: (() -> Void)?
         var panelId: UUID = UUID()
         var workspaceId: UUID = UUID()
         var filePath: String = ""
@@ -165,6 +171,7 @@ struct MarkdownWebRenderer: NSViewRepresentable {
         private var pendingTheme: MarkdownWebTheme = .resolve(backgroundColor: GhosttyBackgroundTheme.currentColor())
         private var lastMarkdown: String? = nil
         private var lastTheme: MarkdownWebTheme? = nil
+        private var isEditorMode = false
         private var lastFontFamily: String = ""
         private var lastFontSize: Double = MarkdownFontSizeSettings.defaultPointSize
         private var lastMaxContentWidth: Double = MarkdownMaxWidthSettings.defaultCSSPixels
@@ -255,10 +262,11 @@ struct MarkdownWebRenderer: NSViewRepresentable {
             let encoded = (try? JSONSerialization.data(withJSONObject: [css]))
                 .flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
             let js = """
-            (function(arr) {
+            (function(arr, maxW) {
               var content = document.getElementById('content');
               if (content) { content.style.fontFamily = arr[0]; }
-            })(\(encoded));
+              if (window.__cmuxSetEditorTypography) { window.__cmuxSetEditorTypography(arr[0], maxW); }
+            })(\(encoded), \(Int(MarkdownMaxWidthSettings.clamp(lastMaxContentWidth).rounded())));
             """
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
@@ -273,11 +281,15 @@ struct MarkdownWebRenderer: NSViewRepresentable {
         private func applyMaxContentWidth() {
             guard let webView else { return }
             let width = Int(MarkdownMaxWidthSettings.clamp(lastMaxContentWidth).rounded())
+            let css = MarkdownFontFamily.cssValue(for: lastFontFamily) ?? ""
+            let encoded = (try? JSONSerialization.data(withJSONObject: [css]))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
             let js = """
-            (function(width) {
+            (function(width, arr) {
               var content = document.getElementById('content');
               if (content) { content.style.maxWidth = width + 'px'; }
-            })(\(width));
+              if (window.__cmuxSetEditorTypography) { window.__cmuxSetEditorTypography(arr[0], width); }
+            })(\(width), \(encoded));
             """
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
@@ -304,10 +316,11 @@ struct MarkdownWebRenderer: NSViewRepresentable {
             pendingShellBaseURL = nil
         }
 
-        func loadShell(theme: MarkdownWebTheme, initialMarkdown: String) {
+        func loadShell(theme: MarkdownWebTheme, initialMarkdown: String, isEditing: Bool = false) {
             pendingMarkdown = initialMarkdown
             pendingTheme = theme
             lastTheme = theme
+            isEditorMode = isEditing
             requestedLibs.removeAll()
             isLoaded = false
             isShellLoading = true
@@ -321,14 +334,16 @@ struct MarkdownWebRenderer: NSViewRepresentable {
             webView?.loadHTMLString(html, baseURL: baseURL)
         }
 
-        func update(markdown: String, theme: MarkdownWebTheme) {
+        func update(markdown: String, theme: MarkdownWebTheme, isEditing: Bool = false) {
             let themeChanged = lastTheme != theme
             let contentChanged = lastMarkdown != markdown
+            let editorModeChanged = isEditorMode != isEditing
             let shellNeedsReload = !isLoaded && !isShellLoading
-            guard themeChanged || contentChanged || shellNeedsReload else { return }
+            guard themeChanged || contentChanged || editorModeChanged || shellNeedsReload else { return }
 
             pendingMarkdown = markdown
             pendingTheme = theme
+            isEditorMode = isEditing
 
             if themeChanged {
                 lastTheme = theme
@@ -339,7 +354,7 @@ struct MarkdownWebRenderer: NSViewRepresentable {
                 // slow to fire.
                 if isLoaded {
                     applyTheme(theme)
-                    if !contentChanged {
+                    if !contentChanged && !isEditorMode {
                         pushMarkdown(lastMarkdown ?? pendingMarkdown)
                     }
                 }
@@ -348,16 +363,62 @@ struct MarkdownWebRenderer: NSViewRepresentable {
             if contentChanged {
                 webContentProcessRecoveryAttempts = 0
                 lastMarkdown = markdown
-                if isLoaded {
+                if isLoaded && !editorModeChanged {
                     pushMarkdown(markdown)
                 } else if shellNeedsReload {
-                    loadShell(theme: theme, initialMarkdown: markdown)
+                    loadShell(theme: theme, initialMarkdown: markdown, isEditing: isEditing)
+                    return
                 }
             } else if shellNeedsReload {
                 if webContentProcessRecoveryAttempts < maxWebContentProcessRecoveryAttempts {
-                    loadShell(theme: theme, initialMarkdown: markdown)
+                    loadShell(theme: theme, initialMarkdown: markdown, isEditing: isEditing)
+                    return
                 }
             }
+
+            if editorModeChanged && isLoaded {
+                pushEditorMode(isEditing, markdown: lastMarkdown ?? pendingMarkdown)
+            }
+        }
+
+        func flushEditorMarkdown() async -> String? {
+            guard isLoaded else { return nil }
+            guard let latest = await evaluateString("window.__cmuxFlushEditorMarkdown && window.__cmuxFlushEditorMarkdown()") else {
+                return nil
+            }
+            lastMarkdown = latest
+            pendingMarkdown = latest
+            return latest
+        }
+
+        func forceEditorMarkdown(_ markdown: String) {
+            lastMarkdown = markdown
+            pendingMarkdown = markdown
+            guard isLoaded, let webView,
+                  let data = try? JSONSerialization.data(withJSONObject: [markdown]),
+                  let arrayLiteral = String(data: data, encoding: .utf8) else { return }
+            webView.evaluateJavaScript(
+                "window.__cmuxForceEditorMarkdown && window.__cmuxForceEditorMarkdown(\(arrayLiteral)[0]);",
+                completionHandler: nil
+            )
+        }
+
+        func setEditorSaveStatus(_ status: String) {
+            guard isLoaded, let webView,
+                  let data = try? JSONSerialization.data(withJSONObject: [status]),
+                  let arrayLiteral = String(data: data, encoding: .utf8) else { return }
+            webView.evaluateJavaScript(
+                "window.__cmuxSetEditorSaveStatus && window.__cmuxSetEditorSaveStatus(\(arrayLiteral)[0]);",
+                completionHandler: nil
+            )
+        }
+
+        private func pushEditorMode(_ enabled: Bool, markdown: String) {
+            guard let webView,
+                  let data = try? JSONSerialization.data(withJSONObject: [markdown]),
+                  let arrayLiteral = String(data: data, encoding: .utf8) else { return }
+            let js = "window.__cmuxSetEditorMode && window.__cmuxSetEditorMode(\(enabled ? "true" : "false"), \(arrayLiteral)[0], \(localImageRevision));"
+            webView.evaluateJavaScript(js, completionHandler: nil)
         }
 
         /// Points the page's local images at new URLs so WebKit loads them
@@ -424,12 +485,13 @@ struct MarkdownWebRenderer: NSViewRepresentable {
                   let json = String(data: data, encoding: .utf8) else { return }
             let js = """
             (function(vars) {
+              var root = document.documentElement;
               var content = document.getElementById('content');
-              if (!content) { return; }
               Object.keys(vars).forEach(function(name) {
-                content.style.setProperty(name, vars[name]);
+                if (root) { root.style.setProperty(name, vars[name]); }
+                if (content) { content.style.setProperty(name, vars[name]); }
               });
-              content.style.background = 'transparent';
+              if (content) { content.style.background = 'transparent'; }
               if (window.__cmuxApplyTheme) { window.__cmuxApplyTheme(); }
             })(\(json));
             """
@@ -527,6 +589,21 @@ struct MarkdownWebRenderer: NSViewRepresentable {
                     guard let rawURL = body["url"] as? String,
                           let url = MarkdownRemoteImageApprovals.openableRemoteImageURL(rawURL) else { return }
                     handleExternalLink(url)
+                case "markdownEditorDirty":
+                    guard let dirty = body["dirty"] as? Bool else { return }
+                    onEditorDirtyChanged?(dirty)
+                case "markdownEditorSync":
+                    guard let markdown = body["markdown"] as? String else { return }
+                    lastMarkdown = markdown
+                    pendingMarkdown = markdown
+                    onEditorMarkdownSynced?(markdown)
+                case "markdownEditorSave":
+                    guard let markdown = body["markdown"] as? String else { return }
+                    lastMarkdown = markdown
+                    pendingMarkdown = markdown
+                    onEditorSaveRequested?(markdown)
+                case "markdownEditorReloadFromDisk":
+                    onEditorReloadFromDiskRequested?()
                 default:
                     break
                 }
@@ -747,6 +824,8 @@ struct MarkdownWebRenderer: NSViewRepresentable {
                     assets.lazyAsset(name: "vega-lite.min", ext: "js"),
                     assets.lazyAsset(name: "vega-embed.min", ext: "js"),
                 ]
+            case "markdown-editor":
+                sources = [assets.lazyAsset(name: "markdown-editor.min", ext: "js")]
             default:
                 return
             }
@@ -797,7 +876,11 @@ struct MarkdownWebRenderer: NSViewRepresentable {
             // Content changes reset the budget in `update(markdown:theme:)`.
             let md = lastMarkdown ?? pendingMarkdown
             lastMarkdown = md
-            pushMarkdown(md)
+            if isEditorMode {
+                pushEditorMode(true, markdown: md)
+            } else {
+                pushMarkdown(md)
+            }
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -826,7 +909,8 @@ struct MarkdownWebRenderer: NSViewRepresentable {
             webContentProcessRecoveryAttempts += 1
             loadShell(
                 theme: lastTheme ?? pendingTheme,
-                initialMarkdown: lastMarkdown ?? pendingMarkdown
+                initialMarkdown: lastMarkdown ?? pendingMarkdown,
+                isEditing: isEditorMode
             )
         }
 
@@ -860,7 +944,8 @@ struct MarkdownWebRenderer: NSViewRepresentable {
             webContentProcessRecoveryAttempts = 0
             loadShell(
                 theme: lastTheme ?? pendingTheme,
-                initialMarkdown: lastMarkdown ?? pendingMarkdown
+                initialMarkdown: lastMarkdown ?? pendingMarkdown,
+                isEditing: isEditorMode
             )
         }
 

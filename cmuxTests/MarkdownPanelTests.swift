@@ -2237,6 +2237,39 @@ final class MarkdownPanelTests: XCTestCase {
         return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
     }
 
+    func testMarkdownEditModeUpdatesAndSavesToDisk() async throws {
+        let fileManager = FileManager.default
+        let directoryURL = fileManager.temporaryDirectory
+            .appendingPathComponent("cmux-markdown-edit-\(UUID().uuidString)", isDirectory: true)
+        try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: directoryURL) }
+
+        let fileURL = directoryURL.appendingPathComponent("doc.md")
+        try "# Initial\n".write(to: fileURL, atomically: true, encoding: .utf8)
+
+        let panel = MarkdownPanel(workspaceId: UUID(), filePath: fileURL.path)
+        defer { panel.close() }
+
+        XCTAssertTrue(MarkdownPanelDisplayMode.preview.isWebRendererMode)
+        XCTAssertTrue(MarkdownPanelDisplayMode.edit.isWebRendererMode)
+        XCTAssertFalse(MarkdownPanelDisplayMode.text.isWebRendererMode)
+
+        panel.setDisplayMode(.edit)
+        XCTAssertEqual(panel.displayMode, .edit)
+
+        panel.updateEditorMarkdown("# Updated\n\nEdited inline.\n")
+        XCTAssertTrue(panel.isDirty)
+        XCTAssertEqual(panel.content, "# Updated\n\nEdited inline.\n")
+
+        if let saveTask = panel.saveTextContent() {
+            await saveTask.value
+        }
+
+        XCTAssertFalse(panel.isDirty)
+        let onDisk = try String(contentsOf: fileURL, encoding: .utf8)
+        XCTAssertEqual(onDisk, "# Updated\n\nEdited inline.\n")
+    }
+
     private static let onePixelPNGDataURI = "data:image/png;base64,\(onePixelPNG.base64EncodedString())"
 }
 
