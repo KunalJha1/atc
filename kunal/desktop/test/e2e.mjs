@@ -149,12 +149,11 @@ try {
     await page.keyboard.press(`${STEP}+]`);
     assert.equal(await active(), 'my project');
     await page.keyboard.press(`${MOD}+Shift+T`);
-    const tab = () => page.locator('.tab.active').evaluate((t) => [...t.parentElement.querySelectorAll('.tab')].indexOf(t));
-    assert.equal(await tab(), 1);
+    await until('the new tab', async () => (await activeIndex()) === 2);
     await page.keyboard.press(`${MOD}+Shift+[`);
-    assert.equal(await tab(), 0);
+    await until('the previous tab', async () => (await activeIndex()) === 1);
     await page.keyboard.press('Control+Tab');
-    assert.equal(await tab(), 1);
+    await until('the next tab', async () => (await activeIndex()) === 2);
     await page.keyboard.press(`${MOD}+Shift+W`);
     const count = await page.locator('.workspace').count();
     await page.keyboard.press(`${MOD}+Shift+N`);
