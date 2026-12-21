@@ -1001,10 +1001,23 @@ window.addEventListener('keydown', (event) => {
 window.addEventListener('keyup', hideHints, true);
 window.addEventListener('blur', hideHints);
 
+// The physical key, as `event.code` names it. Keys sent without a scan code (by
+// key remappers, remote desktop and some virtual machines) have no code, so
+// those fall back to the character, as typed on a US layout.
+const CODES = { '[': 'BracketLeft', '{': 'BracketLeft', ']': 'BracketRight', '}': 'BracketRight',
+  '=': 'Equal', '+': 'Equal', '-': 'Minus', '_': 'Minus' };
+function codeOf(event) {
+  if (event.code) return event.code;
+  const { key } = event;
+  if (/^[a-z]$/i.test(key)) return `Key${key.toUpperCase()}`;
+  if (/^[0-9]$/.test(key)) return `Digit${key}`;
+  return CODES[key] || key;
+}
 window.addEventListener('mousedown', () => { picked = null; }, true);
 window.addEventListener('keydown', (event) => {
   if ($('picker').open || event.target.closest?.('#workspaces input, #find')) return;
-  const pickedKey = isMac ? event.metaKey && event.code === 'Backspace' : event.ctrlKey && event.code === 'Delete';
+  const code = codeOf(event);
+  const pickedKey = isMac ? event.metaKey && code === 'Backspace' : event.ctrlKey && code === 'Delete';
   if (picked && pickedKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
     event.stopPropagation();
@@ -1017,7 +1030,7 @@ window.addEventListener('keydown', (event) => {
     if (!event.repeat || action.repeats) action();
   };
   const repeating = (action) => Object.assign(action, { repeats: true });
-  const digit = /^Digit([1-9])$/.exec(event.code)?.[1];
+  const digit = /^Digit([1-9])$/.exec(code)?.[1];
   const plainMod = mod(event) && !event.altKey && !event.shiftKey;
 
   if (digit && plainMod) {
@@ -1027,40 +1040,40 @@ window.addEventListener('keydown', (event) => {
   if (digit && workspaceKey && !event.shiftKey) return run(() => selectWorkspace(workspaces[digit - 1]));
 
   if (mod(event) && !event.altKey) {
-    if (event.code === 'Equal' || event.code === 'NumpadAdd') return run(repeating(() => setZoom(zoom + 1)));
-    if (event.code === 'Minus' || event.code === 'NumpadSubtract') return run(repeating(() => setZoom(zoom - 1)));
-    if (event.code === 'Digit0' || event.code === 'Numpad0') return run(() => setZoom(0));
+    if (code === 'Equal' || code === 'NumpadAdd') return run(repeating(() => setZoom(zoom + 1)));
+    if (code === 'Minus' || code === 'NumpadSubtract') return run(repeating(() => setZoom(zoom - 1)));
+    if (code === 'Digit0' || code === 'Numpad0') return run(() => setZoom(0));
     // In a terminal this pastes; see `paste`.
-    if (event.shiftKey && event.code === 'KeyV' && focusedView()?.toggleSource) return run(focusedView().toggleSource);
-    if (event.shiftKey && withShift[event.code]) return run(withShift[event.code]);
+    if (event.shiftKey && code === 'KeyV' && focusedView()?.toggleSource) return run(focusedView().toggleSource);
+    if (event.shiftKey && withShift[code]) return run(withShift[code]);
   }
   // Ctrl+Tab / Ctrl+Shift+Tab cycle tabs on both platforms, as in the Mac app.
-  if (event.code === 'Tab' && event.ctrlKey && !event.metaKey && !event.altKey) return run(() => cycleTab(event.shiftKey ? -1 : 1));
+  if (code === 'Tab' && event.ctrlKey && !event.metaKey && !event.altKey) return run(() => cycleTab(event.shiftKey ? -1 : 1));
   // Mac Cmd+Ctrl+[ / ] (Ctrl+Alt on Windows) step through workspaces.
   const workspaceStep = isMac ? event.metaKey && event.ctrlKey : event.ctrlKey && event.altKey && !event.metaKey;
-  if (workspaceStep && !event.shiftKey && event.code === 'BracketLeft') return run(() => cycleWorkspace(-1));
-  if (workspaceStep && !event.shiftKey && event.code === 'BracketRight') return run(() => cycleWorkspace(1));
-  if (plainMod && isMac && event.code === 'KeyK') return run(clearTerminal);
-  if (mod(event) && event.altKey && !event.shiftKey && event.code === 'KeyW') return run(() => closeWorkspace(current));
-  if (event.code === 'Escape' && !$('find').hidden) return run(closeFind);
-  if (event.code === 'F3' && !$('find').hidden) return run(() => findStep(event.shiftKey ? -1 : 1));
-  if (plainMod && event.code === 'ArrowRight') return run(() => split('row'));
-  if (plainMod && event.code === 'KeyP') return run(showQuickOpen);
-  if (plainMod && event.code === 'BracketLeft') return run(() => travel(-1));
-  if (plainMod && event.code === 'BracketRight') return run(() => travel(1));
+  if (workspaceStep && !event.shiftKey && code === 'BracketLeft') return run(() => cycleWorkspace(-1));
+  if (workspaceStep && !event.shiftKey && code === 'BracketRight') return run(() => cycleWorkspace(1));
+  if (plainMod && isMac && code === 'KeyK') return run(clearTerminal);
+  if (mod(event) && event.altKey && !event.shiftKey && code === 'KeyW') return run(() => closeWorkspace(current));
+  if (code === 'Escape' && !$('find').hidden) return run(closeFind);
+  if (code === 'F3' && !$('find').hidden) return run(() => findStep(event.shiftKey ? -1 : 1));
+  if (plainMod && code === 'ArrowRight') return run(() => split('row'));
+  if (plainMod && code === 'KeyP') return run(showQuickOpen);
+  if (plainMod && code === 'BracketLeft') return run(() => travel(-1));
+  if (plainMod && code === 'BracketRight') return run(() => travel(1));
   if (mod(event) && event.altKey && event.key.startsWith('Arrow')) {
     return run(() => movePaneFocus(event.key.slice(5).toLowerCase()));
   }
 
   const term = focusedView()?.term;
   if (!term || !term.textarea?.matches(':focus')) return;
-  if (plainMod && event.code === 'KeyV') return run(paste);
-  if (plainMod && event.code === 'KeyC' && term.hasSelection()) {
+  if (plainMod && code === 'KeyV') return run(paste);
+  if (plainMod && code === 'KeyC' && term.hasSelection()) {
     return run(() => { host.writeClipboard(term.getSelection()); term.clearSelection(); });
   }
   // Ctrl+Right splits, so Alt+arrows move by word, as Option does on the Mac.
-  if (!isMac && event.altKey && !event.ctrlKey && !event.shiftKey && /^Arrow(Left|Right)$/.test(event.code)) {
-    return run(repeating(() => host.write(activeTab(focusedPane()).id, event.code === 'ArrowRight' ? '\x1b[1;5C' : '\x1b[1;5D')));
+  if (!isMac && event.altKey && !event.ctrlKey && !event.shiftKey && /^Arrow(Left|Right)$/.test(code)) {
+    return run(repeating(() => host.write(activeTab(focusedPane()).id, code === 'ArrowRight' ? '\x1b[1;5C' : '\x1b[1;5D')));
   }
   // Coding agents read this as "new line" instead of "send".
   if (event.key === 'Enter' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {

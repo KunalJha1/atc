@@ -184,7 +184,7 @@ try {
   });
 
   if (isWin) {
-    await step('Ctrl+Shift+T and Ctrl+Shift+W work when pressed on a real keyboard', async () => {
+    await step('Ctrl+Shift+T and Ctrl+Shift+W work when pressed through Windows', async () => {
       // Every other step types into the page. These keys go through Windows, so
       // anything that catches them on the way, before the page, fails here.
       await page.evaluate(() => {
@@ -198,7 +198,7 @@ try {
         win.focus();
         return win.getNativeWindowHandle().readBigUInt64LE(0).toString();
       });
-      const press = (keys) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', path.resolve('test/press-keys.ps1'), hwnd, keys], { stdio: 'pipe' });
+      const press = (keys, mode = '') => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', path.resolve('test/press-keys.ps1'), hwnd, keys, mode], { stdio: 'pipe' });
       const before = await tabs();
       // On a failure, say which keys reached the page, if any.
       const expect = async (what, check) => {
@@ -207,11 +207,14 @@ try {
           throw error;
         }
       };
-      press('ctrl+shift+t');
-      await expect('a new tab', async () => (await tabs()) === before + 1);
-      await until('a prompt', async () => (await screen()).trim());
-      press('ctrl+shift+w');
-      await expect('the tab to close', async () => (await tabs()) === before);
+      // As a physical keyboard sends them, then without scan codes.
+      for (const mode of ['', 'noscan']) {
+        press('ctrl+shift+t', mode);
+        await expect(`a new tab ${mode}`, async () => (await tabs()) === before + 1);
+        await until('a prompt', async () => (await screen()).trim());
+        press('ctrl+shift+w', mode);
+        await expect(`the tab to close ${mode}`, async () => (await tabs()) === before);
+      }
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setAlwaysOnTop(false));
     });
   }
