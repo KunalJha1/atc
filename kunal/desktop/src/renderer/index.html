@@ -15,6 +15,13 @@
 <header id="header"><span id="title"></span></header>
 <main id="stage"></main>
 <div id="zoom" role="status" hidden></div>
+<div id="find" role="search" hidden>
+  <input id="find-input" type="text" spellcheck="false" autocomplete="off" placeholder="Find" aria-label="Find in terminal">
+  <span id="find-count" role="status"></span>
+  <button id="find-prev" class="tool" aria-label="Previous match" title="Previous match (Shift+Enter)">↑</button>
+  <button id="find-next" class="tool" aria-label="Next match" title="Next match (Enter)">↓</button>
+  <button id="find-close" class="tool" aria-label="Close find" title="Close (Esc)">✕</button>
+</div>
 <dialog id="picker" aria-label="Open recent folder">
   <input id="picker-input" type="text" spellcheck="false" autocomplete="off">
   <div id="picker-list"></div>

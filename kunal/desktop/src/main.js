@@ -305,6 +305,12 @@ ipcMain.handle('clip:read', async () => {
   const file = await copiedFile().catch(() => '') || await pastedImage();
   return /\s/.test(file) ? `"${file}"` : file;
 });
+ipcMain.handle('confirm', async (_event, { message, detail, ok }) => {
+  // The test has no one to answer, so it takes the default answer.
+  if (process.env.ATC_TEST) return true;
+  const { response } = await dialog.showMessageBox(win, { type: 'question', message, detail, buttons: [ok, 'Cancel'], defaultId: 0, cancelId: 1 });
+  return response === 0;
+});
 ipcMain.on('clip:write', (_event, text) => clipboard.writeText(text));
 ipcMain.on('notify', (_event, { title, body, id }) => {
   if (!win || win.isFocused()) return;

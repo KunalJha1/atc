@@ -42,10 +42,15 @@ ATC can stay open while it builds. When the build is ready, quit ATC: the new on
 | :--- | :--- | :--- |
 | Switch tabs in the pane | `Cmd+1`–`9` | `Ctrl+1`–`9` |
 | Switch workspaces | `Ctrl+1`–`9` | `Alt+1`–`9` |
+| Next / previous tab | `Cmd+Shift+]` / `Cmd+Shift+[` or `Ctrl+Tab` | `Ctrl+Shift+]` / `Ctrl+Shift+[` or `Ctrl+Tab` |
+| Next / previous workspace | `Cmd+Ctrl+]` / `Cmd+Ctrl+[` | `Ctrl+Alt+]` / `Ctrl+Alt+[` |
 | New tab | `Cmd+T` | `Ctrl+Shift+T` |
+| New workspace | `Cmd+N` | `Ctrl+Shift+N` |
+| Rename workspace | `Cmd+Shift+R` | `Ctrl+Shift+R` |
 | Close tab | `Cmd+W` | `Ctrl+Shift+W` |
+| Close workspace | `Cmd+Shift+W` | `Ctrl+Alt+W` |
 | Go to a workspace or recent folder | `Cmd+P` | `Ctrl+P` |
-| Open a folder | `Cmd+O` | `Ctrl+Shift+N` |
+| Open a folder | `Cmd+O` | `Ctrl+Shift+O` |
 | Back / forward | `Cmd+[` / `Cmd+]` | `Ctrl+[` / `Ctrl+]` |
 
 ### Splits
@@ -55,6 +60,7 @@ ATC can stay open while it builds. When the build is ready, quit ATC: the new on
 | Split right | `Cmd+Right` or `Cmd+D` | `Ctrl+Right` or `Ctrl+Shift+D` |
 | Split down | `Cmd+Shift+D` | `Ctrl+Shift+E` |
 | Move between panes | `Cmd+Option+arrows` | `Ctrl+Alt+arrows` |
+| Zoom a pane to fill the workspace, and back | `Cmd+Shift+Enter` | `Ctrl+Shift+Enter` |
 | Two workspaces side by side | Right-click > **Split Workspace** | Right-click > **Split Workspace** |
 
 ### Everything else
@@ -64,6 +70,8 @@ ATC can stay open while it builds. When the build is ready, quit ATC: the new on
 | Command palette | `Cmd+Shift+P` | `Ctrl+Shift+P` |
 | Go to the latest alert | `Cmd+Shift+U` | `Ctrl+Shift+U` |
 | Show or hide the sidebar | `Cmd+B` | `Ctrl+Shift+B` |
+| Find in the terminal | `Cmd+F` | `Ctrl+Shift+F`, then `Enter` / `Shift+Enter`, `Esc` to close |
+| Clear the terminal | `Cmd+K` | `Ctrl+Shift+K` |
 | Zoom in / out / reset | `Cmd+=` / `Cmd+-` / `Cmd+0` | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` |
 | Move by word in a command | `Option+arrows` | `Alt+arrows` |
 | Open a `.md` path, rendered | Click | Click |
@@ -84,7 +92,7 @@ The sidebar lists every workspace with its terminals, what each agent is doing, 
 | :--- | :--- |
 | Open a workspace | Click it. Click again to fold its list. |
 | Follow a subagent | Click it. A tab opens with its work; press `q` there to close it. |
-| Close a terminal | Click it in the sidebar, then press `Cmd+Delete`. ATC asks first if something is running. |
+| Close a terminal | Click it in the sidebar, then press `Cmd+Delete` (`Ctrl+Delete` on Windows). ATC asks first if something is running. |
 | See two workspaces at once | Right-click one, choose **Split Workspace**, then drag another into the empty space. ✕ on a side's title bar takes it out. |
 | Go back to the built-in sidebar | Right-click the sidebar button. |
 
@@ -95,12 +103,12 @@ The sidebar lists every workspace with its terminals, what each agent is doing, 
 - Terminals split side by side inside a workspace are linked the same way: the ones on screen are listed together under the workspace, joined by a line.
 - Colors come from the status Claude keeps in `~/.claude/sessions`, so background chats count too.
 - Claude doesn't always say which subagent finished. With several running, ATC may mark the oldest as done: the count is right, the name may not be.
-- `Cmd+Delete` closes a terminal only right after you click one in the sidebar. Once you type or click elsewhere, it deletes the line you are typing, as usual.
+- `Cmd+Delete` (`Ctrl+Delete` on Windows) closes a terminal only right after you click one in the sidebar. Once you type or click elsewhere, it deletes the line you are typing, as usual.
 
 ## How it behaves
 
 - **Folders stick.** A workspace remembers the folder it was opened for, and new tabs and splits start there. A workspace with no chosen folder follows the shell.
-- **Workspaces stay open.** On the Mac, closing the last terminal, or typing `exit` in it, leaves the workspace open with a new terminal. `Cmd+Shift+W` closes the workspace itself.
+- **Workspaces stay open.** Closing the last terminal, or typing `exit` in it, leaves the workspace open with a new terminal. `Cmd+Shift+W` (`Ctrl+Alt+W` on Windows) closes the workspace itself.
 - **Recent folders.** `recent` in a shell on the Mac lists the same folders as `Cmd+P`. Folders opened in VS Code are included; its list is read, never changed.
 - **Links.** Web, pull request and port links open in your default browser. A click also opens `file://` links to other files and folders, and dragging across a path still selects it.
 - **Images on Windows.** `Ctrl+V` pastes a copied image, or an image file copied in Explorer, as a file path, which Claude Code attaches.

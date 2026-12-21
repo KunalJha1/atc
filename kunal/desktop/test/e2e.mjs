@@ -130,7 +130,7 @@ try {
   await step('a folder visited with cd appears in recents and opens as a workspace', async () => {
     await type(`cd "${repo}"`);
     await until('the folder to be recorded', () => page.evaluate(async (p) => (await window.host.recent()).some((r) => r.toLowerCase() === p.toLowerCase()), repo));
-    await page.keyboard.press(`${MOD}+Shift+O`);
+    await page.keyboard.press(`${MOD}+P`);
     await page.keyboard.type('myproj');
     await page.screenshot({ path: path.join(out, 'recent.png') });
     await page.keyboard.press('Enter');
@@ -140,6 +140,82 @@ try {
     await page.keyboard.press(`${SPACE}+2`);
     assert.equal(await page.locator('.workspace.active b').textContent(), 'my project');
   });
+
+  await step('the Mac shortcuts for tabs and workspaces work here too', async () => {
+    const active = () => page.locator('.workspace.active b').textContent();
+    const STEP = isMac ? 'Meta+Control' : 'Control+Alt';
+    await page.keyboard.press(`${STEP}+[`);
+    assert.equal(await active(), 'Home');
+    await page.keyboard.press(`${STEP}+]`);
+    assert.equal(await active(), 'my project');
+    await page.keyboard.press(`${MOD}+Shift+T`);
+    const tab = () => page.locator('.tab.active').evaluate((t) => [...t.parentElement.querySelectorAll('.tab')].indexOf(t));
+    assert.equal(await tab(), 1);
+    await page.keyboard.press(`${MOD}+Shift+[`);
+    assert.equal(await tab(), 0);
+    await page.keyboard.press('Control+Tab');
+    assert.equal(await tab(), 1);
+    await page.keyboard.press(`${MOD}+Shift+W`);
+    const count = await page.locator('.workspace').count();
+    await page.keyboard.press(`${MOD}+Shift+N`);
+    await until('a new workspace', async () => (await page.locator('.workspace').count()) === count + 1);
+    assert.equal(await active(), 'my project');
+    await page.keyboard.press(`${MOD}+Shift+R`);
+    await page.waitForFunction(() => document.activeElement?.matches('#workspaces input'));
+    await page.keyboard.press('Enter');
+    await page.locator('#workspaces input').waitFor({ state: 'detached' });
+    await until('a prompt', async () => (await screen()).trim());
+    await page.keyboard.press(`${MOD}+Alt+W`);
+    await until('the new workspace to close', async () => (await page.locator('.workspace').count()) === count);
+    assert.equal(await active(), 'my project');
+  });
+
+  await step("closing a workspace's last tab leaves it open with a new terminal", async () => {
+    const count = await page.locator('.workspace').count();
+    await page.keyboard.press(`${MOD}+Shift+N`);
+    await until('a new workspace', async () => (await page.locator('.workspace').count()) === count + 1);
+    await until('a prompt', async () => (await screen()).trim());
+    await type('echo old-terminal');
+    await until('output', async () => (await screen()).includes('\nold-terminal'));
+    await page.keyboard.press(`${MOD}+Shift+W`);
+    await until('a new terminal', async () => !(await screen()).includes('old-terminal') && (await screen()).trim());
+    assert.equal(await page.locator('.workspace').count(), count + 1);
+    await page.keyboard.press(`${MOD}+Alt+W`);
+    await until('the workspace to close', async () => (await page.locator('.workspace').count()) === count);
+  });
+
+  if (isWin) {
+    await step('Ctrl+Shift+T and Ctrl+Shift+W work when pressed on a real keyboard', async () => {
+      // Every other step types into the page. These keys go through Windows, so
+      // anything that catches them on the way, before the page, fails here.
+      await page.evaluate(() => {
+        window.keysSeen = [];
+        window.addEventListener('keydown', (e) => window.keysSeen.push(`${e.ctrlKey ? 'Ctrl+' : ''}${e.shiftKey ? 'Shift+' : ''}${e.altKey ? 'Alt+' : ''}${e.code}`), true);
+      });
+      const hwnd = await app.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        win.setAlwaysOnTop(true);
+        win.show();
+        win.focus();
+        return win.getNativeWindowHandle().readBigUInt64LE(0).toString();
+      });
+      const press = (keys) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', path.resolve('test/press-keys.ps1'), hwnd, keys], { stdio: 'pipe' });
+      const before = await tabs();
+      // On a failure, say which keys reached the page, if any.
+      const expect = async (what, check) => {
+        try { await until(what, check, 10000); } catch (error) {
+          error.message += `\nKeys the page saw: ${JSON.stringify(await page.evaluate(() => window.keysSeen))}`;
+          throw error;
+        }
+      };
+      press('ctrl+shift+t');
+      await expect('a new tab', async () => (await tabs()) === before + 1);
+      await until('a prompt', async () => (await screen()).trim());
+      press('ctrl+shift+w');
+      await expect('the tab to close', async () => (await tabs()) === before);
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setAlwaysOnTop(false));
+    });
+  }
 
   await step('folders opened in VS Code join the recents, newest on top', async () => {
     const names = () => page.evaluate(async () => (await window.host.recent()).map((p) => p.split(/[\\/]/).pop()));
@@ -259,6 +335,26 @@ try {
     await page.screenshot({ path: path.join(out, 'split.png') });
   });
 
+  await step('a split zooms to fill the workspace, and back', async () => {
+    assert.equal(await page.locator('.workspace.active ~ .line.link-start').count(), 1, 'the sidebar links the split terminals');
+    await page.keyboard.press(`${MOD}+Shift+Enter`);
+    assert.equal(await page.locator('.pane').count(), 1);
+    assert.ok((await screen()).includes('from-terminal'), 'the focused pane is the one zoomed');
+    await page.keyboard.press(`${MOD}+Shift+Enter`);
+    assert.equal(await page.locator('.pane').count(), 2);
+  });
+
+  await step(`${MOD}+Shift+F finds text in the terminal`, async () => {
+    await type('echo needle-$((40+2))');
+    await until('output', async () => (await screen()).includes('\nneedle-42'));
+    await page.keyboard.press(`${MOD}+Shift+F`);
+    await page.keyboard.type('needle-42');
+    await until('a match', async () => /^1 of 1$|^\d+ of \d+$/.test(await page.locator('#find-count').textContent()));
+    await page.keyboard.press('Escape');
+    assert.ok(await page.locator('#find').isHidden());
+    assert.ok(await page.evaluate(() => document.activeElement.matches('.xterm-helper-textarea')), 'typing goes back to the terminal');
+  });
+
   await step(`${MOD}+Right splits right with a new terminal, focused`, async () => {
     const before = await page.locator('.pane').count();
     await page.keyboard.press(`${MOD}+ArrowRight`);
@@ -275,6 +371,20 @@ try {
     }
     await page.keyboard.press(`${MOD}+Shift+W`);
     assert.equal(await page.locator('.pane').count(), before);
+  });
+
+  await step('a terminal clicked in the sidebar closes with Ctrl+Delete', async () => {
+    const CLOSE = isMac ? 'Meta+Backspace' : 'Control+Delete';
+    await page.keyboard.press(`${MOD}+Shift+T`);
+    await until('a prompt', async () => (await screen()).trim());
+    const before = await tabs();
+    await page.locator('.line.active').click();
+    await page.keyboard.press('x');
+    await page.keyboard.press(CLOSE);
+    assert.equal(await tabs(), before, 'after a key, it is an ordinary key again');
+    await page.locator('.line.active').click();
+    await page.keyboard.press(CLOSE);
+    await until('the tab to close', async () => (await tabs()) === before - 1);
   });
 
   await step('back and forward retrace the tabs visited', async () => {
@@ -363,7 +473,7 @@ try {
     await launch();
     assert.equal(await page.locator('.split.workspaces').count(), 1, 'the split comes back after a restart');
     // Closing one side leaves the other.
-    await page.keyboard.press(`${MOD}+Shift+W`);
+    await page.keyboard.press(`${MOD}+Alt+W`);
     assert.equal(await page.locator('.split.workspaces').count(), 0);
     assert.equal(await page.locator('.workspace.active b').textContent(), 'my project');
     assert.equal(await page.locator('.pane').count(), before);

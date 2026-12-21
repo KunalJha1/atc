@@ -1,5 +1,6 @@
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
+import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
@@ -30,7 +31,7 @@ const shellTitle = /^(|Terminal|(Administrator: )?(Windows )?PowerShell.*|.*\.ex
 const titleOf = (tab) => (tab.file || !shellTitle.test(tab.title || '') ? tab.title : shortPath(tab.cwd || home));
 /** "Mod+Shift+T" as this system writes it. */
 const keyName = (keys) => (isMac
-  ? keys.replace(/\+(?=.)/g, '').replace('Mod', '⌘').replace('Shift', '⇧').replace('Alt', '⌥').replace('Right', '→')
+  ? keys.replace(/\+(?=.)/g, '').replace('Mod', '⌘').replace('Shift', '⇧').replace('Alt', '⌥').replace('Ctrl', '⌃').replace('Right', '→')
   : keys.replace('Mod', 'Ctrl').replace('Right', '→'));
 const mod = (event) => (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
 const linkClick = (event) => event.ctrlKey || event.metaKey;
@@ -106,6 +107,8 @@ function createTerminalView(tab) {
   term.loadAddon(fit);
   term.loadAddon(new Unicode11Addon());
   term.unicode.activeVersion = '11';
+  const search = new SearchAddon();
+  term.loadAddon(search);
   term.loadAddon(new WebLinksAddon((event, uri) => { if (linkClick(event)) host.openUrl(uri); }));
   term.registerLinkProvider(markdownLinkProvider(
     term,
@@ -113,7 +116,7 @@ function createTerminalView(tab) {
     (file, event) => { if (isClick(event)) openMarkdown(file, tab.id); },
   ));
 
-  const view = { element, term, started: 0, webgl: null };
+  const view = { element, term, search, started: 0, webgl: null };
   const setCwd = (cwd) => {
     if (!cwd || cwd === tab.cwd) return;
     tab.cwd = cwd;
@@ -325,7 +328,11 @@ function split(direction) {
   render();
 }
 
-function closeTab(tabId) {
+/**
+ * Closing a workspace's last tab leaves the workspace open with a new terminal,
+ * as on the Mac; Close Workspace passes `keepWorkspace: false`.
+ */
+function closeTab(tabId, { keepWorkspace = true } = {}) {
   const found = locate(tabId);
   if (!found) return;
   const { workspace, pane } = found;
@@ -339,6 +346,9 @@ function closeTab(tabId) {
     workspace.root = without(workspace.root, (leaf) => leaf === pane);
     if (workspace.root) {
       if (workspace.pane === pane.id) workspace.pane = panesOf(workspace.root)[0].id;
+    } else if (keepWorkspace) {
+      workspace.root = newPane(workspace.folder);
+      workspace.pane = workspace.root.id;
     } else {
       const position = workspaces.indexOf(workspace);
       const next = shown().find((w) => w !== workspace);
@@ -455,7 +465,7 @@ function drawToolbar() {
   forward.disabled = nextVisit(1) < 0;
   $('toolbar').replaceChildren(
     tool('sidebar', 'Show or hide the sidebar', toggleSidebar, 'Mod+Shift+B'), bell,
-    tool('plus', 'New workspace', showPicker, 'Mod+Shift+O'), back, forward,
+    tool('plus', 'Open a folder', showPicker), back, forward,
   );
   document.documentElement.style.setProperty('--toolbar', `${$('toolbar').offsetWidth}px`);
 }
@@ -490,9 +500,59 @@ function drawTabs(pane, bar) {
 }
 
 let renaming = null;
+// Workspaces whose terminals are folded away, and when you last arrived in one:
+// a click that switches workspace must not fold it too.
+const folded = new Set();
+let arrivedAt = 0;
+// The terminal last clicked in the sidebar, which Ctrl+Delete (Cmd+Delete on
+// the Mac) closes until the next key or click.
+let picked = null;
+
+/** A line under its workspace for each tab. Tabs on screen side by side are linked. */
+function drawLines(workspace) {
+  if (folded.has(workspace.id)) return [];
+  const panes = panesOf(workspace.root);
+  const onScreen = panes.length > 1 ? panes.map((pane) => pane.active) : [];
+  // As on the Mac, the tabs on screen come first, together, so their link is unbroken.
+  const all = panes.flatMap((pane) => pane.tabs);
+  const ordered = [...onScreen.map((id) => all.find((t) => t.id === id)), ...all.filter((t) => !onScreen.includes(t.id))];
+  return ordered.map((tab) => {
+    const at = onScreen.indexOf(tab.id);
+    const link = at < 0 ? '' : at === 0 ? ' link-start' : at === onScreen.length - 1 ? ' link-end' : ' link-middle';
+    const focused = workspace === current && tab.id === activeTab(focusedPane()).id;
+    const line = el('div', { className: `line${focused ? ' active' : ''}${tab.unread ? ' unread' : ''}${link}`, title: tab.file || tab.cwd || '' },
+      icon(tab.file ? 'document' : 'tab'), el('span', { textContent: titleOf(tab) }));
+    if (tab.unread) line.append(el('span', { className: 'badge', textContent: '1' }));
+    line.setAttribute('role', 'option');
+    line.dataset.tab = tab.id;
+    line.addEventListener('mousedown', (event) => { if (event.button === 0) event.preventDefault(); });
+    line.addEventListener('click', (event) => {
+      event.stopPropagation();
+      activate(tab.id);
+      picked = tab.id;
+    });
+    line.addEventListener('contextmenu', (event) => {
+      event.stopPropagation();
+      menu([['Close Tab', () => closeTab(tab.id)]]);
+    });
+    return line;
+  });
+}
+
+/** Closes the terminal picked in the sidebar, asking first if something runs in it. */
+async function closePicked() {
+  const tab = picked && locate(picked)?.tab;
+  picked = null;
+  if (!tab) return;
+  if (!tab.file && !shellTitle.test(tab.title || '')) {
+    if (!await host.confirm({ message: `Close "${titleOf(tab)}"?`, detail: 'Something is still running in this terminal.', ok: 'Close' })) return;
+  }
+  closeTab(tab.id);
+}
+
 function drawWorkspaces() {
   if (renaming && $('workspaces').querySelector('input')) return;
-  $('workspaces').replaceChildren(...workspaces.map((workspace, index) => {
+  $('workspaces').replaceChildren(...workspaces.flatMap((workspace, index) => {
     const tabs = tabsOf(workspace);
     const unread = tabs.filter((tab) => tab.unread);
     const name = el('div', { className: 'name' });
@@ -528,8 +588,15 @@ function drawWorkspaces() {
     item.setAttribute('role', 'option');
     item.setAttribute('aria-selected', String(workspace === current));
     item.addEventListener('click', (event) => {
-      if (close.contains(event.target)) closeWorkspace(workspace);
-      else if (event.target.tagName !== 'INPUT') selectWorkspace(workspace);
+      if (close.contains(event.target)) return closeWorkspace(workspace);
+      if (event.target.tagName === 'INPUT') return;
+      // Clicking the workspace you're in folds its list; clicking another goes there.
+      if (workspace !== current) arrivedAt = Date.now();
+      else if (Date.now() - arrivedAt > 500 && event.detail === 1) {
+        if (folded.has(workspace.id)) folded.delete(workspace.id); else folded.add(workspace.id);
+        drawWorkspaces();
+      }
+      selectWorkspace(workspace);
     });
     item.addEventListener('dblclick', () => rename(workspace));
     item.addEventListener('contextmenu', () => menu([
@@ -538,7 +605,7 @@ function drawWorkspaces() {
       null,
       ['Close Workspace', () => closeWorkspace(workspace)],
     ]));
-    return item;
+    return [item, ...drawLines(workspace)];
   }));
 }
 function rename(workspace) {
@@ -547,7 +614,7 @@ function rename(workspace) {
   drawWorkspaces();
 }
 function closeWorkspace(workspace) {
-  for (const tab of tabsOf(workspace)) closeTab(tab.id);
+  for (const tab of tabsOf(workspace)) closeTab(tab.id, { keepWorkspace: false });
 }
 
 async function refreshBranches() {
@@ -642,10 +709,21 @@ function drawChrome() {
   document.title = `${title} - ATC`;
 }
 
+// The pane zoomed to fill the workspace, until it is toggled or focus moves on.
+const zoomedPane = () => (shown().length === 1 && current.zoomed === current.pane && panesOf(current.root).length > 1
+  ? focusedPane() : null);
+function toggleSplitZoom() {
+  current.zoomed = zoomedPane() ? null : current.pane;
+  render();
+}
+
 function render() {
-  $('stage').replaceChildren(drawNode(shown().length > 1 ? beside : current.root));
+  if (current.zoomed !== current.pane) current.zoomed = null;
+  $('stage').replaceChildren(drawNode(shown().length > 1 ? beside : zoomedPane() || current.root));
+  $('stage').classList.toggle('zoomed', Boolean(zoomedPane()));
   drawChrome();
-  const visible = new Set(shown().flatMap((w) => panesOf(w.root)).map((p) => p.active));
+  const visible = new Set([...document.querySelectorAll('#stage .pane')]
+    .map((element) => activeTab(panesOf(ownerOf(element.dataset.id).root).find((p) => p.id === element.dataset.id)).id));
   for (const [id, view] of views) if (!visible.has(id)) view.hide();
   for (const id of visible) views.get(id)?.show();
   focusPane(current.pane);
@@ -659,7 +737,7 @@ function save() {
     const plain = (node) => (node.split
       ? { split: node.split, ratio: node.ratio, a: plain(node.a), b: plain(node.b) }
       : { id: node.id, active: node.active, tabs: node.tabs.map(({ id, cwd, file, title }) => ({ id, cwd, file, title: file ? title : 'Terminal' })) });
-    host.saveSession({ current: current.id, beside, workspaces: workspaces.map((w) => ({ ...w, branch: undefined, root: plain(w.root) })) });
+    host.saveSession({ current: current.id, beside, workspaces: workspaces.map((w) => ({ ...w, branch: undefined, zoomed: undefined, root: plain(w.root) })) });
   }, 200);
 }
 
@@ -736,7 +814,7 @@ async function showPicker() {
   const folders = await host.recent();
   openPicker('Open a recent folder', [
     ...folders.map(folderItem),
-    { name: 'Open another folder…', detail: keyName('Mod+Shift+N'), always: true, run: pickFolder },
+    { name: 'Open another folder…', detail: keyName('Mod+Shift+O'), always: true, run: pickFolder },
   ]);
 }
 async function showBesidePicker() {
@@ -771,6 +849,69 @@ $('picker').addEventListener('keydown', (event) => {
 });
 $('picker').addEventListener('click', (event) => { if (event.target === $('picker')) $('picker').close(); });
 $('picker').addEventListener('close', () => { if (!renaming) focusPane(current.pane); });
+/** A new workspace in the current one's folder, like Cmd+N on the Mac. */
+function newWorkspace() {
+  selectWorkspace(addWorkspace(startFolder(focusedPane())));
+}
+function cycleTab(step) {
+  const pane = focusedPane();
+  const index = pane.tabs.indexOf(activeTab(pane));
+  activate(pane.tabs[(index + step + pane.tabs.length) % pane.tabs.length].id);
+}
+function cycleWorkspace(step) {
+  if (!workspaces.length) return;
+  const index = workspaces.indexOf(current);
+  selectWorkspace(workspaces[(index + step + workspaces.length) % workspaces.length]);
+}
+function clearTerminal() {
+  focusedView()?.term?.clear();
+}
+
+// ---------- find ----------
+
+const MATCHES = { matchBackground: '#4090f755', matchBorder: '#4090f7', matchOverviewRuler: '#4090f7',
+  activeMatchBackground: '#f7c04088', activeMatchBorder: '#f7c040', activeMatchColorOverviewRuler: '#f7c040' };
+let findListener = null;
+function openFind() {
+  const view = focusedView();
+  if (!view?.search) return;
+  $('find').hidden = false;
+  const selection = view.term.getSelection();
+  if (selection && !selection.includes('\n')) $('find-input').value = selection;
+  $('find-input').select();
+  $('find-input').focus();
+  if ($('find-input').value) findStep(1, true);
+}
+function findStep(step, incremental = false) {
+  const view = focusedView();
+  const query = $('find-input').value;
+  if (!view?.search) return;
+  findListener?.dispose();
+  findListener = view.search.onDidChangeResults(({ resultIndex, resultCount }) => {
+    $('find-count').textContent = !query ? '' : resultCount ? `${resultIndex + 1} of ${resultCount}` : 'No results';
+  });
+  if (!query) { view.search.clearDecorations(); $('find-count').textContent = ''; return; }
+  const options = { decorations: MATCHES, incremental };
+  if (step > 0) view.search.findNext(query, options); else view.search.findPrevious(query, options);
+}
+function closeFind() {
+  if ($('find').hidden) return;
+  $('find').hidden = true;
+  findListener?.dispose();
+  findListener = null;
+  for (const view of views.values()) view.search?.clearDecorations();
+  focusPane(current.pane);
+}
+$('find-input').addEventListener('input', () => findStep(1, true));
+$('find-input').addEventListener('keydown', (event) => {
+  event.stopPropagation();
+  if (event.key === 'Enter' || event.key === 'F3') { event.preventDefault(); findStep(event.shiftKey ? -1 : 1); }
+  if (event.key === 'Escape') { event.preventDefault(); closeFind(); }
+});
+$('find-prev').addEventListener('click', () => findStep(-1));
+$('find-next').addEventListener('click', () => findStep(1));
+$('find-close').addEventListener('click', closeFind);
+for (const id of ['find-prev', 'find-next', 'find-close']) $(id).addEventListener('mousedown', (event) => event.preventDefault());
 async function pickFolder() {
   const folder = await host.pickFolder();
   if (folder) openFolder(folder);
@@ -778,16 +919,21 @@ async function pickFolder() {
 
 const COMMANDS = [
   ['Go to Workspace or Recent Folder…', 'Mod+P', showQuickOpen],
-  ['Open Recent Folder…', 'Mod+Shift+O', showPicker],
-  ['Open Folder…', 'Mod+Shift+N', pickFolder],
+  ['Open Recent Folder…', '', showPicker],
+  ['Open Folder…', 'Mod+Shift+O', pickFolder],
+  ['New Workspace', 'Mod+Shift+N', newWorkspace],
   ['New Tab', 'Mod+Shift+T', newTab],
+  ['Next Tab', 'Mod+Shift+]', () => cycleTab(1)],
+  ['Previous Tab', 'Mod+Shift+[', () => cycleTab(-1)],
   ['Close Tab', 'Mod+Shift+W', () => closeTab(activeTab(focusedPane()).id)],
   ['Split Right', 'Mod+Right', () => split('row')],
   ['Split Down', 'Mod+Shift+E', () => split('column')],
   ['Split Workspace…', '', showBesidePicker],
   ['Show Only This Workspace', '', showOnly],
-  ['Rename Workspace…', '', () => rename(current)],
-  ['Close Workspace', '', () => closeWorkspace(current)],
+  ['Next Workspace', isMac ? 'Mod+Ctrl+]' : 'Mod+Alt+]', () => cycleWorkspace(1)],
+  ['Previous Workspace', isMac ? 'Mod+Ctrl+[' : 'Mod+Alt+[', () => cycleWorkspace(-1)],
+  ['Rename Workspace…', 'Mod+Shift+R', () => rename(current)],
+  ['Close Workspace', 'Mod+Alt+W', () => closeWorkspace(current)],
   ['Go to Latest Alert', 'Mod+Shift+U', nextUnread],
   ['Back', 'Mod+[', () => travel(-1)],
   ['Forward', 'Mod+]', () => travel(1)],
@@ -795,6 +941,9 @@ const COMMANDS = [
   ['Zoom In', 'Mod+=', () => setZoom(zoom + 1)],
   ['Zoom Out', 'Mod+-', () => setZoom(zoom - 1)],
   ['Reset Zoom', 'Mod+0', () => setZoom(0)],
+  ['Clear Terminal', isMac ? 'Mod+K' : 'Mod+Shift+K', clearTerminal],
+  ['Find…', 'Mod+Shift+F', openFind],
+  ['Zoom Split', 'Mod+Shift+Enter', toggleSplitZoom],
 ];
 const showCommands = () => openPicker('Run a command', COMMANDS.map(([name, keys, run]) => ({ name, detail: keyName(keys), search: name, run })));
 
@@ -825,8 +974,15 @@ const withShift = {
   KeyW: () => closeTab(activeTab(focusedPane()).id),
   KeyD: () => split('row'),
   KeyE: () => split('column'),
-  KeyO: showPicker,
-  KeyN: pickFolder,
+  KeyO: pickFolder,
+  KeyN: newWorkspace,
+  KeyR: () => rename(current),
+  KeyK: clearTerminal,
+  KeyF: openFind,
+  Enter: toggleSplitZoom,
+  NumpadEnter: toggleSplitZoom,
+  BracketLeft: () => cycleTab(-1),
+  BracketRight: () => cycleTab(1),
   KeyB: toggleSidebar,
   KeyP: showCommands,
   KeyU: nextUnread,
@@ -845,8 +1001,16 @@ window.addEventListener('keydown', (event) => {
 window.addEventListener('keyup', hideHints, true);
 window.addEventListener('blur', hideHints);
 
+window.addEventListener('mousedown', () => { picked = null; }, true);
 window.addEventListener('keydown', (event) => {
-  if ($('picker').open || event.target.closest?.('#workspaces input')) return;
+  if ($('picker').open || event.target.closest?.('#workspaces input, #find')) return;
+  const pickedKey = isMac ? event.metaKey && event.code === 'Backspace' : event.ctrlKey && event.code === 'Delete';
+  if (picked && pickedKey && !event.shiftKey && !event.altKey) {
+    event.preventDefault();
+    event.stopPropagation();
+    return closePicked();
+  }
+  if (!['Control', 'Meta', 'Shift', 'Alt'].includes(event.key)) picked = null;
   const run = (action) => {
     event.preventDefault();
     event.stopPropagation();
@@ -870,6 +1034,16 @@ window.addEventListener('keydown', (event) => {
     if (event.shiftKey && event.code === 'KeyV' && focusedView()?.toggleSource) return run(focusedView().toggleSource);
     if (event.shiftKey && withShift[event.code]) return run(withShift[event.code]);
   }
+  // Ctrl+Tab / Ctrl+Shift+Tab cycle tabs on both platforms, as in the Mac app.
+  if (event.code === 'Tab' && event.ctrlKey && !event.metaKey && !event.altKey) return run(() => cycleTab(event.shiftKey ? -1 : 1));
+  // Mac Cmd+Ctrl+[ / ] (Ctrl+Alt on Windows) step through workspaces.
+  const workspaceStep = isMac ? event.metaKey && event.ctrlKey : event.ctrlKey && event.altKey && !event.metaKey;
+  if (workspaceStep && !event.shiftKey && event.code === 'BracketLeft') return run(() => cycleWorkspace(-1));
+  if (workspaceStep && !event.shiftKey && event.code === 'BracketRight') return run(() => cycleWorkspace(1));
+  if (plainMod && isMac && event.code === 'KeyK') return run(clearTerminal);
+  if (mod(event) && event.altKey && !event.shiftKey && event.code === 'KeyW') return run(() => closeWorkspace(current));
+  if (event.code === 'Escape' && !$('find').hidden) return run(closeFind);
+  if (event.code === 'F3' && !$('find').hidden) return run(() => findStep(event.shiftKey ? -1 : 1));
   if (plainMod && event.code === 'ArrowRight') return run(() => split('row'));
   if (plainMod && event.code === 'KeyP') return run(showQuickOpen);
   if (plainMod && event.code === 'BracketLeft') return run(() => travel(-1));
