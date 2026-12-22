@@ -118,8 +118,9 @@ public final class WorkstreamStore {
 
     private func performStart() async {
         if let persistence {
-            revision = (try? await persistence.loadRevision()) ?? 0
-            if let loaded = try? await persistence.loadLatest(limit: min(initialLoadLimit, ringCapacity)) {
+            let startup = try? await persistence.loadStartup(limit: min(initialLoadLimit, ringCapacity))
+            revision = startup?.revision ?? 0
+            if let loaded = startup?.items {
                 items = loaded.map(normalizedWorkstreamItem)
                 if let page = try? await persistence.loadPage(limit: min(initialLoadLimit, ringCapacity)) {
                     hasMorePersistedItems = page.hasMoreBefore
