@@ -15,10 +15,9 @@ struct CmuxTopProcessReader: CmuxTopProcessReading {
         // No cross-census scope cache: exec can change argv/environment without
         // changing the PID's birth timestamp. In particular, absence cannot be
         // cached across authoritative restore scans.
-        guard case .resolved(let value) = CmuxTopProcessSnapshot.cmuxScopeProbe(
-            for: pid, expectedCacheKey: key
-        ) else { return nil }
-        return value
+        // Enrichment checks the PID's identity after this read, so the read
+        // skips the probe's own identity checks.
+        CmuxTopProcessSnapshot.cmuxScopeRead(for: pid)
     }
     func matches(pid: Int, key: CmuxTopProcessScopeCacheKey) -> Bool {
         CmuxTopProcessSnapshot.processMatchesKey(pid, key)

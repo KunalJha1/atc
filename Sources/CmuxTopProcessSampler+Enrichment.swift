@@ -28,10 +28,9 @@ extension CmuxTopProcessSampler {
                 continue
             }
             let key = CmuxTopProcessSnapshot.scopeCacheKey(from: bsd)
-            guard !readsIdentitySensitiveData || reader.matches(pid: pid, key: key) else {
-                if !reader.processHasExited(pid: pid) { missingCount += 1 }
-                continue
-            }
+            // Identity is checked once, after the reads below: a PID reused
+            // before or during them fails that check the same way, and each
+            // check is a per-process sysctl.
             let name = missing.contains(.details)
                 ? reader.processName(pid: pid, fallback: process.name) : process.name
             let path = missing.contains(.details) ? reader.processPath(pid: pid) : process.path
