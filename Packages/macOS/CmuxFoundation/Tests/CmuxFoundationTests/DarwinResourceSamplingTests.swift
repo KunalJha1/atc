@@ -105,6 +105,45 @@ struct DarwinResourceSamplingTests {
         #expect(unlisted.processes.isEmpty)
     }
 
+    @Test("Protected processes share one public topology read per enumeration")
+    func protectedProcessesShareOneTopologyRead() {
+        var topologyReads = 0
+        let listing = DarwinProcessEnumerator(
+            listPIDs: { pointer, _ in
+                guard let pointer else { return 3 }
+                let pids = pointer.assumingMemoryBound(to: pid_t.self)
+                for index in 0..<3 { pids[index] = pid_t(50 + index) }
+                return 3
+            },
+            readProcess: { _ in nil },
+            readPublicTopology: {
+                topologyReads += 1
+                return Dictionary(uniqueKeysWithValues: (50..<53).map { pid in
+                    var info = proc_bsdinfo()
+                    info.pbi_pid = UInt32(pid)
+                    info.pbi_ppid = 1
+                    return (pid_t(pid), info)
+                })
+            },
+            processHasExited: { _ in false }
+        ).capture()
+        #expect(topologyReads == 1)
+        #expect(listing.isComplete)
+        #expect(listing.processes.map(\.pbi_pid) == [50, 51, 52])
+    }
+
+    @Test("The public topology table matches the per-process fallback")
+    func publicTopologyMatchesPerProcessFallback() throws {
+        let reader = DarwinProcessInfoReader()
+        let table = reader.publicTopology()
+        let own = try #require(table[getpid()])
+        let single = try #require(reader.fallbackBSDInfo(getpid()))
+        #expect(own.pbi_ppid == single.pbi_ppid)
+        #expect(own.pbi_start_tvsec == single.pbi_start_tvsec)
+        #expect(own.pbi_start_tvusec == single.pbi_start_tvusec)
+        #expect(table.count > 10)
+    }
+
     @Test("Topology fallback preserves kernel parent and process generation")
     func publicTopologyFallbackRetainsIdentity() throws {
         let info = try #require(DarwinProcessInfoReader().fallbackBSDInfo(getpid()))
