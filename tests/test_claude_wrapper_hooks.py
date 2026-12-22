@@ -152,8 +152,6 @@ def generated_claude_hook_settings() -> str:
             hook["asyncRewake"] = True
         return {"matcher": matcher, "hooks": [hook]}
 
-    inbox_wait = direct(f"{direct_cli} hooks claude inbox-wait", 86400, asynchronous=True, async_rewake=True)
-
     def queued(subcommand: str, *, matcher: str = "") -> dict:
         return direct(
             spool_producer_command(
@@ -166,14 +164,13 @@ def generated_claude_hook_settings() -> str:
         )
 
     hooks = {
-        "SessionStart": [queued("session-start"), inbox_wait],
+        "SessionStart": [queued("session-start")],
         "Stop": [
             queued("stop"),
             queued("feed"),
             direct(f"{direct_cli} hooks claude auto-name", 120, asynchronous=True),
-            inbox_wait,
         ],
-        "StopFailure": [queued("stop"), inbox_wait],
+        "StopFailure": [queued("stop")],
         "SubagentStop": [queued("feed")],
         "SessionEnd": [queued("session-end")],
         "Notification": [queued("notification")],

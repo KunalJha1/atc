@@ -184,18 +184,12 @@ struct CLIClaudeHookTimeoutRegressionTests {
             timeout: 120,
             isAsync: true
         )
-        // Agent messages: a background wake hook after every start and stop,
-        // and a synchronous prompt hook that fails open to `{}`.
-        for event in ["SessionStart", "Stop", "StopFailure"] {
-            try expectDirectHook(
-                hooks,
-                event: event,
-                command: #""${CMUX_CLAUDE_HOOK_CMUX_BIN:-cmux}" hooks claude inbox-wait"#,
-                timeout: 86_400,
-                isAsync: true,
-                isAsyncRewake: true
-            )
-        }
+        // Agent messages arrive with the next prompt only: no hook waits in the
+        // background for them, since each wait held a whole CLI process per chat.
+        let commands = hooks.values.compactMap { $0 as? [[String: Any]] }.joined()
+            .compactMap { $0["hooks"] as? [[String: Any]] }.joined()
+            .compactMap { $0["command"] as? String }
+        #expect(!commands.contains { $0.contains("inbox-wait") })
         try expectDirectHook(
             hooks,
             event: "UserPromptSubmit",
