@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate compile-time Claude launch environment policy for every consumer."""
+"""Generate compile-time Claude launch environment policy for the app and the wrapper."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ SCRIPT_PATH = Path(__file__).resolve()
 REPO_ROOT = SCRIPT_PATH.parent.parent
 MANIFEST_PATH = SCRIPT_PATH.with_name("claude-launch-environment-policy.json")
 SWIFT_PATH = REPO_ROOT / "Packages/macOS/CMUXAgentLaunch/Sources/CMUXAgentLaunch/ClaudeSessionEnvironmentPolicy+Generated.swift"
-TYPESCRIPT_PATH = REPO_ROOT / "agent-chat/adapters/claude-environment-policy.generated.ts"
 WRAPPER_PATH = REPO_ROOT / "Resources/bin/cmux-claude-wrapper"
 WRAPPER_BEGIN = "    # BEGIN GENERATED CLAUDE LAUNCH ENVIRONMENT POLICY"
 WRAPPER_END = "    # END GENERATED CLAUDE LAUNCH ENVIRONMENT POLICY"
@@ -108,7 +107,6 @@ def generated_outputs(manifest: Dict[str, List[str]]) -> Dict[Path, str]:
     wrapper = WRAPPER_PATH.read_text(encoding="utf-8")
     return {
         SWIFT_PATH: render_swift(manifest),
-        TYPESCRIPT_PATH: render_typescript(manifest),
         WRAPPER_PATH: render_wrapper(wrapper, manifest),
     }
 

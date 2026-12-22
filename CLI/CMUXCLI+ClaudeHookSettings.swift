@@ -43,20 +43,10 @@ extension CMUXCLI {
         ])
         // Agent messages (`cmux agent message`) reach Claude through hooks,
         // never through the terminal, so they cannot land in a draft. The
-        // wait hook runs in the background after every start and stop and
-        // wakes an idle session by exiting 2 (`asyncRewake`; `async` keeps a
-        // Claude Code without `asyncRewake` from blocking on it); the prompt
-        // hook attaches anything still queued when the human submits first.
-        // The drain must never exit 2, which would erase the human's prompt.
-        let inboxWait = Self.claudeHookGroup(
-            command: "\(hookCLI) hooks claude inbox-wait",
-            timeout: Self.claudeInboxWaitTimeoutSeconds,
-            isAsync: true,
-            isAsyncRewake: true
-        )
-        hooks["SessionStart", default: []].append(inboxWait)
-        hooks["Stop", default: []].append(inboxWait)
-        hooks["StopFailure", default: []].append(inboxWait)
+        // prompt hook attaches anything queued when the human submits. ATC
+        // registers no background wait hook to wake an idle session: each one
+        // held a whole CLI process for every open chat. The drain must never
+        // exit 2, which would erase the human's prompt.
         hooks["UserPromptSubmit", default: []].append(Self.claudeHookGroup(
             command: "\(hookCLI) hooks claude inbox-drain 2>/dev/null || echo '{}'",
             timeout: 5
@@ -123,7 +113,6 @@ extension CMUXCLI {
 
     /// Claude doesn't enforce timeouts on background hooks; this bounds the
     /// wait hook anyway if a future version does.
-    static let claudeInboxWaitTimeoutSeconds = 86_400
 
     private static func claudeHookGroup(
         matcher: String = "",
