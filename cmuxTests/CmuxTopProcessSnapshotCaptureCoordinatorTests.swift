@@ -64,6 +64,8 @@ struct CmuxTopProcessSnapshotCaptureCoordinatorTests {
         #expect(counts.enumerations == 1)
         #expect(counts.bsd == 4096 && counts.task == 4096 && counts.rusage == 4096)
         #expect(counts.paths == 4096 && counts.scope == 4096)
+        // One identity check per process, after its reads.
+        #expect(counts.identity == 4096)
         #expect(value.processesByPID.count == 4096)
         // Keep the measured baseline records alive until after both allocator samples.
         withExtendedLifetime(baseline) {}

@@ -62,6 +62,22 @@ extension CmuxTopProcessSnapshot {
         return .resolved(cmuxScope(fromKernProcArgs: Array(buffer.prefix(Int(size)))))
     }
 
+    /// The scope from one read of the process's arguments and environment,
+    /// without identity checks: for callers that check identity after reading.
+    static func cmuxScopeRead(for pid: Int) -> CmuxTopProcessScope? {
+        guard pid > 0, pid <= Int(Int32.max) else { return nil }
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, Int32(pid)]
+        var size: size_t = 0
+        guard sysctl(&mib, u_int(mib.count), nil, &size, nil, 0) == 0,
+              size > MemoryLayout<Int32>.size else { return nil }
+        var buffer = [UInt8](repeating: 0, count: size)
+        let success = buffer.withUnsafeMutableBytes { rawBuffer in
+            sysctl(&mib, u_int(mib.count), rawBuffer.baseAddress, &size, nil, 0) == 0
+        }
+        guard success else { return nil }
+        return cmuxScope(fromKernProcArgs: Array(buffer.prefix(Int(size))))
+    }
+
     // True when `pid` is still the same process (same start time) as the key.
     static func processMatchesKey(
         _ pid: Int,
