@@ -258,7 +258,10 @@ final class CmuxEventBus: @unchecked Sendable {
     static let defaultHeartbeatIntervalSeconds: TimeInterval = 15
     static let defaultRetainedEventLimit = 4_096
     static let defaultMaxEventLineBytes = 16 * 1024
-    static let defaultMaxEventLogBytes: UInt64 = 16 * 1024 * 1024
+    /// Each launch parses both log files to restore the replay window, so they
+    /// stay near that window's size: about 4,096 events of ~1 KiB. At 16 MiB
+    /// apiece the restore parsed 27,700 events, 9.6 s and 166 MB, to keep 4,096.
+    static let defaultMaxEventLogBytes: UInt64 = 2 * 1024 * 1024
     static let defaultMaxPendingEventLogLines = CmuxEventLogWriter.defaultMaxPendingLines
     static let defaultMaxPendingEventsPerSubscription = 1_024
     static let maxSanitizedStringBytes = 8 * 1024
