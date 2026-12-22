@@ -1,111 +1,78 @@
-# cmux agent notes
+# ATC agent notes
 
-Keep repo-wide decisions here; procedures belong in [CONTRIBUTING.md](CONTRIBUTING.md),
-[area instructions](#area-instructions) and [task skills](skills/README.md).
-Read the matching skill before changing an area, then only the references needed.
+ATC is Kunal's terminal for running many coding agents at once: a stripped-down fork of
+[cmux](https://github.com/manaflow-ai/cmux) for Mac, plus its own Windows app. The
+[README](README.md) says what it does for the people who use it; this file is for the
+agents that change it.
 
-**Manaflow AI team members and their agents:** read the private [cmuxterm-hq CLAUDE.md](https://github.com/manaflow-ai/cmuxterm-hq/blob/main/CLAUDE.md) and [AGENTS.md](https://github.com/manaflow-ai/cmuxterm-hq/blob/main/AGENTS.md) before fleet or CI work. They are the entry point for fleet builds, CI routing, agent coordination, and landing rules. Start fleet work at [Fleet and CI: start here](https://github.com/manaflow-ai/cmuxterm-hq/blob/main/build-fleet/FLEET-AND-CI.md). External contributors can ignore this block; those links return 404 for them.
+## Where things are
 
-## Verification and isolation
+| Path | What it is |
+| :--- | :--- |
+| `kunal/` | Everything ATC adds on top of cmux: build and install scripts, settings, the sidebar, the Windows app. [kunal/README.md](kunal/README.md) lists each piece. |
+| `kunal/sidebars/atc.js` | The sidebar. Its test is `kunal/sidebars/test/sidebar.mjs`. |
+| `kunal/desktop/` | The Windows app (Electron). |
+| `Sources/`, `CLI/`, `Packages/macOS/`, `Packages/Shared/` | The Mac app and its `cmux` command, from cmux. |
+| `Resources/bin/cmux-claude-wrapper` | Starts Claude Code inside ATC with its hooks. |
+| `markdown-editor/` | The editor that renders and edits `.md` files. |
+| `ghostty/`, `vendor/` | Submodules the app is built on. |
 
-- Before committing, setup or a native build, [choose scoped verification](skills/cmux-testing/references/local-vs-ci-validation.md).
-  Start with `python3 scripts/verify-local.py`; docs and portable tooling need no app build.
-  Run repository commands only in a [trusted checkout](docs/contributor-verification.md#trust-boundary),
-  including `verify-local.py --help`, `--list` and `--repo`. Push does not run checks for you.
-- Use [CONTRIBUTING.md](CONTRIBUTING.md#getting-started) for setup. Outside cmuxterm-hq-created
-  checkouts, set `CMUX_DEV_BACKEND_MODE=local` for dev builds. Follow [tagged builds](skills/cmux-dev-workflow/references/tagged-builds.md)
-  for commands and cache reuse; team fleet tasks start at
-  [Fleet and CI: start here](https://github.com/manaflow-ai/cmuxterm-hq/blob/main/build-fleet/FLEET-AND-CI.md).
-  Never use bare `xcodebuild` or an untagged `cmux DEV.app`. Clean up only your own tags.
-- A same-repo app PR gets a fleet dogfood build and link comment only while it has the
-  `dev-build` label. Add it when someone will dogfood the PR, not by default; under load
-  the fleet builds the newest push, and the comment says how to build a skipped commit.
-- Never quit, kill, relaunch, replace or launch-profile the user's running cmux
-  (`/Applications/cmux.app`, `com.cmuxterm.app`), including through a Release build or
-  another bundle with that ID. Never set `CMUX_ALLOW_REPLACING_RUNNING_CMUX`; only the
-  user may. Reproduce in a tagged build and attach profiling to its PID.
-- Dogfood through `CMUX_TAG=<tag> scripts/cmux-debug-cli.sh`, never `/tmp/cmux-cli`.
-  Never report raw `.app` paths or `file://` URLs.
-- App-linked code (`Sources/`, `CLI/`, `TunnelExtension/` and their packages) must
-  remain [Swift 6.0 compatible](skills/cmux-architecture/references/swift-6-0-compatibility.md).
+Work lands on `kunal/setup`, the default branch. The repository starts from one snapshot
+of cmux; to take a newer cmux, replay ATC's commits on it as
+[kunal/README.md](kunal/README.md#updating-from-cmux) describes, never merge.
 
-## Area instructions
+## Never touch the running ATC
 
-Read these before working in their scope; nested files may not load automatically:
+The ATC in `/Applications/ATC.app` (bundle `com.cmuxterm.app.staging.atc`) holds the
+user's live agents, and this session most likely runs inside it. Never quit, kill,
+relaunch or replace it: quitting it ends your own session. `kunal/build.sh` builds the
+new app, then waits for the user to quit ATC before swapping it in. Start it with
+`nohup` so it survives that quit, and tell the user when it says it is ready.
 
-- `ios/` or `Packages/iOS/`: [ios/AGENTS.md](ios/AGENTS.md).
-- `web/` or any cmux Cloud database work: [web/AGENTS.md](web/AGENTS.md).
-- `cmux-tui/`: [cmux-tui/AGENTS.md](cmux-tui/AGENTS.md).
+The same goes for the stock cmux (`/Applications/cmux.app`, `com.cmuxterm.app`) if it is
+installed.
 
-## Contributions and publication
+## Build and verify
 
-Before fixing a bug or adding a feature, search open upstream PRs by symptom or
-issue number. Prefer landing an outside contributor's existing PR; push fixups
-only when maintainer edits are allowed, and explain the changes. If using their
-approach in your own PR, credit them in every such commit with `Co-authored-by`
-using their commit email, link your PR from theirs and thank them. Let a human
-close it; never close an outside PR without a human-written explanation.
+Pick the checks that cover what you changed, run them, and say what you ran:
 
-The server directories listed in [LICENSE](LICENSE) (`web/`, `workers/ci-artifacts/`,
-`workers/iroh-v2/`, `workers/presence/`, `services/iroh-relay-minter/`,
-`cmux-tui/relays/cloudflare-do/`) use the Business Source License, which needs
-every outside author's CLA grant. Do not merge a PR that changes those
-directories while CLA Assistant is red, and do not copy an outside
-contributor's work there under a `Co-authored-by` trailer unless that person
-has signed the CLA. Keep code that ships in the macOS or iOS app out of those
-directories.
+| Changed | Run |
+| :--- | :--- |
+| The sidebar | `node kunal/sidebars/test/sidebar.mjs` |
+| A Swift package | `swift test` in that package, filtered to the suite you touched |
+| App or CLI Swift | `kunal/build.sh --dev --build-only`, a compile check that installs nothing |
+| The Claude wrapper | `python3 tests/test_claude_wrapper_hooks.py` |
+| The Markdown editor | `npm run typecheck && npm test` in `markdown-editor/` |
+| The Windows app | `npm test` in `kunal/desktop/` |
+| Anything the Mac release ships | `kunal/build.sh --package <zip>`, the full release build without installing |
 
-Read [STYLE.md](STYLE.md) before drafting or revising issues, PR descriptions,
-RFCs or progress updates. Fill the PR's `## Changelog` section with one
-`Added`/`Changed`/`Fixed`/`Removed` line for user-visible changes, otherwise `none`.
-Do not edit `CHANGELOG.md` in feature PRs; release tooling owns it.
+- `kunal/build.sh --dev` makes a separate dev copy, `cmux DEV kunal`. Its `--launch`
+  needs team credentials this fork doesn't have, so open the built app yourself, then
+  drive it with `CMUX_TAG=kunal scripts/cmux-debug-cli.sh`.
+- A full build takes 30 minutes or more. Run it in the background and check its log.
+- Use the `cmux-capture` skill to see the app: `scripts/cmux-debug-cli.sh shot` takes a
+  screenshot of the dev copy without touching the user's ATC.
+- For a bug fix, write the failing test first and show it failing, then fixed.
 
-## CI, review and merge
+## Rules for the code
 
-- Commit the failing behavioral regression before its fix; record the same
-  focused command's red and green results ([testing policy](skills/cmux-testing/SKILL.md#reproduce-and-repair)).
-  A bug-fix PR body names that command, its failure on the base and its pass on the head,
-  then an `### Observed / Not run` section: what you ran and saw, then what you only read
-  or didn't run. `gh-merge-green` warns when a fix PR lacks it; it does not block.
-- Check executed tests on the current SHA; green skipped jobs do not establish coverage.
-  Add `full-ci` only for a user-requested or agreed broad validation plan,
-  naming the extra lanes and why ([CI coverage](skills/cmux-testing/references/pr-ci-coverage.md)).
-- Keep branches current locally with `scripts/merge-main.sh`; follow
-  [the merge-main guide](docs/ci/merge-main.md) and never force-push over its merge.
-- `gh pr merge` saying "base branch policy prohibits the merge" means the token lacks the `workflow`
-  scope or GitHub timed out, not a rule: run `gh auth refresh -h github.com -s workflow`, or merge with
-  `gh api -X PUT repos/OWNER/REPO/pulls/N/merge -f merge_method=squash -f sha=SHA`, which names the cause. Never `--admin`.
-- Before opening a PR and before merging, check it against [REVIEW.md](REVIEW.md) (draft),
-  the mistakes our review history keeps catching.
-- A PR merges when an independent [review subagent](skills/cmux-review/SKILL.md) passes its
-  head and it causes no red of its own; base reds, flakes and pending checks don't hold it, and
-  no person approves it. Merge with `gh-merge-green`; [merge freezes](docs/ci/merge-freeze.md)
-  still hold. A stuck, irrelevant or known red check is not a reason to stop: waive it with
-  `--override "<reason>"`, which posts the reason on the PR ([exact-head merging](docs/ci-runners.md#exact-head-merging)).
-  First pass, dogfood, red base and receipts: [dogfood and merge](skills/cmux-review/references/dogfood-and-merge.md).
-  Notify with `cmux notify` when a socket is available.
+- App-linked Swift (`Sources/`, `CLI/` and their packages) must stay
+  [Swift 6.0 compatible](skills/cmux-architecture/references/swift-6-0-compatibility.md).
+- User-facing text goes through `Resources/Localizable.xcstrings`; see the
+  `cmux-localization` skill.
+- A Claude hook belongs in both `CLI/CMUXCLI+ClaudeHookSettings.swift` and the standard
+  copy in `Resources/bin/cmux-claude-wrapper`; the wrapper tests check that they match.
+- Don't bring back the parts of cmux that ATC removed: the account, cloud, iOS, website,
+  update and upgrade extras.
+- Keep files small and in the folder they belong to; read the matching skill in
+  [skills/](skills/README.md) before changing an area.
 
-## Implementation rules by task
+## Shipping
 
-Use these existing owners instead of duplicating their checklists here:
+Branch from `kunal/setup`, open a pull request into it, and merge it once the checks
+above pass. A push that changes `kunal/desktop/` builds, tests and publishes the Windows
+installer. The Mac release is the manual **Mac app** workflow, with **publish** on to
+update `mac-latest`.
 
-| Touching | Read before editing |
-| --- | --- |
-| Typing paths, SwiftUI list/store boundaries, rendering, find layering, UTTypes or OS-specific bugs | [cmux-debugging](skills/cmux-debugging/SKILL.md) |
-| Packages, workspace groups, lockfiles or feature flags | [cmux-architecture](skills/cmux-architecture/SKILL.md) |
-| Submodules or GhosttyKit | [cmux-ghostty](skills/cmux-ghostty/SKILL.md) |
-| User-facing strings, docs or help | [cmux-localization](skills/cmux-localization/SKILL.md); report the localization audit |
-| New cmux shortcuts | [cmux-keyboard-shortcuts](skills/cmux-keyboard-shortcuts/SKILL.md) |
-| Tests or target wiring | [cmux-testing](skills/cmux-testing/SKILL.md); run `scripts/sync-test-wiring` after adding, renaming or deleting a `cmuxTests/` file |
-| Multiple entrypoints or a bug that tests previously missed | [cmux-shared-behavior](skills/cmux-shared-behavior/SKILL.md); share action/mutation paths, verify every entrypoint, and cover the missed repro |
-
-## Remote CLI relay
-
-For v2 socket methods and remote CLI changes, read [relay authorization](skills/cmux-socket-policy/references/remote-relay-authorization.md).
-`RemoteRelayCommandPolicy` defaults to deny. Allowlist only for a needed remote
-flow, scoped to the session's objects; command-bearing params stay denied on
-every method. The PR must analyze local command/content
-execution, access to unowned objects and local-state exposure, and include the
-required policy tests and ID scoping. Unsafe local effects must be redesigned.
-Never allowlist terminal spawn/respawn without live verification that it executes
-on the remote host. An allowlist addition without this analysis blocks review.
+Write commit messages, pull requests and docs in plain, short sentences; see
+[STYLE.md](STYLE.md).
