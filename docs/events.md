@@ -182,7 +182,7 @@ successfully processed.
 
 The durable event log is bounded too. cmux writes current events to
 `~/.cmuxterm/events.jsonl`, rotates the previous file to
-`~/.cmuxterm/events.jsonl.1`, and caps each file at 16 MiB. Disk writes are
+`~/.cmuxterm/events.jsonl.1`, and caps each file at 2 MiB, about the size of the replay buffer. Disk writes are
 batched behind a bounded 1,024-line queue. Under sustained disk backpressure,
 cmux drops the oldest pending disk-only lines and keeps the live socket stream
 and in-memory replay buffer moving. Clients can read those files for recent
