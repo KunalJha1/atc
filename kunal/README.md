@@ -102,6 +102,8 @@ The sidebar lists every workspace with its terminals, what each agent is doing, 
 - Split workspaces stay together in the list, linked by a line, and move as one. A pinned workspace stays with the pinned ones, and a group keeps its own.
 - Terminals split side by side inside a workspace are linked the same way: the ones on screen are listed together under the workspace, joined by a line.
 - Colors come from the status Claude keeps in `~/.claude/sessions`, so background chats count too.
+- On Windows, ATC finds the terminal a chat runs in from Windows' list of processes, so a new chat's robot can take a few seconds to appear.
+- `Ctrl`-click (`Cmd`-click on the Mac) or `Shift`-click picks several workspaces; the right-click menu then groups, copies or closes them together.
 - Claude doesn't always say which subagent finished. With several running, ATC may mark the oldest as done: the count is right, the name may not be.
 - `Cmd+Delete` (`Ctrl+Delete` on Windows) closes a terminal only right after you click one in the sidebar. Once you type or click elsewhere, it deletes the line you are typing, as usual.
 

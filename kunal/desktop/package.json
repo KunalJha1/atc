@@ -1,7 +1,7 @@
 {
   "name": "atc",
   "productName": "ATC",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Cross-platform terminal workspace for running coding agents",
   "author": "KunalJha1",

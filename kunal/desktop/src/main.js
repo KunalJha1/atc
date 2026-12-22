@@ -192,6 +192,185 @@ ipcMain.handle('term:cwd', async (_event, id) => {
   return cwd;
 });
 
+// ---------- agents ----------
+// What each Claude Code chat is doing, from the files it keeps in ~/.claude,
+// as the Mac app reads them. A chat belongs to the terminal whose shell
+// started it.
+
+const claudeDir = () => process.env.ATC_CLAUDE_DIR || path.join(os.homedir(), '.claude');
+const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+const isAlive = (pid) => {
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
+};
+// A subagent that stopped writing this long ago, unfinished, has died with its chat.
+const STALE_MS = 15 * 60 * 1000;
+// A finished subagent is listed this long.
+const FINISHED_MS = 60 * 1000;
+
+let processTable = new Map(); // pid -> parent pid
+let tableAt = 0;
+let tableReading = null;
+function readProcessTable() {
+  tableReading ??= new Promise((resolve) => {
+    const done = (stdout) => {
+      const table = new Map();
+      for (const line of String(stdout || '').split(/\r?\n/)) {
+        const [pid, parent] = line.trim().split(/\s+/).map(Number);
+        if (pid) table.set(pid, parent);
+      }
+      processTable = table;
+      tableAt = Date.now();
+      tableReading = null;
+      resolve();
+    };
+    if (isWin) {
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+        'Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }'],
+      { windowsHide: true, timeout: 15000 }, (_error, stdout) => done(stdout));
+    } else {
+      execFile('ps', ['-A', '-o', 'pid=,ppid='], { timeout: 5000 }, (_error, stdout) => done(stdout));
+    }
+  });
+  return tableReading;
+}
+const chatTerminal = new Map(); // chat pid -> terminal id, or null when it is in none of ours
+function terminalOfPid(pid) {
+  const shells = new Map([...terminals].map(([id, t]) => [t.proc.pid, id]));
+  for (let at = pid, hops = 0; at && hops < 64; at = processTable.get(at), hops++) {
+    if (shells.has(at)) return shells.get(at);
+  }
+  return null;
+}
+
+// Where a chat's transcript folder is, found once.
+const sessionFolders = new Map();
+function sessionFolder(sessionId) {
+  if (sessionFolders.has(sessionId)) return sessionFolders.get(sessionId);
+  const projects = path.join(claudeDir(), 'projects');
+  let found = null;
+  try {
+    for (const project of fs.readdirSync(projects)) {
+      const folder = path.join(projects, project, sessionId);
+      if (isDirectory(folder)) { found = folder; break; }
+    }
+  } catch { /* no projects yet */ }
+  if (found) sessionFolders.set(sessionId, found);
+  return found;
+}
+
+const startedAt = new Map(); // subagent record -> when its first line was written
+function firstStamp(file, fallback) {
+  if (startedAt.has(file)) return startedAt.get(file);
+  let stamp = fallback;
+  try {
+    const head = Buffer.alloc(4096);
+    const fd = fs.openSync(file, 'r');
+    const read = fs.readSync(fd, head, 0, head.length, 0);
+    fs.closeSync(fd);
+    const time = Date.parse(JSON.parse(head.subarray(0, read).toString().split('\n')[0]).timestamp);
+    if (time) stamp = time;
+  } catch { /* use the fallback */ }
+  startedAt.set(file, stamp);
+  return stamp;
+}
+
+/** The subagents a chat started, from the records Claude keeps beside its transcript. */
+function subagentsOf(sessionId, alive) {
+  const folder = sessionFolder(sessionId);
+  if (!folder) return [];
+  const dir = path.join(folder, 'subagents');
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((name) => name.endsWith('.meta.json')); } catch { return []; }
+  const now = Date.now();
+  const list = [];
+  for (const name of names) {
+    const file = path.join(dir, name.slice(0, -'.meta.json'.length) + '.jsonl');
+    let changed;
+    try { changed = fs.statSync(file).mtimeMs; } catch { continue; }
+    if (now - changed > STALE_MS) continue;
+    const meta = readJson(path.join(dir, name)) || {};
+    const finished = Boolean(meta.finished);
+    if (!finished && !alive) continue;
+    if (finished && now - changed > FINISHED_MS) continue;
+    list.push({ id: name, label: meta.description || meta.name || 'Subagent', file, running: !finished,
+      started: firstStamp(file, changed), ended: finished ? changed : null });
+  }
+  return list;
+}
+
+const SIDEBAR_STATUS = { busy: 'working', shell: 'working', idle: 'idle', waiting: 'needs_input' };
+async function agents() {
+  const dir = path.join(claudeDir(), 'sessions');
+  let files = [];
+  try { files = fs.readdirSync(dir).filter((name) => name.endsWith('.json')); } catch { return {}; }
+  const chats = [];
+  for (const name of files) {
+    const entry = readJson(path.join(dir, name));
+    if (!entry || !Number.isInteger(entry.pid) || typeof entry.sessionId !== 'string' || !isAlive(entry.pid)) continue;
+    chats.push(entry);
+  }
+  // Ask the system for its processes only when a chat is new to us.
+  if (chats.some((c) => !chatTerminal.has(c.pid) || chatTerminal.get(c.pid) === null) && Date.now() - tableAt > 3000) {
+    await readProcessTable();
+    for (const c of chats) chatTerminal.set(c.pid, terminalOfPid(c.pid));
+  }
+  for (const pid of chatTerminal.keys()) if (!chats.some((c) => c.pid === pid)) chatTerminal.delete(pid);
+
+  const result = {};
+  for (const own of chats) {
+    const terminal = chatTerminal.get(own.pid);
+    if (!terminal) continue;
+    // A terminal showing a background chat reports for that chat.
+    const chat = (own.parkedJobId && chats.find((c) => c.jobId === own.parkedJobId)) || own;
+    let blocked = false;
+    let children = null;
+    if (/^[\w-]+$/.test(chat.jobId || '')) {
+      const state = readJson(path.join(claudeDir(), 'jobs', chat.jobId, 'state.json'));
+      blocked = state?.state === 'blocked';
+    }
+    children ??= subagentsOf(chat.sessionId, true);
+    const status = blocked ? 'needs_input' : SIDEBAR_STATUS[chat.status];
+    if (!status) continue;
+    const since = Number(chat.statusUpdatedAt) || null;
+    const other = result[terminal];
+    if (other && (other.since || 0) > (since || 0)) continue;
+    result[terminal] = { status, since: status === 'idle' ? null : since, name: chat.name || '', sessionId: chat.sessionId, children };
+  }
+  return result;
+}
+ipcMain.handle('agents:list', () => agents());
+
+// A subagent's record as readable lines. Only records under ~/.claude/projects are read.
+ipcMain.handle('agents:read', (_event, file) => {
+  const projects = path.join(claudeDir(), 'projects') + path.sep;
+  const resolved = path.resolve(String(file));
+  if (!resolved.startsWith(projects) || !resolved.endsWith('.jsonl')) return null;
+  let text;
+  try { text = fs.readFileSync(resolved, 'utf8'); } catch { return null; }
+  const meta = readJson(resolved.replace(/\.jsonl$/, '.meta.json')) || {};
+  const lines = [];
+  const KEYS = ['description', 'command', 'file_path', 'pattern', 'url', 'query', 'prompt', 'skill'];
+  for (const raw of text.split('\n')) {
+    let row;
+    try { row = JSON.parse(raw); } catch { continue; }
+    const content = row.message?.content;
+    const items = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
+    for (const item of items) {
+      if (item.type === 'text' && item.text?.trim()) lines.push({ kind: row.type === 'user' ? 'user' : 'text', text: item.text });
+      else if (item.type === 'tool_use') {
+        const input = item.input || {};
+        const key = KEYS.find((k) => typeof input[k] === 'string');
+        lines.push({ kind: 'tool', text: `${item.name}${key ? ` ${input[key]}` : ''}` });
+      } else if (item.type === 'tool_result') {
+        const body = typeof item.content === 'string' ? item.content
+          : Array.isArray(item.content) ? item.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') : '';
+        lines.push({ kind: item.is_error ? 'error' : 'result', text: body });
+      }
+    }
+  }
+  return { label: meta.description || meta.name || 'Subagent', finished: Boolean(meta.finished), lines };
+});
+
 // ---------- files and links ----------
 
 function resolveMarkdown(text, base) {
@@ -266,9 +445,28 @@ ipcMain.handle('git:branch', (_event, folder) => {
 });
 ipcMain.handle('menu', (_event, items) => new Promise((resolve) => {
   let chosen = -1;
-  Menu.buildFromTemplate(items.map((item, index) => (item
-    ? { label: item.label, enabled: item.enabled, click: () => { chosen = index; } }
-    : { type: 'separator' })))
+  // The test names the item to choose, as a path of labels, instead of clicking.
+  if (process.env.ATC_TEST && global.menuChoice) {
+    const labels = global.menuChoice;
+    global.menuChoice = null;
+    global.menuShown = items.map((item) => item?.label ?? '-');
+    let list = items;
+    const at = [];
+    for (const label of labels) {
+      const index = (list || []).findIndex((item) => item?.label === label && item.enabled !== false);
+      if (index < 0) return resolve(-1);
+      at.push(index);
+      list = list[index].submenu;
+    }
+    return resolve(at.length > 1 ? at : at[0]);
+  }
+  // An item with `submenu` opens a list; a choice there reports as [item, choice].
+  const build = (list, at = []) => list.map((item, index) => {
+    if (!item) return { type: 'separator' };
+    if (item.submenu) return { label: item.label, enabled: item.enabled && item.submenu.length > 0, submenu: build(item.submenu, [...at, index]) };
+    return { label: item.label, enabled: item.enabled, click: () => { chosen = at.length ? [...at, index] : index; } };
+  });
+  Menu.buildFromTemplate(build(items))
     // On some systems the menu reports closing before the click.
     .popup({ window: win, callback: () => setTimeout(() => resolve(chosen), 50) });
 }));

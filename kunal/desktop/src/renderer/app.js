@@ -261,6 +261,7 @@ function addWorkspace(folder) {
   const root = newPane(folder);
   const workspace = { id: uid(), folder, name: folder === home ? 'Home' : baseName(folder), root, pane: root.id };
   workspaces.push(workspace);
+  normalize();
   host.addRecent(folder);
   return workspace;
 }
@@ -278,6 +279,11 @@ function showBeside(workspace) {
     return node;
   };
   beside = place(base);
+  // Listed right after the one it is shown beside, so the two are linked.
+  if (workspace.group === current.group && tierOf(workspace) === tierOf(current) && workspaces.indexOf(workspace) !== workspaces.indexOf(current) + 1) {
+    workspaces = workspaces.filter((w) => w !== workspace);
+    workspaces.splice(workspaces.indexOf(current) + 1, 0, workspace);
+  }
   current = workspace;
   render();
   refreshBranches();
@@ -289,6 +295,7 @@ function showOnly() {
 
 function selectWorkspace(workspace) {
   if (!workspace) return;
+  workspace.unreadMark = false;
   if (workspace === current) return focusPane(current.pane);
   current = workspace;
   render();
@@ -482,7 +489,7 @@ function drawTabs(pane, bar) {
     item.setAttribute('aria-selected', String(tab.id === pane.active));
     const close = el('button', { className: 'close', ariaLabel: `Close ${title}` }, icon('close'));
     close.addEventListener('click', (event) => { event.stopPropagation(); closeTab(tab.id); });
-    item.append(icon(tab.file ? 'document' : 'tab'), el('span', { textContent: title }), close);
+    item.append(icon(tab.file || tab.subagent ? 'document' : 'tab'), el('span', { textContent: title }), close);
     if (index < 9) item.append(el('kbd', { textContent: index + 1 }));
     item.addEventListener('mousedown', (event) => {
       if (close.contains(event.target)) return;
@@ -499,44 +506,570 @@ function drawTabs(pane, bar) {
   bar.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
+// ---------- sidebar ----------
+// Every workspace with the terminals running in it, what each agent is doing,
+// and the subagents it started, as in the Mac app's sidebar (kunal/sidebars/atc.js).
+//
+//   my project                      2
+//   main  ~/my project
+//   [robot] Fix the login bug       2m 10s
+//      Working · 2 subagents
+//      └ Read the auth code       34s
+//   >_ npm run dev
+
 let renaming = null;
-// Workspaces whose terminals are folded away, and when you last arrived in one:
-// a click that switches workspace must not fold it too.
+let groups = [];
+const groupById = (id) => groups.find((g) => g.id === id);
+// Workspaces whose terminals and agents are folded away, and when you last
+// arrived in one: a click that switches workspace must not fold it too.
 const folded = new Set();
 let arrivedAt = 0;
 // The terminal last clicked in the sidebar, which Ctrl+Delete (Cmd+Delete on
 // the Mac) closes until the next key or click.
 let picked = null;
+// Ctrl-click (Cmd-click on the Mac) and Shift-click pick several workspaces
+// for the menu's group, copy and close.
+const multi = new Set();
+let lastClicked = null;
+// What the agent in each terminal is doing: tab id -> status from ~/.claude.
+let agents = new Map();
 
-/** A line under its workspace for each tab. Tabs on screen side by side are linked. */
-function drawLines(workspace) {
-  if (folded.has(workspace.id)) return [];
-  const panes = panesOf(workspace.root);
-  const onScreen = panes.length > 1 ? panes.map((pane) => pane.active) : [];
-  // As on the Mac, the tabs on screen come first, together, so their link is unbroken.
-  const all = panes.flatMap((pane) => pane.tabs);
-  const ordered = [...onScreen.map((id) => all.find((t) => t.id === id)), ...all.filter((t) => !onScreen.includes(t.id))];
-  return ordered.map((tab) => {
-    const at = onScreen.indexOf(tab.id);
-    const link = at < 0 ? '' : at === 0 ? ' link-start' : at === onScreen.length - 1 ? ' link-end' : ' link-middle';
-    const focused = workspace === current && tab.id === activeTab(focusedPane()).id;
-    const line = el('div', { className: `line${focused ? ' active' : ''}${tab.unread ? ' unread' : ''}${link}`, title: tab.file || tab.cwd || '' },
-      icon(tab.file ? 'document' : 'tab'), el('span', { textContent: titleOf(tab) }));
-    if (tab.unread) line.append(el('span', { className: 'badge', textContent: '1' }));
-    line.setAttribute('role', 'option');
-    line.dataset.tab = tab.id;
-    line.addEventListener('mousedown', (event) => { if (event.button === 0) event.preventDefault(); });
-    line.addEventListener('click', (event) => {
-      event.stopPropagation();
-      activate(tab.id);
-      picked = tab.id;
-    });
-    line.addEventListener('contextmenu', (event) => {
-      event.stopPropagation();
-      menu([['Close Tab', () => closeTab(tab.id)]]);
-    });
-    return line;
+const STATUS = {
+  needs_input: { color: '#ff453a', label: 'Needs you' },
+  working: { color: '#ff9f0a', label: 'Working' },
+  idle: { color: '#32d74b', label: 'Done' },
+};
+const runningOf = (agent) => agent.children.filter((c) => c.running).length;
+// An agent whose subagents are still going is not done yet.
+const stateOf = (agent) => (agent.status === 'idle' && runningOf(agent) ? 'working' : agent.status);
+const MAX_SUBAGENTS = 6;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+function elapsed(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${s % 60}s`;
+  return `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+const cleanTitle = (title) => String(title ?? '').replace(/^[^\p{L}\p{N}~/.…]+/u, '').trim();
+// Agents name the terminal after their task; until then, use the chat's name.
+function taskOf(tab, agent) {
+  const title = cleanTitle(tab.title);
+  const generic = !title || shellTitle.test(title) || /^(claude( code)?|codex|terminal|zsh|bash|fish|pwsh|powershell)$/i.test(title) || /^[~/…]/.test(title);
+  return generic ? agent.name || 'Claude' : title;
+}
+const isViewer = (tab) => Boolean(tab.subagent);
+
+const tierOf = (w) => ((w.group ? groupById(w.group)?.pinned : w.pinned) ? 0 : 1);
+/** Keeps pinned workspaces first and each group together, which Alt+1-9 follows. */
+function normalize() {
+  for (const w of workspaces) if (w.group && !groupById(w.group)) w.group = null;
+  groups = groups.filter((g) => workspaces.some((w) => w.group === g.id));
+  const order = [];
+  for (const tier of [0, 1]) {
+    for (const w of workspaces) {
+      if (tierOf(w) !== tier || order.includes(w)) continue;
+      order.push(...(w.group ? workspaces.filter((x) => x.group === w.group) : [w]));
+    }
+  }
+  workspaces = order;
+}
+
+/** The rows of the list: group headers, and workspaces outside folded groups. */
+function entries() {
+  const list = [];
+  const seen = new Set();
+  for (const w of workspaces) {
+    if (!w.group) { list.push({ kind: 'ws', w }); continue; }
+    if (seen.has(w.group)) continue;
+    seen.add(w.group);
+    const g = groupById(w.group);
+    list.push({ kind: 'group', g });
+    if (!g.collapsed) for (const m of workspaces.filter((x) => x.group === g.id)) list.push({ kind: 'ws', w: m });
+  }
+  return list;
+}
+const visibleWorkspaces = () => entries().filter((e) => e.kind === 'ws').map((e) => e.w);
+/** The workspaces a menu acts on: the picked ones when this is one of them. */
+const bulk = (w) => (multi.has(w.id) ? workspaces.filter((x) => multi.has(x.id)) : [w]);
+/** Its number while shown side by side, as on its title bar. */
+const splitNumber = (w) => (shown().length > 1 ? idsOf(beside).indexOf(w.id) + 1 : 0);
+
+/** The lines under a workspace: each terminal, then its agent's subagents. */
+function linesOf(w) {
+  const panes = panesOf(w.root);
+  let tabs = panes.flatMap((pane) => pane.tabs).filter((tab) => !isViewer(tab));
+  // Terminals on screen side by side are listed together, where the first was.
+  const linked = panes.length > 1 ? panes.map(activeTab).filter((tab) => !isViewer(tab)) : [];
+  if (linked.length > 1) {
+    const at = tabs.indexOf(linked[0]);
+    const rest = tabs.filter((tab) => !linked.includes(tab));
+    tabs = [...rest.slice(0, at), ...linked, ...rest.slice(at)];
+  }
+  const live = tabs.filter((tab) => agents.has(tab.id));
+  // A lone shell says nothing the workspace's own row doesn't.
+  if (tabs.length < 2 && !live.length) return [];
+  const lines = [];
+  for (const tab of tabs) {
+    const place = linked.length > 1 ? linked.indexOf(tab) : -1;
+    const link = place < 0 ? '' : place === 0 ? 'start' : place === linked.length - 1 ? 'end' : 'middle';
+    const through = link === 'start' || link === 'middle' ? 'through' : '';
+    const agent = agents.get(tab.id);
+    lines.push({ kind: agent ? 'agent' : 'terminal', tab, agent, link });
+    if (!agent) continue;
+    const children = [...agent.children].sort((a, b) => (a.running === b.running ? a.started - b.started : a.running ? -1 : 1));
+    for (const child of children.slice(0, MAX_SUBAGENTS)) lines.push({ kind: 'child', tab, agent, child, link: through });
+    if (children.length > MAX_SUBAGENTS) lines.push({ kind: 'more', tab, more: children.length - MAX_SUBAGENTS, link: through });
+  }
+  return lines;
+}
+// An alert shows on its terminal's line; on the workspace when that line is
+// folded away, or when no line has it.
+function alertsOf(w) {
+  const lines = linesOf(w);
+  const listed = lines.filter((l) => (l.kind === 'agent' || l.kind === 'terminal') && l.tab.unread).length;
+  if (listed) return folded.has(w.id) ? listed : 0;
+  return tabsOf(w).filter((tab) => tab.unread).length || (w.unreadMark ? 1 : 0);
+}
+
+// The "bot" icon from Lucide (lucide.dev, ISC license), as on the Mac.
+function robot(color) {
+  const holder = document.createElement('template');
+  holder.innerHTML = `<svg class="robot" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg>`;
+  return holder.content.firstChild;
+}
+const badge = (n, className = 'badge') => el('span', { className, textContent: String(n) });
+
+function drawLine(w, line) {
+  const { tab } = line;
+  const focused = w === current && tab.id === activeTab(focusedPane()).id;
+  const row = el('div', { className: `line ${line.kind}${focused && line.kind !== 'child' ? ' active' : ''}${line.link ? ` link-${line.link}` : ''}` });
+  row.dataset.workspace = w.id;
+  if (line.kind === 'agent') {
+    const state = stateOf(line.agent);
+    const running = runningOf(line.agent);
+    const head = el('div', { className: 'task' }, el('span', { textContent: taskOf(tab, line.agent) }));
+    if (tab.unread) head.append(badge(1));
+    const status = el('span', { className: `status ${line.agent.status}`, textContent: STATUS[state].label + (running ? ` · ${plural(running, 'subagent')}` : '') });
+    const time = el('span', { className: 'time' });
+    if (line.agent.since) time.dataset.since = line.agent.since;
+    row.append(robot(STATUS[state].color), el('div', { className: 'text' }, head, el('div', { className: 'state' }, status, time)));
+    row.title = `${STATUS[state].label}: ${taskOf(tab, line.agent)}`;
+  } else if (line.kind === 'terminal') {
+    row.append(icon(tab.file ? 'document' : 'terminal'), el('span', { className: 'title', textContent: titleOf(tab) }));
+    if (tab.unread) row.append(badge(1));
+    row.title = tab.file || tab.cwd || '';
+  } else if (line.kind === 'child') {
+    const { child } = line;
+    const viewing = tabsOf(w).some((t) => t.subagent?.file === child.file && t.id === activeTab(focusedPane()).id);
+    row.classList.toggle('active', w === current && viewing);
+    row.classList.toggle('running', child.running);
+    const time = el('span', { className: 'time', textContent: child.running ? '' : 'done' });
+    if (child.running) time.dataset.since = child.started;
+    row.append(el('span', { className: 'corner', textContent: '└' }), el('span', { className: 'mark', textContent: child.running ? '⑂' : '✓' }),
+      el('span', { className: 'title', textContent: child.label }), time);
+    row.title = `${child.label}: ${child.running ? 'running' : 'done'}. Click to follow it.`;
+  } else {
+    row.append(el('span', { className: 'title', textContent: `+${line.more} more` }));
+  }
+  row.addEventListener('mousedown', (event) => { if (event.button === 0) event.preventDefault(); });
+  row.addEventListener('click', (event) => {
+    event.stopPropagation();
+    multi.clear();
+    if (line.kind === 'child') return openSubagent(w, line);
+    activate(tab.id);
+    picked = tab.id;
   });
+  row.addEventListener('contextmenu', (event) => {
+    event.stopPropagation();
+    menu([['Close Tab', () => closeTab(tab.id)]]);
+  });
+  return row;
+}
+
+/** Opens a tab beside the agent that follows a subagent's record. */
+function openSubagent(w, line) {
+  const open = tabsOf(w).find((t) => t.subagent?.file === line.child.file);
+  if (open) return activate(open.id);
+  const found = locate(line.tab.id);
+  if (!found) return;
+  const tab = { id: uid(), title: `↳ ${line.child.label}`, subagent: { file: line.child.file, label: line.child.label } };
+  found.pane.tabs.splice(found.pane.tabs.indexOf(line.tab) + 1, 0, tab);
+  activate(tab.id);
+}
+
+function nameEditor(value, label, done) {
+  const input = el('input', { value, ariaLabel: label });
+  let finished = false;
+  const finish = (keep) => {
+    if (finished) return;
+    finished = true;
+    renaming = null;
+    done(keep ? input.value.trim() : null);
+    input.remove();
+    drawChrome();
+    save();
+    focusPane(current.pane);
+  };
+  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('keydown', (event) => {
+    event.stopPropagation();
+    if (event.key === 'Enter') finish(true);
+    if (event.key === 'Escape') finish(false);
+  });
+  requestAnimationFrame(() => { input.focus(); input.select(); });
+  return input;
+}
+
+function drawWorkspaceRow(w, index) {
+  const lines = linesOf(w);
+  const on = w === current;
+  const chevron = el('span', { className: `chevron${lines.length ? '' : ' none'}${folded.has(w.id) ? '' : ' open'}`, textContent: '›' });
+  const name = el('div', { className: 'name' }, chevron);
+  const number = splitNumber(w);
+  if (number) name.append(el('span', { className: 'split-number', textContent: String(number) }));
+  if (renaming === w) {
+    name.append(nameEditor(w.name, 'Workspace name', (value) => { if (value !== null) w.name = value || baseName(w.folder); }));
+  } else {
+    name.append(el('b', { textContent: w.name }));
+  }
+  const alerts = alertsOf(w);
+  const corner = el('span', { className: 'corner' });
+  if (alerts) corner.append(badge(alerts));
+  else if (w.pinned) corner.append(el('span', { className: 'pin', textContent: '📌', title: 'Pinned' }));
+  const close = el('button', { className: 'close', title: 'Close workspace', ariaLabel: `Close ${w.name}` }, icon('close'));
+  const item = el('div', { className: `workspace${on ? ' active' : ''}${multi.has(w.id) ? ' multi' : ''}`, title: w.folder },
+    name, el('small', { className: 'path', textContent: [w.branch, tilde(w.folder)].filter(Boolean).join('  ') }), corner, close);
+  if (index < 9) item.append(el('kbd', { textContent: index + 1 }));
+  item.dataset.workspace = w.id;
+  item.draggable = renaming !== w;
+  item.setAttribute('role', 'option');
+  item.setAttribute('aria-selected', String(on));
+  close.addEventListener('click', (event) => { event.stopPropagation(); closeWorkspace(w); });
+  chevron.addEventListener('click', (event) => {
+    if (!lines.length) return;
+    event.stopPropagation();
+    toggleFold(w);
+  });
+  item.addEventListener('click', (event) => {
+    if (event.target.tagName === 'INPUT') return;
+    if (mod(event) || (event.shiftKey && lastClicked)) return pickRows(w, event.shiftKey);
+    multi.clear();
+    lastClicked = w.id;
+    // Clicking the workspace you're in folds its list; clicking another goes there.
+    if (!on) arrivedAt = Date.now();
+    else if (lines.length && Date.now() - arrivedAt > 500 && event.detail === 1) toggleFold(w);
+    selectWorkspace(w);
+    drawWorkspaces();
+  });
+  item.addEventListener('dblclick', (event) => { if (!mod(event) && !event.shiftKey) rename(w); });
+  item.addEventListener('contextmenu', () => workspaceMenu(w));
+  return [item, ...(folded.has(w.id) ? [] : lines.map((line) => drawLine(w, line)))];
+}
+function toggleFold(w) {
+  if (folded.has(w.id)) folded.delete(w.id); else folded.add(w.id);
+  drawWorkspaces();
+}
+function pickRows(w, range) {
+  if (range) {
+    const order = visibleWorkspaces().map((x) => x.id);
+    const [a, b] = [order.indexOf(lastClicked), order.indexOf(w.id)].sort((x, y) => x - y);
+    if (a >= 0) for (const id of order.slice(a, b + 1)) multi.add(id);
+  } else {
+    // The workspace you're in counts as picked when you start picking.
+    if (!multi.size && current && current !== w) multi.add(current.id);
+    if (multi.has(w.id)) multi.delete(w.id); else multi.add(w.id);
+  }
+  lastClicked = w.id;
+  drawWorkspaces();
+}
+
+function drawGroupHeader(g) {
+  const members = workspaces.filter((w) => w.group === g.id);
+  const on = members.includes(current);
+  const chevron = el('span', { className: `chevron${g.collapsed ? '' : ' open'}`, textContent: '›' });
+  const header = el('div', { className: `group${on && g.collapsed ? ' active' : ''}` }, chevron);
+  if (renaming === g) {
+    header.append(nameEditor(g.name, 'Group name', (value) => { if (value) g.name = value; }));
+  } else {
+    header.append(el('b', { textContent: g.name }), el('small', { textContent: String(members.length) }));
+  }
+  if (g.pinned) header.append(el('span', { className: 'pin', textContent: '📌', title: 'Pinned' }));
+  header.dataset.group = g.id;
+  header.draggable = renaming !== g;
+  chevron.addEventListener('click', (event) => { event.stopPropagation(); toggleCollapse(g); });
+  // Clicking the header goes to the group's first workspace.
+  header.addEventListener('click', (event) => { if (event.target.tagName !== 'INPUT' && members[0]) selectWorkspace(members[0]); });
+  header.addEventListener('dblclick', () => { renaming = g; drawWorkspaces(); });
+  header.addEventListener('contextmenu', () => menu([
+    ['Rename Group', () => { renaming = g; drawWorkspaces(); }],
+    [g.collapsed ? 'Expand' : 'Collapse', () => toggleCollapse(g)],
+    [g.pinned ? 'Unpin Group' : 'Pin Group', () => { g.pinned = !g.pinned; changedOrder(); }],
+    null,
+    ['Ungroup', () => { for (const w of members) w.group = null; changedOrder(); }],
+    ['Delete Group', async () => {
+      if (await host.confirm({ message: `Delete "${g.name}"?`, detail: `This closes its ${plural(members.length, 'workspace')}.`, ok: 'Delete' })) {
+        for (const w of members) closeWorkspace(w);
+      }
+    }],
+  ]));
+  return header;
+}
+function toggleCollapse(g) {
+  g.collapsed = !g.collapsed;
+  drawWorkspaces();
+  save();
+}
+function changedOrder() {
+  normalize();
+  drawChrome();
+  save();
+}
+
+function workspaceMenu(w) {
+  const ids = bulk(w);
+  const many = ids.length > 1;
+  const move = (step) => () => moveWorkspace(w, step);
+  menu([
+    [many ? `New Group from ${ids.length} Workspaces` : 'New Group with This', () => newGroup(ids)],
+    null,
+    ['Rename', () => rename(w)],
+    [w.pinned ? 'Unpin' : 'Pin', () => { w.pinned = !w.pinned; changedOrder(); }, !w.group],
+    [alertsOf(w) || tabsOf(w).some((t) => t.unread) ? 'Mark as Read' : 'Mark as Unread', () => {
+      if (alertsOf(w) || tabsOf(w).some((t) => t.unread)) { w.unreadMark = false; for (const t of tabsOf(w)) t.unread = false; } else w.unreadMark = true;
+      drawChrome();
+    }],
+    [many ? `Copy ${ids.length} Paths` : 'Copy Path', () => host.writeClipboard(ids.map((x) => x.folder).join('\n'))],
+    null,
+    ['Split Workspace…', () => { selectWorkspace(w); showBesidePicker(); }],
+    ['Show Only This Workspace', () => { selectWorkspace(w); showOnly(); }, shown().length > 1],
+    null,
+    { label: 'Move', submenu: [['Move Up', move(-1)], ['Move Down', move(1)], ['Move to Top', move(-Infinity)]] },
+    { label: 'Move to Group', submenu: groups.filter((g) => g.id !== w.group).map((g) => [g.name, () => { for (const x of ids) x.group = g.id; multi.clear(); changedOrder(); }]) },
+    ['Remove from Group', () => { for (const x of ids) x.group = null; changedOrder(); }, ids.some((x) => x.group)],
+    null,
+    ['Close Others', () => { for (const x of workspaces.filter((x) => !ids.includes(x))) closeWorkspace(x); }, workspaces.length > ids.length],
+    [many ? `Close ${ids.length} Workspaces` : 'Close', () => { multi.clear(); for (const x of ids) closeWorkspace(x); }],
+  ]);
+}
+function newGroup(members) {
+  const g = { id: uid(), name: 'New Group', collapsed: false, pinned: members.every((w) => tierOf(w) === 0) };
+  groups.push(g);
+  for (const w of members) w.group = g.id;
+  multi.clear();
+  changedOrder();
+}
+
+/**
+ * Moves a workspace up or down past its neighbor: within its group, or past a
+ * whole group or workspace outside one. -Infinity moves it to the top.
+ */
+function moveWorkspace(w, step) {
+  if (w.group) {
+    const members = workspaces.filter((x) => x.group === w.group);
+    const at = members.indexOf(w);
+    const to = step === -Infinity ? 0 : Math.max(0, Math.min(members.length - 1, at + step));
+    members.splice(at, 1);
+    members.splice(to, 0, w);
+    const first = workspaces.indexOf(workspaces.find((x) => x.group === w.group));
+    workspaces = workspaces.filter((x) => x.group !== w.group);
+    workspaces.splice(first, 0, ...members);
+    return changedOrder();
+  }
+  // Blocks are workspaces, or whole groups, of the same tier.
+  const blocks = [];
+  for (const x of workspaces) {
+    if (tierOf(x) !== tierOf(w)) continue;
+    const last = blocks.at(-1);
+    if (x.group && last?.[0].group === x.group) last.push(x); else blocks.push([x]);
+  }
+  const at = blocks.findIndex((b) => b[0] === w);
+  const to = step === -Infinity ? 0 : Math.max(0, Math.min(blocks.length - 1, at + step));
+  const [mine] = blocks.splice(at, 1);
+  blocks.splice(to, 0, mine);
+  const others = workspaces.filter((x) => tierOf(x) !== tierOf(w));
+  workspaces = tierOf(w) === 0 ? [...blocks.flat(), ...others] : [...others, ...blocks.flat()];
+  changedOrder();
+}
+
+// Dragging a row moves it; dropping it among a group's workspaces adds it to the group.
+let dragging = null;
+function dropTarget(event) {
+  const row = event.target.closest?.('.workspace, .group, .line');
+  if (!row) return null;
+  const box = row.getBoundingClientRect();
+  const below = event.clientY > box.y + box.height / 2;
+  if (row.classList.contains('group')) return { row, group: groupById(row.dataset.group), below };
+  const w = workspaces.find((x) => x.id === row.dataset.workspace);
+  // A line belongs to its workspace: drop below that workspace's last line.
+  if (row.classList.contains('line')) {
+    const rows = [...$('workspaces').querySelectorAll(`[data-workspace="${w.id}"]`)];
+    return { row: rows.at(-1), w, below: true };
+  }
+  return { row, w, below };
+}
+function clearDropMarks() {
+  for (const row of $('workspaces').querySelectorAll('.drop-above, .drop-below')) row.classList.remove('drop-above', 'drop-below');
+}
+$('workspaces').addEventListener('dragstart', (event) => {
+  const row = event.target.closest('.workspace, .group');
+  if (!row) return;
+  const g = row.dataset.group && groupById(row.dataset.group);
+  const w = workspaces.find((x) => x.id === row.dataset.workspace);
+  dragging = g ? { group: g, moving: workspaces.filter((x) => x.group === g.id) } : { moving: bulk(w) };
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', g ? g.name : w.name);
+});
+$('workspaces').addEventListener('dragover', (event) => {
+  if (!dragging) return;
+  const target = dropTarget(event);
+  clearDropMarks();
+  if (!target || dragging.moving.includes(target.w)) return;
+  event.preventDefault();
+  target.row.classList.add(target.below ? 'drop-below' : 'drop-above');
+});
+$('workspaces').addEventListener('dragleave', (event) => { if (!$('workspaces').contains(event.relatedTarget)) clearDropMarks(); });
+$('workspaces').addEventListener('dragend', () => { dragging = null; clearDropMarks(); drawWorkspaces(); });
+$('workspaces').addEventListener('drop', (event) => {
+  const target = dragging && dropTarget(event);
+  clearDropMarks();
+  if (!target || dragging.moving.includes(target.w)) return;
+  event.preventDefault();
+  const { moving, group } = dragging;
+  dragging = null;
+  dropRows(moving, group, target);
+});
+function dropRows(moving, group, target) {
+  // Where they go: before or after a workspace, or around a group.
+  let anchor; let after; let joins = null; let pinned;
+  if (target.group) {
+    const members = workspaces.filter((x) => x.group === target.group.id && !moving.includes(x));
+    pinned = target.group.pinned;
+    if (target.below && !target.group.collapsed && !group && members.length) {
+      [anchor, after, joins] = [members[0], false, target.group.id];
+    } else {
+      [anchor, after] = target.below ? [members.at(-1), true] : [members[0], false];
+    }
+  } else {
+    [anchor, after] = [target.w, target.below];
+    pinned = tierOf(target.w) === 0;
+    joins = target.w.group;
+    // A group moves around a whole group, never into one.
+    if (group && joins) {
+      const members = workspaces.filter((x) => x.group === joins);
+      anchor = after ? members.at(-1) : members[0];
+      joins = null;
+    }
+  }
+  if (!anchor) return;
+  if (group) group.pinned = pinned;
+  for (const w of moving) {
+    if (!group) { w.group = joins; if (!joins) w.pinned = pinned; else delete w.pinned; }
+  }
+  const rest = workspaces.filter((x) => !moving.includes(x));
+  rest.splice(rest.indexOf(anchor) + (after ? 1 : 0), 0, ...moving);
+  workspaces = rest;
+  multi.clear();
+  changedOrder();
+}
+
+/** What the agents are doing: one line at the top. */
+function summary() {
+  const n = { needs_input: 0, working: 0, idle: 0, subagents: 0 };
+  for (const agent of agents.values()) { n[stateOf(agent)] += 1; n.subagents += runningOf(agent); }
+  const parts = [];
+  if (n.needs_input) parts.push(`${n.needs_input} ${n.needs_input === 1 ? 'needs' : 'need'} you`);
+  if (n.working) parts.push(`${n.working} working`);
+  if (n.idle) parts.push(`${n.idle} done`);
+  if (n.subagents) parts.push(plural(n.subagents, 'subagent'));
+  $('summary').textContent = parts.join(' · ') || 'No agents running';
+  $('summary').classList.toggle('needs', n.needs_input > 0);
+}
+
+function drawWorkspaces() {
+  if (renaming && $('workspaces').querySelector('input')) return;
+  if (dragging) return;
+  summary();
+  const rows = entries().flatMap((entry) => {
+    if (entry.kind === 'group') return [drawGroupHeader(entry.g)];
+    return drawWorkspaceRow(entry.w, workspaces.indexOf(entry.w));
+  });
+  // Workspaces shown side by side, next to each other in the list, are linked.
+  const items = rows.filter((row) => row.classList.contains('workspace'));
+  for (const [i, row] of items.entries()) {
+    const w = workspaces.find((x) => x.id === row.dataset.workspace);
+    const linkedTo = (other) => other && splitNumber(workspaces.find((x) => x.id === other.dataset.workspace));
+    if (!splitNumber(w)) continue;
+    const up = linkedTo(items[i - 1]) && rows.indexOf(items[i - 1]) < rows.indexOf(row);
+    const down = linkedTo(items[i + 1]);
+    if (up || down) row.classList.add(up && down ? 'joined-middle' : up ? 'joined-end' : 'joined-start');
+  }
+  $('workspaces').replaceChildren(...rows);
+  tickTimes();
+}
+/** Updates the times without redrawing the list. */
+function tickTimes() {
+  for (const time of $('workspaces').querySelectorAll('[data-since]')) time.textContent = elapsed(Date.now() - Number(time.dataset.since));
+}
+function rename(target) {
+  document.body.classList.remove('no-sidebar');
+  if (target.group && groupById(target.group)?.collapsed) groupById(target.group).collapsed = false;
+  renaming = target;
+  drawWorkspaces();
+}
+function closeWorkspace(workspace) {
+  multi.delete(workspace.id);
+  for (const tab of tabsOf(workspace)) closeTab(tab.id, { keepWorkspace: false });
+}
+
+// Claude's status files are read once a second; the list redraws only when
+// something it shows has changed.
+let agentsKey = '';
+async function refreshAgents() {
+  const found = await host.agents().catch(() => ({}));
+  const next = new Map(Object.entries(found).filter(([id]) => locate(id)));
+  const key = JSON.stringify([...next].map(([id, a]) => [id, a.status, a.name, a.children.map((c) => [c.id, c.running])]));
+  agents = next;
+  if (key !== agentsKey) { agentsKey = key; drawWorkspaces(); } else tickTimes();
+}
+
+// ---------- subagent view ----------
+
+/** A subagent's record as a readable conversation, kept up to date. q closes it. */
+function createAgentView(tab) {
+  const element = el('div', { className: 'agent-view', tabIndex: 0 });
+  const body = el('div', { className: 'agent-log' });
+  const status = el('span', { className: 'agent-status' });
+  const viewer = el('div', { className: 'viewer' },
+    el('div', { className: 'viewer-bar' }, el('span', { textContent: `↳ ${tab.subagent.label}` }), status), element);
+  element.append(body);
+  let shown = -1;
+  let timer = null;
+  const load = async () => {
+    const record = await host.readAgent(tab.subagent.file);
+    if (!record) { body.textContent = 'This subagent\'s record is gone.'; return; }
+    status.textContent = record.finished ? 'Done' : 'Running';
+    status.className = `agent-status${record.finished ? '' : ' running'}`;
+    if (record.lines.length === shown) return;
+    const atBottom = element.scrollTop + element.clientHeight >= element.scrollHeight - 30;
+    body.replaceChildren(...record.lines.map((line) => {
+      const text = line.kind === 'result' || line.kind === 'error' ? line.text.split('\n').slice(0, 6).join('\n') + (line.text.split('\n').length > 6 ? '\n…' : '') : line.text;
+      return el('div', { className: `entry entry-${line.kind}`, textContent: (line.kind === 'tool' ? '⏺ ' : line.kind === 'user' ? '› ' : '') + text });
+    }));
+    shown = record.lines.length;
+    if (atBottom) element.scrollTop = element.scrollHeight;
+  };
+  element.addEventListener('keydown', (event) => {
+    if (event.key === 'q' && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); closeTab(tab.id); }
+  });
+  return {
+    element: viewer,
+    show() { load(); timer ??= setInterval(load, 1000); },
+    hide() { clearInterval(timer); timer = null; },
+    fit() {}, zoom() {},
+    focus: () => element.focus(),
+    dispose() { clearInterval(timer); timer = null; },
+  };
 }
 
 /** Closes the terminal picked in the sidebar, asking first if something runs in it. */
@@ -550,83 +1083,23 @@ async function closePicked() {
   closeTab(tab.id);
 }
 
-function drawWorkspaces() {
-  if (renaming && $('workspaces').querySelector('input')) return;
-  $('workspaces').replaceChildren(...workspaces.flatMap((workspace, index) => {
-    const tabs = tabsOf(workspace);
-    const unread = tabs.filter((tab) => tab.unread);
-    const name = el('div', { className: 'name' });
-    if (unread.length) name.append(el('span', { className: 'badge', textContent: unread.length }));
-    if (renaming === workspace) {
-      const input = el('input', { value: workspace.name, ariaLabel: 'Workspace name' });
-      const finish = (keep) => {
-        if (renaming !== workspace) return;
-        renaming = null;
-        if (keep) workspace.name = input.value.trim() || baseName(workspace.folder);
-        input.remove();
-        drawChrome();
-        save();
-        focusPane(current.pane);
-      };
-      input.addEventListener('blur', () => finish(true));
-      input.addEventListener('keydown', (event) => {
-        event.stopPropagation();
-        if (event.key === 'Enter') finish(true);
-        if (event.key === 'Escape') finish(false);
-      });
-      name.append(input);
-      requestAnimationFrame(() => { input.focus(); input.select(); });
-    } else {
-      name.append(el('b', { textContent: workspace.name }));
-    }
-    const close = el('span', { className: 'close', title: 'Close workspace' }, icon('close'));
-    const item = el('div', { className: `workspace${workspace === current ? ' active' : ''}`, title: workspace.folder }, name);
-    if (unread.length) item.append(el('small', { textContent: unread.at(-1).message || 'Needs your attention' }));
-    if (workspace.branch) item.append(el('small', { className: 'path', textContent: workspace.branch }));
-    item.append(el('small', { className: 'path', textContent: tilde(workspace.folder) }), close);
-    if (index < 9) item.append(el('kbd', { textContent: index + 1 }));
-    item.setAttribute('role', 'option');
-    item.setAttribute('aria-selected', String(workspace === current));
-    item.addEventListener('click', (event) => {
-      if (close.contains(event.target)) return closeWorkspace(workspace);
-      if (event.target.tagName === 'INPUT') return;
-      // Clicking the workspace you're in folds its list; clicking another goes there.
-      if (workspace !== current) arrivedAt = Date.now();
-      else if (Date.now() - arrivedAt > 500 && event.detail === 1) {
-        if (folded.has(workspace.id)) folded.delete(workspace.id); else folded.add(workspace.id);
-        drawWorkspaces();
-      }
-      selectWorkspace(workspace);
-    });
-    item.addEventListener('dblclick', () => rename(workspace));
-    item.addEventListener('contextmenu', () => menu([
-      ['Rename Workspace…', () => rename(workspace)],
-      ['Copy Path', () => host.writeClipboard(workspace.folder)],
-      null,
-      ['Close Workspace', () => closeWorkspace(workspace)],
-    ]));
-    return [item, ...drawLines(workspace)];
-  }));
-}
-function rename(workspace) {
-  document.body.classList.remove('no-sidebar');
-  renaming = workspace;
-  drawWorkspaces();
-}
-function closeWorkspace(workspace) {
-  for (const tab of tabsOf(workspace)) closeTab(tab.id, { keepWorkspace: false });
-}
-
 async function refreshBranches() {
   const before = workspaces.map((w) => w.branch).join('\n');
   await Promise.all(workspaces.map(async (w) => { w.branch = await host.branch(w.folder); }));
   if (workspaces.map((w) => w.branch).join('\n') !== before) drawWorkspaces();
 }
 
-/** Items are [label, action, enabled]; null draws a line. */
+/** Items are [label, action, enabled] or { label, submenu: [items] }; null draws a line. */
 async function menu(items) {
-  const chosen = await host.menu(items.map((item) => item && { label: item[0], enabled: item[2] ?? true }));
-  if (chosen >= 0) items[chosen][1]();
+  const wire = (list) => list.map((item) => (!item ? null : Array.isArray(item)
+    ? { label: item[0], enabled: item[2] ?? true }
+    : { label: item.label, enabled: item.enabled ?? true, submenu: wire(item.submenu) }));
+  const chosen = await host.menu(wire(items));
+  const path = Array.isArray(chosen) ? chosen : [chosen];
+  if (path[0] < 0) return;
+  let list = items;
+  for (const index of path.slice(0, -1)) list = list[index].submenu;
+  list[path.at(-1)]?.[1]();
 }
 
 function drawNode(node) {
@@ -669,7 +1142,7 @@ function drawNode(node) {
     element.addEventListener('mousedown', enter, true);
     const tab = activeTab(node);
     tab.unread = false;
-    if (!views.has(tab.id)) views.set(tab.id, tab.file ? createMarkdownView(tab) : createTerminalView(tab));
+    if (!views.has(tab.id)) views.set(tab.id, tab.file ? createMarkdownView(tab) : tab.subagent ? createAgentView(tab) : createTerminalView(tab));
     body.append(views.get(tab.id).element);
     return element;
   }
@@ -736,8 +1209,8 @@ function save() {
   saveTimer = setTimeout(() => {
     const plain = (node) => (node.split
       ? { split: node.split, ratio: node.ratio, a: plain(node.a), b: plain(node.b) }
-      : { id: node.id, active: node.active, tabs: node.tabs.map(({ id, cwd, file, title }) => ({ id, cwd, file, title: file ? title : 'Terminal' })) });
-    host.saveSession({ current: current.id, beside, workspaces: workspaces.map((w) => ({ ...w, branch: undefined, zoomed: undefined, root: plain(w.root) })) });
+      : { id: node.id, active: node.active, tabs: node.tabs.map(({ id, cwd, file, title, subagent }) => ({ id, cwd, file, subagent, title: file || subagent ? title : 'Terminal' })) });
+    host.saveSession({ current: current.id, beside, groups, workspaces: workspaces.map((w) => ({ ...w, branch: undefined, zoomed: undefined, unreadMark: undefined, root: plain(w.root) })) });
   }, 200);
 }
 
@@ -1107,11 +1580,15 @@ if (platform !== 'win32') {
 }
 
 workspaces = session?.workspaces || [];
+groups = session?.groups || [];
+normalize();
 if (session?.beside && idsOf(session.beside).every((id) => workspaces.some((w) => w.id === id))) beside = session.beside;
 applyZoom();
 if (workspaces.length) selectWorkspace(workspaces.find((w) => w.id === session.current) || workspaces[0]);
 else openFolder(home);
 refreshBranches();
 setInterval(() => { if (document.hasFocus()) refreshBranches(); }, 3000);
+refreshAgents();
+setInterval(() => { if (!document.hidden) refreshAgents(); }, 1000);
 document.body.dataset.ready = 'true';
 if (new URLSearchParams(location.search).has('test')) window.testViews = views;

@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('host', {
   branch: invoke('git:branch'),
   menu: invoke('menu'),
   confirm: invoke('confirm'),
+  agents: invoke('agents:list'),
+  readAgent: invoke('agents:read'),
   readClipboard: invoke('clip:read'),
   writeClipboard: send('clip:write'),
   notify: send('notify'),

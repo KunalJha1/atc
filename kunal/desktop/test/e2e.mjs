@@ -39,7 +39,9 @@ fs.mkdirSync(older); fs.mkdirSync(newer);
 vscodeOpened(older);
 
 const executablePath = process.argv[2];
-const env = { ...process.env, ATC_DATA: path.join(root, 'data'), ATC_TEST: '1', ATC_VSCODE_DB: vscodeDb };
+// Stands in for ~/.claude, where Claude Code says what each chat is doing.
+const claude = path.join(root, 'claude');
+const env = { ...process.env, ATC_DATA: path.join(root, 'data'), ATC_TEST: '1', ATC_VSCODE_DB: vscodeDb, ATC_CLAUDE_DIR: claude };
 let app; let page;
 async function launch() {
   app = await electron.launch(executablePath ? { executablePath, env } : { args: ['.'], env });
@@ -432,7 +434,8 @@ try {
     await page.keyboard.press(`${MOD}+1`);
     await page.waitForSelector('.pane.focused .tab.unread', { timeout: 10000 });
     assert.equal(await page.locator('#bell .badge').textContent(), '1');
-    assert.ok((await page.locator('.workspace.active').textContent()).includes('Needs you'));
+    // As on the Mac, the alert shows on its terminal's line in the sidebar.
+    assert.equal(await page.locator('.workspace.active ~ .line.terminal .badge').count(), 1);
     await page.screenshot({ path: path.join(out, 'alert.png') });
     if (process.platform === 'win32') {
       // Page screenshots leave out the window's own buttons.
@@ -502,6 +505,96 @@ try {
     }
   });
 
+  await step('the sidebar shows what an agent in a terminal is doing, and its subagents', async () => {
+    // A process in this terminal stands in for Claude.
+    await until('a prompt', async () => (await screen()).trim());
+    await type(isWin
+      ? '$p = Start-Process ping -ArgumentList "-n","600","127.0.0.1" -WindowStyle Hidden -PassThru; "chat-pid=$($p.Id)="'
+      : 'sleep 600 & echo "chat-pid=$!="');
+    const pid = Number(await until('the pid', async () => [...(await screen()).matchAll(/chat-pid=(\d+)=/g)].at(-1)?.[1]));
+    const session = (status) => fs.writeFileSync(path.join(claude, 'sessions', `${pid}.json`),
+      JSON.stringify({ pid, sessionId: 'chat-1', status, statusUpdatedAt: Date.now() - 65000, name: 'Fix the login bug' }));
+    const subagents = path.join(claude, 'projects', 'my-project', 'chat-1', 'subagents');
+    fs.mkdirSync(path.join(claude, 'sessions'), { recursive: true });
+    fs.mkdirSync(subagents, { recursive: true });
+    const record = (name, meta, rows) => {
+      fs.writeFileSync(path.join(subagents, `${name}.meta.json`), JSON.stringify(meta));
+      fs.writeFileSync(path.join(subagents, `${name}.jsonl`), rows.map((row) => JSON.stringify({ timestamp: new Date().toISOString(), ...row })).join('\n'));
+    };
+    record('agent-a', { description: 'Read the auth code' }, [
+      { type: 'user', message: { content: 'Find where logins are checked' } },
+      { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Grep', input: { pattern: 'checkLogin' } }] } },
+      { type: 'user', message: { content: [{ type: 'tool_result', content: 'src/auth.js:12' }] } },
+    ]);
+    record('agent-b', { description: 'Run the tests', finished: true }, [{ type: 'user', message: { content: 'npm test' } }]);
+    session('busy');
+    const agentLine = page.locator('.workspace.active ~ .line.agent');
+    await until('the agent', async () => (await agentLine.count()) === 1, 15000);
+    assert.equal(await agentLine.locator('.task').textContent(), 'Fix the login bug');
+    assert.equal(await agentLine.locator('.status').textContent(), 'Working · 1 subagent');
+    assert.match(await agentLine.locator('.time').textContent(), /^1m \d+s$/);
+    assert.equal(await page.locator('#summary').textContent(), '1 working · 1 subagent');
+    assert.deepEqual(await page.locator('.line.child .title').allTextContents(), ['Read the auth code', 'Run the tests']);
+    await page.screenshot({ path: path.join(out, 'agents.png') });
+
+    session('waiting');
+    await until('it to need you', async () => (await agentLine.locator('.status').textContent()).startsWith('Needs you'));
+    assert.equal(await page.locator('#summary').textContent(), '1 needs you · 1 subagent');
+
+    // A subagent opens in a tab that follows its record; q closes it.
+    const before = await tabs();
+    await page.locator('.line.child', { hasText: 'Read the auth code' }).click();
+    await page.waitForSelector('.agent-log .entry-tool');
+    assert.equal(await page.locator('.agent-log .entry-tool').textContent(), '⏺ Grep checkLogin');
+    assert.equal(await tabs(), before + 1);
+    await page.screenshot({ path: path.join(out, 'subagent.png') });
+    await page.keyboard.press('q');
+    await until('the tab to close', async () => (await tabs()) === before);
+
+    process.kill(pid);
+    await until('the agent to go', async () => (await agentLine.count()) === 0, 15000);
+    assert.equal(await page.locator('#summary').textContent(), 'No agents running');
+  });
+
+  await step('workspaces can be pinned, grouped, picked together, moved and dragged', async () => {
+    const names = () => page.locator('.workspace b').allTextContents();
+    const choose = async (row, ...labels) => {
+      await app.evaluate((_electron, choice) => { global.menuChoice = choice; }, labels);
+      await row.click({ button: 'right' });
+      await until(`"${labels.join(' > ')}" to be chosen`, () => app.evaluate(() => global.menuChoice === null));
+    };
+    const row = (name) => page.locator('.workspace', { has: page.locator('b', { hasText: new RegExp(`^${name}$`) }) });
+    assert.deepEqual(await names(), ['Home', 'my project']);
+    await choose(row('my project'), 'Pin');
+    await until('it to go first', async () => (await names())[0] === 'my project');
+    assert.equal(await row('my project').locator('.pin').count(), 1);
+    await choose(row('my project'), 'Unpin');
+    await choose(row('my project'), 'Move', 'Move Down');
+    await until('it to move down', async () => (await names())[1] === 'my project');
+
+    // Ctrl-click picks a second workspace; the menu then groups both.
+    await row('Home').click({ modifiers: [isMac ? 'Meta' : 'Control'] });
+    assert.equal(await page.locator('.workspace.multi').count(), 2);
+    await choose(row('Home'), 'New Group from 2 Workspaces');
+    await until('the group', async () => (await page.locator('.group b').textContent()) === 'New Group');
+    assert.equal(await page.locator('.group small').textContent(), '2');
+    await page.locator('.group .chevron').click();
+    assert.equal(await page.locator('.workspace').count(), 0, 'a collapsed group hides its workspaces');
+    await page.locator('.group .chevron').click();
+    await choose(page.locator('.group'), 'Ungroup');
+    await until('the group to go', async () => (await page.locator('.group').count()) === 0);
+
+    // Dragging one workspace below the other.
+    const [first, second] = await names();
+    await row(first).dragTo(row(second), { targetPosition: { x: 20, y: 30 } });
+    await until('the order to change', async () => (await names()).join() === [second, first].join());
+    // Alt+1 (Ctrl+1 on the Mac) follows the list.
+    await page.keyboard.press(`${SPACE}+1`);
+    assert.equal(await page.locator('.workspace.active b').textContent(), second);
+    await choose(row('my project'), 'New Group with This');
+    await until('the group', async () => (await page.locator('.group').count()) === 1);
+  });
+
   await step('workspaces come back after a restart', async () => {
     const before = await page.evaluate(() => [...document.querySelectorAll('.workspace b, .pane')].length);
     await page.waitForTimeout(800);
@@ -509,6 +602,7 @@ try {
     await launch();
     assert.equal(await page.locator('.workspace.active b').textContent(), 'my project');
     assert.equal(await page.evaluate(() => [...document.querySelectorAll('.workspace b, .pane')].length), before);
+    assert.equal(await page.locator('.group b').textContent(), 'New Group', 'groups come back too');
     await until('a prompt', async () => (await screen()).trim());
     await type('git rev-parse --show-prefix; echo "in-repo"');
     await until('output', async () => (await screen()).includes('\nin-repo'));
