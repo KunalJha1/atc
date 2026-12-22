@@ -152,4 +152,32 @@ struct WorkstreamPersistenceTests {
         try await persistence.clear()
         #expect(!FileManager.default.fileExists(atPath: tmp.path))
     }
+
+    @Test("loadStartup reads the log once for the newest rows and the revision")
+    func loadStartupMatchesSeparateReads() async throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cmux-workstream-startup-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let persistence = WorkstreamPersistence(fileURL: tmp)
+        var first = WorkstreamItem(workstreamId: "s0", source: .claude, kind: .sessionStart, payload: .sessionStart)
+        try await persistence.append(first)
+        for i in 1..<4 {
+            try await persistence.append(WorkstreamItem(
+                workstreamId: "s\(i)", source: .claude, kind: .sessionStart, payload: .sessionStart
+            ))
+        }
+        first.title = "renamed"
+        try await persistence.append(first)
+        let handle = try FileHandle(forWritingTo: tmp)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("not json\n".utf8))
+        try handle.close()
+
+        let startup = try await persistence.loadStartup(limit: 2)
+        #expect(startup.revision == 5)
+        #expect(startup.revision == (try await persistence.loadRevision()))
+        #expect(startup.items.map(\.workstreamId) == ["s3", "s0"])
+        #expect(startup.items.last?.title == "renamed")
+        #expect(startup.items.map(\.id) == (try await persistence.loadLatest(limit: 2)).map(\.id))
+    }
 }

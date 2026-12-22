@@ -69,23 +69,30 @@ public actor WorkstreamPersistence {
     /// as additional JSONL rows, so startup must collapse those rows before
     /// publishing state or an old status could overwrite a reply/resolution.
     public func loadLatest(limit: Int) throws -> [WorkstreamItem] {
-        guard limit > 0,
-              FileManager.default.fileExists(atPath: fileURL.path) else {
-            return []
-        }
+        try loadStartup(limit: limit).items
+    }
+
+    /// What startup needs from the log, from one read of it: the newest
+    /// durable version of the last `limit` events, and the revision
+    /// (`loadRevision()`). The log only grows, so reading it twice doubled
+    /// the cost of every launch.
+    public func loadStartup(limit: Int) throws -> (items: [WorkstreamItem], revision: Int) {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return ([], 0) }
         let data = try Data(contentsOf: fileURL)
+        var revision = 0
         var latestByID: [UUID: (sequence: Int, item: WorkstreamItem)] = [:]
         for (sequence, line) in data.split(separator: 0x0A).enumerated() {
             guard let item = try? decoder.decode(WorkstreamItem.self, from: Data(line)) else {
                 continue
             }
-            latestByID[item.id] = (sequence, item)
+            revision += 1
+            if limit > 0 { latestByID[item.id] = (sequence, item) }
         }
-        return latestByID.values
+        let items = latestByID.values
             .sorted { $0.sequence < $1.sequence }
             .map(\.item)
-            .suffix(limit)
-            .map { $0 }
+            .suffix(max(limit, 0))
+        return (Array(items), revision)
     }
 
     /// Returns a durable generation for the append-only log. The mobile Feed
