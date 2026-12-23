@@ -862,6 +862,28 @@ try {
     assert.ok(!(await screen()).includes('not a git repository'));
   });
 
+  await step('Settings chooses the shell, and is kept', async () => {
+    const saved = () => JSON.parse(fs.readFileSync(path.join(root, 'data', 'state.json'), 'utf8'));
+    await page.keyboard.press(`${MOD}+,`);
+    await page.waitForSelector('#settings[open]');
+    await page.locator('#settings [aria-label="Shell"]').selectOption({ label: 'Other…' });
+    const command = page.locator('#settings [aria-label="Shell command"]');
+    await command.fill(isWin ? 'cmd.exe /k "echo from settings"' : '/bin/sh -c "echo from settings; exec /bin/sh"');
+    await command.press('Tab');
+    await until('the shell to be saved', () => saved().shell?.args.at(-1).startsWith('echo from settings'));
+    await page.locator('#settings [aria-label="Ask before quitting"]').uncheck();
+    await until('the choice to be saved', () => saved().confirmQuit === false);
+    await page.screenshot({ path: path.join(out, 'settings.png') });
+    await page.locator('#settings button').click();
+    await page.keyboard.press(`${MOD}+Shift+T`);
+    await until('the chosen shell', async () => (await screen()).includes('from settings'));
+    await page.keyboard.press(`${MOD}+,`);
+    await page.locator('#settings [aria-label="Shell"]').selectOption({ label: 'Automatic' });
+    await until('the usual shell', () => saved().shell === null);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press(`${MOD}+Shift+W`);
+  });
+
   await step('every window comes back after quitting', async () => {
     const next = app.waitForEvent('window');
     await page.keyboard.press(`${MOD}+Alt+N`);

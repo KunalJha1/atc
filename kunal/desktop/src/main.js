@@ -232,6 +232,15 @@ ipcMain.on('open:file', (_event, url) => {
 
 // ---------- everything else ----------
 
+const settings = () => ({ shell: state.shell, resumeChats: state.resumeChats !== false, confirmQuit: state.confirmQuit !== false });
+ipcMain.handle('settings:read', () => ({ settings: settings(), shells: terminals.knownShells(), file: stateFile() }));
+ipcMain.handle('settings:save', (event, change) => {
+  for (const name of ['shell', 'resumeChats', 'confirmQuit']) if (name in change) state[name] = change[name];
+  writeState();
+  for (const own of windows.values()) if (own !== from(event)) own.win.webContents.send('settings:changed', settings());
+  return settings();
+});
+
 ipcMain.handle('app:init', (event) => ({
   platform: process.platform,
   windowsBuild: isWin ? Number(os.release().split('.')[2]) : 0,
@@ -239,7 +248,7 @@ ipcMain.handle('app:init', (event) => ({
   session: from(event).saved.session,
   live: from(event).live,
   zoom: state.zoom,
-  resumeChats: state.resumeChats !== false,
+  settings: settings(),
 }));
 ipcMain.on('app:session', (event, session) => {
   const own = from(event);
@@ -355,13 +364,15 @@ ipcMain.on('notify', (event, { title, body, id }) => {
 function quit() {
   const first = lastFocused();
   if (!first) return app.quit();
-  if (first.win.webContents.isCrashed()) return first.win.destroy();
+  if (!answers(first)) { first.win.destroy(); return quit(); }
   if (first.win.isMinimized()) first.win.restore();
   first.win.focus();
   first.win.webContents.send('app:closing', 'quit');
 }
 ipcMain.on('app:quit', quit);
-ipcMain.on('app:ready', (event) => from(event)?.ready());
+ipcMain.on('app:ready', (event) => { const own = from(event); own.started = true; own.ready(); });
+// A page that crashed, or never started, has nothing to save and can't answer.
+const answers = (own) => own.started && !own.win.webContents.isCrashed();
 // The page saved what it shows and may close. `why` is what it was asked:
 // 'quit', 'window' for one of several, or 'rest' for the others when quitting.
 ipcMain.on('app:close', (event, why) => {
@@ -373,7 +384,7 @@ ipcMain.on('app:close', (event, why) => {
     quitting = true;
     for (const other of windows.values()) {
       if (other === own) continue;
-      if (other.win.webContents.isCrashed()) other.win.destroy();
+      if (!answers(other)) other.win.destroy();
       else other.win.webContents.send('app:closing', 'rest');
     }
   }
@@ -461,7 +472,7 @@ function createWindow(saved = { session: null, bounds: null }, live = {}) {
   win.on('close', (event) => {
     saved.bounds = win.getNormalBounds();
     writeState();
-    if (own.leaving || win.webContents.isCrashed()) return;
+    if (own.leaving || !answers(own)) return;
     event.preventDefault();
     win.webContents.send('app:closing', windows.size > 1 ? 'window' : 'quit');
   });

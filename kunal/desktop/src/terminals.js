@@ -34,15 +34,26 @@ const POWERSHELL_INIT = [
 
 let windowsShell;
 function shellCommand(custom) {
-  if (custom?.file) return { file: custom.file, args: custom.args || [] };
+  const reporting = ['-NoLogo', '-NoExit', '-EncodedCommand', Buffer.from(POWERSHELL_INIT, 'utf16le').toString('base64')];
+  if (custom?.file) {
+    const args = custom.args || [];
+    // PowerShell as Settings names it reports its folder too.
+    const plain = isWin && /^(pwsh|powershell)\.exe$/i.test(custom.file) && args.join() === '-NoLogo';
+    return { file: custom.file, args: plain ? reporting : args };
+  }
   if (isWin) {
-    windowsShell ??= {
-      file: onPath('pwsh.exe') ? 'pwsh.exe' : 'powershell.exe',
-      args: ['-NoLogo', '-NoExit', '-EncodedCommand', Buffer.from(POWERSHELL_INIT, 'utf16le').toString('base64')],
-    };
+    windowsShell ??= { file: onPath('pwsh.exe') ? 'pwsh.exe' : 'powershell.exe', args: reporting };
     return windowsShell;
   }
   return { file: process.env.SHELL || '/bin/bash', args: ['-l'] };
+}
+
+/** The shells on this computer that Settings offers by name. */
+function knownShells() {
+  const shells = isWin
+    ? [['PowerShell 7', 'pwsh.exe', '-NoLogo'], ['Windows PowerShell', 'powershell.exe', '-NoLogo'], ['Command Prompt', 'cmd.exe'], ['Linux (WSL)', 'wsl.exe']]
+    : [['zsh', '/bin/zsh', '-l'], ['bash', '/bin/bash', '-l']];
+  return shells.filter(([, file]) => (isWin ? onPath(file) : fs.existsSync(file))).map(([name, file, ...args]) => ({ name, file, args }));
 }
 
 /** Starts a shell in `cwd`; `run` is a command to type once it is ready. */
@@ -151,7 +162,7 @@ function running(id) {
 }
 
 module.exports = {
-  create, drawn, kill, hold, release, currentDirectory, running, isDirectory,
+  create, knownShells, drawn, kill, hold, release, currentDirectory, running, isDirectory,
   get: (id) => terminals.get(id),
   write: (id, data) => terminals.get(id)?.proc.write(data),
   resize: (id, cols, rows) => { if (cols > 0 && rows > 0) terminals.get(id)?.proc.resize(cols, rows); },

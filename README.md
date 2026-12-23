@@ -157,11 +157,11 @@ The sidebar lists every workspace with its terminals, what each agent is doing, 
 | :--- | :--- |
 | `~/.config/cmux/cmux.json` | App settings and shortcuts. Reload with `Cmd+Shift+,`. |
 | `~/.config/cmux/sidebars/atc.js` | The sidebar. Edits reload live. |
-| `%APPDATA%\ATC\state.json` | The Windows app. Close ATC before editing. |
+| `%APPDATA%\ATC\state.json` | The Windows app, as its Settings window saves it. Close ATC before editing. |
 
 The `cmux` in those paths is where the app looks, so it stays.
 
-On Windows, set `"resumeChats": false` in `state.json` to start without resuming chats. Tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell. To use another shell, set `"shell"` in `state.json`, for example `{ "file": "wsl.exe", "args": [] }`.
+On Windows, `Ctrl+,` opens Settings: which shell new terminals run, whether Claude chats resume after a restart, and whether ATC asks before it quits. Unless you choose a shell, tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell.
 
 ## Development
 

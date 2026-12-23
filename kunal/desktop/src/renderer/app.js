@@ -12,12 +12,15 @@ import { el, isMac, keyName, patch, tool } from './dom.js';
 import { icon } from './icons.js';
 import { markdownLinkProvider } from './links.js';
 import { createMarkdownView } from './markdown-view.js';
+import { openSettings } from './settings.js';
 import { followTab } from './tab-drag.js';
 
 const { host } = window;
 const $ = (id) => document.getElementById(id);
 const BASE_FONT = 13;
-const { platform, windowsBuild, home, session, live, zoom: savedZoom, resumeChats } = await host.init();
+const { platform, windowsBuild, home, session, live, zoom: savedZoom, settings: savedSettings } = await host.init();
+let settings = savedSettings;
+host.onSettings((next) => { settings = next; });
 document.body.classList.toggle('mac', isMac);
 $('header').prepend(icon('folder'));
 // Terminals measure their cells once, so the font has to be ready first.
@@ -101,7 +104,7 @@ async function startShell(tab, term) {
   }
   const { run } = tab;
   delete tab.run;
-  const chat = resumeChats && /^[\w-]+$/.test(tab.chat?.id || '') ? tab.chat : null;
+  const chat = settings.resumeChats && /^[\w-]+$/.test(tab.chat?.id || '') ? tab.chat : null;
   await host.createTerminal({ id: tab.id, cwd: chat?.cwd || tab.cwd, cols: term.cols, rows: term.rows,
     run: run || (chat && `claude --resume ${chat.id}`) });
 }
@@ -1516,7 +1519,7 @@ let asking = false;
 host.onClosing(async (why) => {
   if (asking) return;
   asking = true;
-  const yes = why === 'rest' || await host.confirm(why === 'quit'
+  const yes = why === 'rest' || (why === 'quit' && !settings.confirmQuit) || await host.confirm(why === 'quit'
     ? { message: 'Quit ATC?', detail: 'This will close all workspaces and what runs in them. Claude chats resume when you open ATC again.', ok: 'Quit' }
     : { message: 'Close window?', detail: 'This will close its workspaces and what runs in them.', ok: 'Close' });
   asking = false;
@@ -1712,6 +1715,9 @@ function showAlerts() {
   openPicker('Go to an alert', items.sort((a, b) => b.at - a.at));
 }
 
+const showSettings = () => openSettings($('settings'), (next) => { settings = next; });
+$('settings').addEventListener('close', () => focusPane(current.pane));
+
 const COMMANDS = [
   ['Go to Workspace or Recent Folder…', 'Mod+P', showQuickOpen],
   ['Open Recent Folder…', '', showPicker],
@@ -1751,6 +1757,7 @@ const COMMANDS = [
   ['Find…', 'Mod+Shift+F', openFind],
   ['Zoom Split', 'Mod+Shift+Enter', toggleSplitZoom],
   ['Equalize Splits', 'Mod+Alt+=', equalizeSplits],
+  ['Settings…', 'Mod+,', showSettings],
   ['Full Screen', 'F11', host.fullScreen],
   ['New Window', 'Mod+Alt+N', host.newWindow],
   ['Move Workspace to New Window', '', () => { if (workspaces.length > 1) moveToWindow([current]); }],
@@ -1838,7 +1845,7 @@ window.addEventListener('blur', hideHints);
 // key remappers, remote desktop and some virtual machines) have no code, so
 // those fall back to the character, as typed on a US layout.
 const CODES = { '[': 'BracketLeft', '{': 'BracketLeft', ']': 'BracketRight', '}': 'BracketRight',
-  '=': 'Equal', '+': 'Equal', '-': 'Minus', '_': 'Minus' };
+  ',': 'Comma', '=': 'Equal', '+': 'Equal', '-': 'Minus', '_': 'Minus' };
 function codeOf(event) {
   if (event.code) return event.code;
   const { key } = event;
@@ -1848,7 +1855,7 @@ function codeOf(event) {
 }
 window.addEventListener('mousedown', () => { picked = null; }, true);
 window.addEventListener('keydown', (event) => {
-  if ($('picker').open || event.target.closest?.('#workspaces input, .tab input, #find')) return;
+  if ($('picker').open || $('settings').open || event.target.closest?.('#workspaces input, .tab input, #find')) return;
   const code = codeOf(event);
   const pickedKey = isMac ? event.metaKey && code === 'Backspace' : event.ctrlKey && code === 'Delete';
   if (picked && pickedKey && !event.shiftKey && !event.altKey) {
@@ -1898,6 +1905,7 @@ window.addEventListener('keydown', (event) => {
   // In the Markdown editor the arrows move the cursor.
   if (plainMod && code === 'ArrowRight' && !event.target.isContentEditable) return run(() => split('row'));
   if (plainMod && code === 'KeyP') return run(showQuickOpen);
+  if (plainMod && code === 'Comma') return run(showSettings);
   if (plainMod && code === 'BracketLeft') return run(() => travel(-1));
   if (plainMod && code === 'BracketRight') return run(() => travel(1));
   const arrow = /^Arrow(\w+)$/.exec(code)?.[1].toLowerCase();
