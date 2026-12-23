@@ -65,7 +65,14 @@ ATC can stay open while it builds. When the build is ready, quit ATC: the new on
 | New workspace | `Cmd+N` | `Ctrl+Shift+N` |
 | Rename workspace | `Cmd+Shift+R` | `Ctrl+Shift+R` |
 | Close tab | `Cmd+W` | `Ctrl+Shift+W` |
+| Rename tab | `Cmd+R` | `Ctrl+Alt+R` |
+| Close the other tabs in the pane | `Cmd+Option+T` | `Ctrl+Alt+T` |
+| Reopen a closed tab | | `Ctrl+Alt+Shift+T` |
+| Move a tab along its bar | `Cmd+Option+Shift+[` / `]` | `Ctrl+Shift+PageUp` / `PageDown` |
+| Move a tab to the pane beside it | `Cmd+Option+Shift+arrows` | `Ctrl+Alt+Shift+arrows` |
 | Close workspace | `Cmd+Shift+W` | `Ctrl+Alt+W` |
+| Move workspace up / down | `Cmd+Ctrl+Option+[` / `]` | `Ctrl+Alt+Shift+[` / `]` |
+| Group the picked workspaces | `Cmd+Shift+G` | `Ctrl+Shift+G` |
 | Go to a workspace or recent folder | `Cmd+P` | `Ctrl+P` |
 | Open a folder | `Cmd+O` | `Ctrl+Shift+O` |
 | Back / forward | `Cmd+[` / `Cmd+]` | `Ctrl+[` / `Ctrl+]` |
@@ -78,6 +85,8 @@ ATC can stay open while it builds. When the build is ready, quit ATC: the new on
 | Split down | `Cmd+Shift+D` | `Ctrl+Shift+E` |
 | Move between panes | `Cmd+Option+arrows` | `Ctrl+Alt+arrows` |
 | Zoom a pane to fill the workspace, and back | `Cmd+Shift+Enter` | `Ctrl+Shift+Enter` |
+| Same size for every pane | `Cmd+Ctrl+Shift+=` | `Ctrl+Alt+=` |
+| Resize the pane | `Ctrl+Shift+H/J/K/L` | `Alt+Shift+arrows` |
 | Two workspaces side by side | Right-click > **Split Workspace** | Right-click > **Split Workspace** |
 
 ### Everything else
@@ -86,12 +95,16 @@ ATC can stay open while it builds. When the build is ready, quit ATC: the new on
 | :--- | :--- | :--- |
 | Command palette | `Cmd+Shift+P` | `Ctrl+Shift+P` |
 | Go to the latest alert | `Cmd+Shift+U` | `Ctrl+Shift+U` |
+| List the alerts | `Cmd+I` | `Ctrl+Shift+I` |
+| Mark the workspace read or unread | `Cmd+Option+U` | `Ctrl+Alt+U` |
+| Full screen | `Cmd+Ctrl+F` | `F11` |
 | Show or hide the sidebar | `Cmd+B` | `Ctrl+Shift+B` |
 | Find in the terminal | `Cmd+F` | `Ctrl+Shift+F`, then `Enter` / `Shift+Enter`, `Esc` to close |
 | Clear the terminal | `Cmd+K` | `Ctrl+Shift+K` |
 | Zoom in / out / reset | `Cmd+=` / `Cmd+-` / `Cmd+0` | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` |
 | Move by word in a command | `Option+arrows` | `Alt+arrows` |
 | Open a `.md` path, rendered | Click | Click |
+| Edit a `.md` file in place | Pencil on its bar | Pencil on its bar |
 | Switch a `.md` file between rendered and source | `Cmd+Shift+V` | `Ctrl+Shift+V` |
 | Open a link in the browser | `Cmd`-click or `Ctrl`-click | `Ctrl`-click |
 
@@ -128,6 +141,9 @@ The sidebar lists every workspace with its terminals, what each agent is doing, 
 
 - **Folders stick.** A workspace remembers the folder it was opened for, and new tabs and splits start there. A workspace with no chosen folder follows the shell.
 - **Workspaces stay open.** Closing the last terminal, or typing `exit` in it, leaves the workspace open with a new terminal. `Cmd+Shift+W` (`Ctrl+Alt+W` on Windows) closes the workspace itself.
+- **Tabs move.** Drag a tab along its bar, into another pane, to a pane's edge to split it, or, on Windows, onto a workspace in the sidebar. Right-click it to rename, pin or move it, or to fork its chat.
+- **Nothing is lost on a restart.** Workspaces, tabs and what the terminals showed come back, and Claude chats resume. On Windows a chat resumes when you first open its tab, with Claude's default permissions.
+- **ATC asks first** before it quits, and before it closes a terminal that something runs in.
 - **Recent folders.** `recent` in a shell on the Mac lists the same folders as `Cmd+P`. Folders opened in VS Code are included; its list is read, never changed.
 - **Links.** Web, pull request and port links open in your default browser. A click also opens `file://` links to other files and folders, and dragging across a path still selects it.
 - **Images on Windows.** `Ctrl+V` pastes a copied image, or an image file copied in Explorer, as a file path, which Claude Code attaches.
@@ -142,7 +158,7 @@ The sidebar lists every workspace with its terminals, what each agent is doing, 
 
 The `cmux` in those paths is where the app looks, so it stays.
 
-On Windows, tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell. To use another shell, set `"shell"` in `state.json`, for example `{ "file": "wsl.exe", "args": [] }`.
+On Windows, set `"resumeChats": false` in `state.json` to start without resuming chats. Tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell. To use another shell, set `"shell"` in `state.json`, for example `{ "file": "wsl.exe", "args": [] }`.
 
 ## Development
 

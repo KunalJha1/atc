@@ -1,0 +1,136 @@
+// The shells behind the terminals, and their output on its way to the window.
+const { execFile } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const pty = require('node-pty');
+
+const isMac = process.platform === 'darwin';
+const isWin = process.platform === 'win32';
+// Output close together goes to the window as one message.
+const BATCH_MS = 8;
+// A shell that prints faster than the window draws waits, instead of piling
+// up output that keeps Ctrl+C from being seen.
+const PAUSE_AT = 1 << 20;
+const RESUME_AT = 1 << 18;
+
+const terminals = new Map(); // id -> { proc, cwd, ... }
+const isDirectory = (p) => {
+  try { return fs.statSync(p).isDirectory(); } catch { return false; }
+};
+function onPath(command) {
+  return (process.env.PATH || '').split(path.delimiter).some((d) => d && fs.existsSync(path.join(d, command)));
+}
+
+// Reports the folder after every prompt, so relative paths and recents work.
+const POWERSHELL_INIT = [
+  '$global:__kunalPrompt = $function:prompt',
+  'function global:prompt {',
+  '  $out = & $global:__kunalPrompt',
+  '  if ($PWD.Provider.Name -eq "FileSystem") { $out = "$([char]27)]9;9;$($PWD.ProviderPath)$([char]7)$out" }',
+  '  $out',
+  '}',
+].join('\n');
+
+let windowsShell;
+function shellCommand(custom) {
+  if (custom?.file) return { file: custom.file, args: custom.args || [] };
+  if (isWin) {
+    windowsShell ??= {
+      file: onPath('pwsh.exe') ? 'pwsh.exe' : 'powershell.exe',
+      args: ['-NoLogo', '-NoExit', '-EncodedCommand', Buffer.from(POWERSHELL_INIT, 'utf16le').toString('base64')],
+    };
+    return windowsShell;
+  }
+  return { file: process.env.SHELL || '/bin/bash', args: ['-l'] };
+}
+
+/** Starts a shell in `cwd`; `run` is a command to type once it is ready. */
+function create({ id, cwd, cols, rows, run }, { shell, send }) {
+  if (terminals.has(id)) return;
+  const dir = cwd && isDirectory(cwd) ? cwd : os.homedir();
+  const { file, args } = shellCommand(shell);
+  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'ATC' };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const proc = pty.spawn(file, args, { name: 'xterm-256color', cols, rows, cwd: dir, env });
+  const terminal = { proc, cwd: dir, shell: path.basename(file), waiting: [], timer: null, sentAt: 0, behind: 0, paused: false };
+  terminals.set(id, terminal);
+
+  const flush = () => {
+    clearTimeout(terminal.timer);
+    terminal.timer = null;
+    if (!terminal.waiting.length) return;
+    const data = terminal.waiting.join('');
+    terminal.waiting = [];
+    terminal.sentAt = Date.now();
+    send('term:data', id, data);
+  };
+  let quiet = null;
+  proc.onData((data) => {
+    terminal.waiting.push(data);
+    terminal.behind += data.length;
+    if (!terminal.paused && terminal.behind > PAUSE_AT) { terminal.paused = true; proc.pause(); }
+    // What follows a key press goes at once; only a stream is held.
+    if (Date.now() - terminal.sentAt >= BATCH_MS) flush();
+    else terminal.timer ??= setTimeout(flush, BATCH_MS);
+    if (run) {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => { if (terminals.has(id)) proc.write(`${run}\r`); run = null; }, 300);
+    }
+  });
+  proc.onExit(() => {
+    clearTimeout(quiet);
+    if (!terminals.delete(id)) return;
+    flush();
+    send('term:exit', id);
+  });
+}
+
+/** The window has drawn `count` characters of a terminal's output. */
+function drawn(id, count) {
+  const terminal = terminals.get(id);
+  if (!terminal) return;
+  terminal.behind = Math.max(0, terminal.behind - count);
+  if (terminal.paused && terminal.behind < RESUME_AT) { terminal.paused = false; terminal.proc.resume(); }
+}
+
+function kill(id) {
+  const terminal = terminals.get(id);
+  if (!terminal) return;
+  terminals.delete(id);
+  clearTimeout(terminal.timer);
+  try { terminal.proc.kill(); } catch { /* already gone */ }
+}
+
+// Shells that do not report their folder are asked through the OS instead.
+async function currentDirectory(id) {
+  const terminal = terminals.get(id);
+  if (!terminal) return os.homedir();
+  if (process.platform === 'linux') {
+    try { terminal.cwd = fs.readlinkSync(`/proc/${terminal.proc.pid}/cwd`); } catch { /* exited */ }
+  } else if (isMac) {
+    const out = await new Promise((resolve) => {
+      execFile('/usr/sbin/lsof', ['-a', '-p', String(terminal.proc.pid), '-d', 'cwd', '-Fn'], (_e, stdout) => resolve(stdout || ''));
+    });
+    const match = out.match(/^n(.+)$/m);
+    if (match) terminal.cwd = match[1];
+  }
+  return terminal.cwd;
+}
+
+/** Whether a command runs in a terminal, or null where only its prompt can tell. */
+function running(id) {
+  const terminal = terminals.get(id);
+  if (!terminal) return false;
+  return isWin ? null : path.basename(terminal.proc.process).replace(/^-/, '') !== terminal.shell;
+}
+
+module.exports = {
+  create, drawn, kill, currentDirectory, running, isDirectory,
+  get: (id) => terminals.get(id),
+  write: (id, data) => terminals.get(id)?.proc.write(data),
+  resize: (id, cols, rows) => { if (cols > 0 && rows > 0) terminals.get(id)?.proc.resize(cols, rows); },
+  setDirectory: (id, cwd) => { const terminal = terminals.get(id); if (terminal) terminal.cwd = cwd; },
+  shells: () => new Map([...terminals].map(([id, { proc }]) => [proc.pid, id])),
+  killAll: () => { for (const id of [...terminals.keys()]) kill(id); },
+};

@@ -44,7 +44,7 @@ const claude = path.join(root, 'claude');
 const env = { ...process.env, ATC_DATA: path.join(root, 'data'), ATC_TEST: '1', ATC_VSCODE_DB: vscodeDb, ATC_CLAUDE_DIR: claude };
 let app; let page;
 async function launch() {
-  app = await electron.launch(executablePath ? { executablePath, env } : { args: ['.'], env });
+  app = await electron.launch({ ...(executablePath ? { executablePath } : { args: ['.'] }), env, colorScheme: null });
   page = await app.firstWindow();
   // Other windows may take the real focus while this runs.
   await (await page.context().newCDPSession(page)).send('Emulation.setFocusEmulationEnabled', { enabled: true });
@@ -298,6 +298,41 @@ try {
     assert.deepEqual([await source.isVisible(), await page.locator('.markdown h1').isVisible()], [false, true]);
   });
 
+  await step('a Markdown file can be edited in place, as on the Mac', async () => {
+    const crlf = '# Windows lines\r\n\r\nFirst.\r\n';
+    const before = fs.readFileSync(plan, 'utf8');
+    fs.writeFileSync(plan, crlf);
+    await page.waitForSelector('.markdown h1:has-text("Windows lines")');
+    await page.locator('.viewer-bar [aria-label="Edit Document"]').click();
+    const editor = page.locator('.editing .ProseMirror');
+    await editor.waitFor();
+    await editor.locator('p', { hasText: 'First.' }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Added in ATC');
+    await until('the edit to be saved', () => fs.readFileSync(plan, 'utf8').includes('First. Added in ATC'));
+    assert.equal(fs.readFileSync(plan, 'utf8').replaceAll('\r\n', '').includes('\n'), false, 'the file keeps its Windows line ends');
+    assert.ok(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches), 'the editor uses its dark colors');
+    await page.locator('.editing').evaluate((view) => { view.scrollTop = 0; });
+    await page.screenshot({ path: path.join(out, 'markdown-edit.png') });
+
+    // Another program's change is never overwritten by an edit made on the old text.
+    await page.keyboard.type(' and more');
+    fs.writeFileSync(plan, '# Changed elsewhere\n');
+    await page.waitForTimeout(2500);
+    assert.equal(fs.readFileSync(plan, 'utf8'), '# Changed elsewhere\n');
+    const answers = page.locator('.cmux-editor-banner button');
+    await answers.last().click(); // keep my edits
+    await until('the edits to win', () => fs.readFileSync(plan, 'utf8').includes('Added in ATC and more'));
+    await page.locator('.editing p').first().click();
+    await page.keyboard.type('x');
+    fs.writeFileSync(plan, before);
+    await answers.first().click(); // reload from disk
+    await until('the file as it is now', async () => (await editor.locator('h1').textContent()) === 'The plan');
+    await page.locator('.viewer-bar [aria-label="Show Preview"]').click();
+    await page.waitForSelector('.markdown article h1:has-text("The plan")');
+    assert.equal(fs.readFileSync(plan, 'utf8'), before, 'looking does not change the file');
+  });
+
   await step('the viewer reloads when the file changes', async () => {
     fs.appendFileSync(plan, '\n## Added later\n');
     await page.waitForSelector('.markdown h2:has-text("Added later")', { timeout: 10000 });
@@ -389,6 +424,103 @@ try {
     await page.locator('.line.active').click();
     await page.keyboard.press(CLOSE);
     await until('the tab to close', async () => (await tabs()) === before - 1);
+  });
+
+  // Chooses from the menu a right-click opens, by labels.
+  const pick = async (target, ...labels) => {
+    await app.evaluate((_electron, choice) => { global.menuChoice = choice; }, labels);
+    await target.click({ button: 'right' });
+    await until(`"${labels.join(' > ')}" to be chosen`, () => app.evaluate(() => global.menuChoice === null));
+  };
+  const tabTitles = () => page.locator('.pane.focused .tab > span').allTextContents();
+  const tabNamed = (name) => page.locator('.tab', { has: page.locator('span', { hasText: new RegExp(`^${name}$`) }) });
+
+  await step('tabs can be renamed, pinned, reopened and dragged between panes', async () => {
+    const press = (keys) => page.keyboard.press(keys);
+    const start = await tabs();
+    for (const name of ['one', 'two']) {
+      await press(`${MOD}+Shift+T`);
+      await until('a prompt', async () => (await screen()).trim());
+      await press(`${MOD}+Alt+R`);
+      await page.waitForSelector('.tab input:focus');
+      await page.keyboard.type(name);
+      await press('Enter');
+      await until(`the tab to be "${name}"`, async () => (await tabTitles()).at(-1) === name);
+    }
+    await type('echo kept-text');
+    await until('output', async () => (await screen()).includes('\nkept-text'));
+
+    await pick(tabNamed('two'), 'Pin Tab');
+    await until('it to go first', async () => (await tabTitles())[0] === 'two');
+    await pick(tabNamed('two'), 'Unpin Tab');
+
+    // A closed tab comes back with its name and what it showed.
+    await press(`${MOD}+Shift+W`);
+    await until('it to close', async () => (await tabNamed('two').count()) === 0);
+    await press(`${MOD}+Alt+Shift+T`);
+    await until('it to come back', async () => (await tabNamed('two').count()) === 1);
+    await until('its text', async () => (await screen()).includes('\nkept-text'));
+
+    // Dragged onto the right side of the pane, it gets a pane of its own.
+    const drag = async (from, x, y) => {
+      const box = await from.boundingBox();
+      await page.mouse.move(box.x + 20, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(x, y, { steps: 6 });
+      await page.mouse.up();
+    };
+    const panes = await page.locator('.pane').count();
+    const body = await page.locator('.pane.focused .body').boundingBox();
+    await drag(tabNamed('two'), body.x + body.width - 12, body.y + body.height / 2);
+    await until('a new pane', async () => (await page.locator('.pane').count()) === panes + 1);
+    assert.deepEqual(await tabTitles(), ['two']);
+    assert.ok((await screen()).includes('kept-text'), 'the terminal moved, still running');
+    await tabNamed('one').scrollIntoViewIfNeeded();
+    const target = await tabNamed('one').boundingBox();
+    await drag(tabNamed('two'), target.x + target.width - 5, target.y + 10);
+    await until('the pane to go', async () => (await page.locator('.pane').count()) === panes);
+    assert.deepEqual((await tabTitles()).slice(-2), ['one', 'two']);
+
+    await pick(tabNamed('two'), 'Move Tab', 'Move Tab to New Workspace');
+    await until('its own workspace', async () => (await tabTitles()).join() === 'two');
+    assert.ok((await screen()).includes('kept-text'));
+    await press(`${MOD}+Alt+W`);
+    await until('to be back', async () => (await tabTitles()).includes('one'));
+    await pick(tabNamed('one'), 'Close Tab');
+    await until('the tabs to be as before', async () => (await tabs()) === start);
+  });
+
+  await step('closing a tab asks first when a command runs in it', async () => {
+    const asked = () => app.evaluate(() => global.confirmed?.length ?? 0);
+    const before = await asked();
+    await page.keyboard.press(`${MOD}+Shift+T`);
+    await until('a prompt', async () => (await screen()).trim());
+    await page.waitForTimeout(500);
+    const open = await tabs();
+    await page.keyboard.press(`${MOD}+Shift+W`);
+    await until('the idle one to close', async () => (await tabs()) === open - 1);
+    assert.equal(await asked(), before, 'an idle shell closes at once');
+    await page.keyboard.press(`${MOD}+Shift+T`);
+    await until('a prompt', async () => (await screen()).trim());
+    await type(isWin ? 'ping -n 60 127.0.0.1' : 'sleep 60');
+    await page.waitForTimeout(1500);
+    await page.keyboard.press(`${MOD}+Shift+W`);
+    await until('the busy one to close', async () => (await tabs()) === open - 1);
+    assert.equal(await asked(), before + 1);
+  });
+
+  await step('a program that prints without end can still be stopped', async () => {
+    await page.keyboard.press(`${MOD}+Shift+T`);
+    await until('a prompt', async () => (await screen()).trim());
+    await type(isWin ? 'while ($true) { "y" * 200 }' : 'yes "$(printf %0200d 7)"');
+    await page.waitForTimeout(3000);
+    const began = Date.now();
+    await page.keyboard.press('Control+C');
+    await page.waitForTimeout(300);
+    await type('echo stopped-now');
+    await until('the prompt back', async () => (await screen()).includes('\nstopped-now'), 15000);
+    console.log(`     stopped in ${Date.now() - began} ms`);
+    await page.keyboard.press(`${MOD}+Shift+W`);
   });
 
   await step('back and forward retrace the tabs visited', async () => {
@@ -496,6 +628,7 @@ try {
     await page.keyboard.press(`${MOD}+V`);
     await until('the path to be typed', async () => (await screen()).replace(/\s/g, '').includes('atc-pasted-images'));
     await page.keyboard.press('Control+C');
+    await page.waitForTimeout(500); // the shell draws its prompt again
     await app.evaluate(({ clipboard }) => clipboard.writeText('plain words'));
     assert.equal(await page.evaluate(() => window.host.readClipboard()), 'plain words');
     if (process.platform === 'win32') {
@@ -556,6 +689,14 @@ try {
     assert.equal(await page.locator('#summary').textContent(), 'No agents running');
   });
 
+  await step('a workspace can carry a color', async () => {
+    const active = page.locator('.workspace.active');
+    assert.equal(await active.locator('.dot').count(), 0);
+    await pick(active, 'Color', 'Blue');
+    await until('the dot', async () => (await active.locator('.dot').count()) === 1);
+    assert.equal(await active.locator('.dot').evaluate((dot) => getComputedStyle(dot).backgroundColor), 'rgb(10, 132, 255)');
+  });
+
   await step('workspaces can be pinned, grouped, picked together, moved and dragged', async () => {
     const names = () => page.locator('.workspace b').allTextContents();
     const choose = async (row, ...labels) => {
@@ -577,7 +718,7 @@ try {
     assert.equal(await page.locator('.workspace.multi').count(), 2);
     await choose(row('Home'), 'New Group from 2 Workspaces');
     await until('the group', async () => (await page.locator('.group b').textContent()) === 'New Group');
-    assert.equal(await page.locator('.group small').textContent(), '2');
+    assert.equal(await page.locator('.workspace').count(), 2);
     await page.locator('.group .chevron').click();
     assert.equal(await page.locator('.workspace').count(), 0, 'a collapsed group hides its workspaces');
     await page.locator('.group .chevron').click();
@@ -596,10 +737,33 @@ try {
   });
 
   await step('workspaces come back after a restart', async () => {
+    // A stand-in for the claude command says how it was started.
+    const bin = path.join(root, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, isWin ? 'claude.cmd' : 'claude'), isWin ? '@echo resumed: %*\r\n' : '#!/bin/sh\necho "resumed: $*"\n', { mode: 0o755 });
+    await until('a prompt', async () => (await screen()).trim());
+    await type(isWin
+      ? '$p = Start-Process ping -ArgumentList "-n","600","127.0.0.1" -WindowStyle Hidden -PassThru; "later-pid=$($p.Id)="'
+      : 'sleep 600 & echo "later-pid=$!="');
+    const chatPid = Number(await until('the pid', async () => [...(await screen()).matchAll(/later-pid=(\d+)=/g)].at(-1)?.[1]));
+    fs.writeFileSync(path.join(claude, 'sessions', `${chatPid}.json`), JSON.stringify(
+      { pid: chatPid, sessionId: 'chat-2', status: 'idle', statusUpdatedAt: Date.now(), promptedAt: Date.now(), cwd: repo, name: 'Write the docs' }));
+    await until('the chat', async () => (await page.locator('.line.agent').count()) === 1, 15000);
     const before = await page.evaluate(() => [...document.querySelectorAll('.workspace b, .pane')].length);
     await page.waitForTimeout(800);
     await app.close();
+    assert.ok(fs.readdirSync(path.join(root, 'data', 'history')).length > 0, 'what the terminals showed is saved');
+    try { process.kill(chatPid); } catch { /* gone with its terminal */ }
+    env[Object.keys(env).find((name) => name.toUpperCase() === 'PATH')] = `${bin}${path.delimiter}${process.env.PATH}`;
+    if (!isWin) {
+      // A login shell sorts PATH its own way, which would find the real claude.
+      Object.assign(env, { SHELL: '/bin/zsh', ZDOTDIR: bin });
+      fs.writeFileSync(path.join(bin, '.zshrc'), `PATH="${bin}:$PATH"\n`);
+    }
     await launch();
+    await until('the chat to be resumed', async () => (await screen()).includes('resumed: --resume chat-2'));
+    assert.match(await screen(), /later-pid=\d+=/, 'the terminal shows what it showed before');
+    assert.equal(await page.locator('.workspace .dot').count(), 1, 'colors come back too');
     assert.equal(await page.locator('.workspace.active b').textContent(), 'my project');
     assert.equal(await page.evaluate(() => [...document.querySelectorAll('.workspace b, .pane')].length), before);
     assert.equal(await page.locator('.group b').textContent(), 'New Group', 'groups come back too');

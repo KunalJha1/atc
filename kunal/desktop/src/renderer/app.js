@@ -2,19 +2,22 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
+import { SerializeAddon } from '@xterm/addon-serialize';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
 import './style.css';
+import { createAgentView } from './agent-view.js';
+import { el, isMac, keyName, patch, tool } from './dom.js';
 import { icon } from './icons.js';
 import { markdownLinkProvider } from './links.js';
-import { renderMarkdown } from './markdown.js';
+import { createMarkdownView } from './markdown-view.js';
+import { followTab } from './tab-drag.js';
 
 const { host } = window;
 const $ = (id) => document.getElementById(id);
 const BASE_FONT = 13;
-const { platform, windowsBuild, home, session, zoom: savedZoom } = await host.init();
-const isMac = platform === 'darwin';
+const { platform, windowsBuild, home, session, zoom: savedZoom, resumeChats } = await host.init();
 document.body.classList.toggle('mac', isMac);
 $('header').prepend(icon('folder'));
 // Terminals measure their cells once, so the font has to be ready first.
@@ -28,11 +31,7 @@ const shortPath = (p) => {
 };
 // What a shell calls itself says nothing; its folder does.
 const shellTitle = /^(|Terminal|(Administrator: )?(Windows )?PowerShell.*|.*\.exe|MINGW\d*:.*|[^\s@]+@[^\s:]+:.*)$/i;
-const titleOf = (tab) => (tab.file || !shellTitle.test(tab.title || '') ? tab.title : shortPath(tab.cwd || home));
-/** "Mod+Shift+T" as this system writes it. */
-const keyName = (keys) => (isMac
-  ? keys.replace(/\+(?=.)/g, '').replace('Mod', '⌘').replace('Shift', '⇧').replace('Alt', '⌥').replace('Ctrl', '⌃').replace('Right', '→')
-  : keys.replace('Mod', 'Ctrl').replace('Right', '→'));
+const titleOf = (tab) => tab.name || (tab.file || !shellTitle.test(tab.title || '') ? tab.title : shortPath(tab.cwd || home));
 const mod = (event) => (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
 const linkClick = (event) => event.ctrlKey || event.metaKey;
 /** Whether a mouse release ends a click, not a drag that selects text. */
@@ -83,6 +82,29 @@ const THEME = {
   brightBlack: '#464646', brightRed: '#ff453a', brightGreen: '#32d74b', brightYellow: '#ffd60a', brightBlue: '#0a84ff', brightMagenta: '#bf5af2', brightCyan: '#76d6ff', brightWhite: '#ffffff',
 };
 
+// What a terminal showed comes back with it, as on the Mac.
+const HISTORY_LINES = 4000;
+const HISTORY_LENGTH = 400000;
+const restored = new Set(); // terminals from the last session, not started yet
+
+/** Starts a tab's shell, under what it showed before, and resumes the chat it had. */
+async function startShell(tab, term) {
+  const past = tab.history ?? (restored.has(tab.id) ? await host.readHistory(tab.id) : '');
+  restored.delete(tab.id);
+  delete tab.history;
+  if (past) {
+    await new Promise((done) => { term.write(`${past}\x1b[0m`, done); });
+    // Scroll it up, out of the way of a new shell that clears the screen.
+    const lines = term.buffer.active.cursorY + 1;
+    term.write(`\x1b[${term.rows};1H${'\n'.repeat(lines)}\x1b[H`);
+  }
+  const { run } = tab;
+  delete tab.run;
+  const chat = resumeChats && /^[\w-]+$/.test(tab.chat?.id || '') ? tab.chat : null;
+  await host.createTerminal({ id: tab.id, cwd: chat?.cwd || tab.cwd, cols: term.cols, rows: term.rows,
+    run: run || (chat && `claude --resume ${chat.id}`) });
+}
+
 function createTerminalView(tab) {
   const element = document.createElement('div');
   element.className = 'term';
@@ -109,6 +131,8 @@ function createTerminalView(tab) {
   term.unicode.activeVersion = '11';
   const search = new SearchAddon();
   term.loadAddon(search);
+  const serializer = new SerializeAddon();
+  term.loadAddon(serializer);
   term.loadAddon(new WebLinksAddon((event, uri) => { if (linkClick(event)) host.openUrl(uri); }));
   term.registerLinkProvider(markdownLinkProvider(
     term,
@@ -116,12 +140,14 @@ function createTerminalView(tab) {
     (file, event) => { if (isClick(event)) openMarkdown(file, tab.id); },
   ));
 
-  const view = { element, term, search, started: 0, webgl: null };
+  // `prompted`: this shell reports its prompts; `busy`: a command runs since the last one.
+  const view = { element, term, search, started: 0, webgl: null, prompted: false, busy: false, changed: false };
+  view.history = () => serializer.serialize({ scrollback: HISTORY_LINES, excludeAltBuffer: true, excludeModes: true }).slice(-HISTORY_LENGTH);
   const setCwd = (cwd) => {
     if (!cwd || cwd === tab.cwd) return;
     tab.cwd = cwd;
     host.reportCwd(tab.id, cwd);
-    drawChrome();
+    drawChromeSoon();
     save();
   };
   term.parser.registerOscHandler(7, (data) => {
@@ -129,8 +155,11 @@ function createTerminalView(tab) {
     return true;
   });
   term.parser.registerOscHandler(9, (data) => {
-    if (data.startsWith('9;')) setCwd(data.slice(2).replace(/^"|"$/g, ''));
-    else if (!data.startsWith('4;')) attention(tab.id, data);
+    if (data.startsWith('9;')) {
+      view.prompted = true;
+      view.busy = false;
+      setCwd(data.slice(2).replace(/^"|"$/g, ''));
+    } else if (!data.startsWith('4;')) attention(tab.id, data);
     return true;
   });
   term.parser.registerOscHandler(777, (data) => {
@@ -142,11 +171,14 @@ function createTerminalView(tab) {
   term.onTitleChange((title) => {
     if (tab.title === title) return;
     tab.title = title;
-    drawChrome();
+    drawChromeSoon();
   });
   term.onData((data) => {
     if (view.ended) closeTab(tab.id);
-    else host.write(tab.id, data);
+    else {
+      if (data.includes('\r')) view.busy = true;
+      host.write(tab.id, data);
+    }
   });
   term.onResize(({ cols, rows }) => host.resize(tab.id, cols, rows));
 
@@ -158,7 +190,7 @@ function createTerminalView(tab) {
       view.started = Date.now();
       term.open(element);
       view.fit();
-      host.createTerminal({ id: tab.id, cwd: tab.cwd, cols: term.cols, rows: term.rows })
+      startShell(tab, term)
         .catch((error) => { view.ended = true; term.writeln(`Could not start the shell: ${error.message}`); });
     }
     // Browsers cap live WebGL contexts, so only visible terminals hold one.
@@ -179,58 +211,7 @@ function createTerminalView(tab) {
   return view;
 }
 
-// ---------- Markdown ----------
-
-function createMarkdownView(tab) {
-  const element = document.createElement('div');
-  element.className = 'markdown';
-  element.tabIndex = 0;
-  const article = document.createElement('article');
-  const source = el('pre', { className: 'source', hidden: true });
-  element.append(article, source);
-  const toggleSource = () => {
-    source.hidden = !source.hidden;
-    article.hidden = !source.hidden;
-    element.scrollTop = 0;
-    element.focus();
-  };
-  const viewer = el('div', { className: 'viewer' }, el('div', { className: 'viewer-bar' },
-    el('span', { textContent: tilde(tab.file), title: tab.file }),
-    tool('code', 'Show or hide the source', toggleSource, 'Mod+Shift+V'),
-    tool('reload', 'Reload', () => load()),
-    tool('copy', 'Copy the Markdown', async () => host.writeClipboard(await host.readMarkdown(tab.file)))), element);
-  const load = async () => {
-    try {
-      const text = await host.readMarkdown(tab.file);
-      source.textContent = text;
-      await renderMarkdown(article, tab.file, text);
-    } catch {
-      source.textContent = '';
-      article.textContent = `Could not open ${tab.file}. It may have been moved or deleted.`;
-    }
-  };
-  element.addEventListener('click', (event) => {
-    const link = event.target.closest('a[href]');
-    if (!link) return;
-    event.preventDefault();
-    const href = link.getAttribute('href');
-    if (href.startsWith('#')) {
-      const heading = [...article.querySelectorAll('h1,h2,h3,h4,h5,h6')].find((h) => slug(h.textContent) === decodeURIComponent(href.slice(1)));
-      heading?.scrollIntoView();
-    } else {
-      openLink(href, { file: tab.file }, tab.id);
-    }
-  });
-  load();
-  host.watchMarkdown(tab.id, tab.file);
-  return {
-    element: viewer, load, toggleSource,
-    show() {}, hide() {}, fit() {}, zoom() {},
-    focus: () => element.focus(),
-    dispose: () => host.unwatchMarkdown(tab.id),
-  };
-}
-const slug = (text) => text.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
+// ---------- links ----------
 
 async function openLink(href, from, tabId = from.terminal) {
   if (/^(https?|mailto):/i.test(href)) return host.openUrl(href);
@@ -325,14 +306,20 @@ function newTab() {
 function split(direction) {
   const pane = focusedPane();
   const added = newPane(startFolder(pane));
+  splitPane(current, pane, added, direction === 'row' ? 'right' : 'down');
+  render();
+}
+/** Puts `added` on one side of `pane`. */
+function splitPane(workspace, pane, added, side) {
+  const direction = side === 'left' || side === 'right' ? 'row' : 'column';
+  const first = side === 'left' || side === 'up';
   const replace = (node) => {
-    if (node === pane) return { split: direction, ratio: 0.5, a: pane, b: added };
+    if (node === pane) return { split: direction, ratio: 0.5, a: first ? added : pane, b: first ? pane : added };
     if (node.split) { node.a = replace(node.a); node.b = replace(node.b); }
     return node;
   };
-  current.root = replace(current.root);
-  current.pane = added.id;
-  render();
+  workspace.root = replace(workspace.root);
+  workspace.pane = added.id;
 }
 
 /**
@@ -344,6 +331,10 @@ function closeTab(tabId, { keepWorkspace = true } = {}) {
   if (!found) return;
   const { workspace, pane } = found;
   const index = pane.tabs.findIndex((t) => t.id === tabId);
+  const view = views.get(tabId);
+  closed.push({ tab: { ...found.tab, history: view?.term && view.started ? view.history() : undefined },
+    workspace: workspace.id, folder: workspace.folder, pane: pane.id, index });
+  if (closed.length > 20) closed.shift();
   pane.tabs.splice(index, 1);
   views.get(tabId)?.dispose();
   views.get(tabId)?.element.remove();
@@ -369,10 +360,170 @@ function closeTab(tabId, { keepWorkspace = true } = {}) {
   render();
 }
 
-function movePaneFocus(direction) {
+// ---------- moving tabs ----------
+
+/** Pinned tabs come first in their pane. */
+const pinnedFirst = (pane) => { pane.tabs.sort((a, b) => Boolean(b.pinned) - Boolean(a.pinned)); };
+/** Takes a tab out of its pane, and the pane out of its workspace when it was the last. */
+function detach({ workspace, pane, tab }) {
+  const index = pane.tabs.indexOf(tab);
+  pane.tabs.splice(index, 1);
+  if (pane.active === tab.id) pane.active = pane.tabs[Math.min(index, pane.tabs.length - 1)]?.id;
+  if (pane.tabs.length) return;
+  workspace.root = without(workspace.root, (leaf) => leaf === pane) || newPane(workspace.folder);
+  if (!panesOf(workspace.root).some((p) => p.id === workspace.pane)) workspace.pane = panesOf(workspace.root)[0].id;
+}
+function moveTab(tabId, pane, index = pane.tabs.length) {
+  const found = locate(tabId);
+  if (!found || (found.pane === pane && pane.tabs.length < 2)) return;
+  const from = pane.tabs.indexOf(found.tab);
+  const to = from >= 0 && from < index ? index - 1 : index;
+  if (from >= 0) pane.tabs.splice(from, 1); else detach(found);
+  pane.tabs.splice(to, 0, found.tab);
+  pinnedFirst(pane);
+  activate(tabId);
+}
+/** Moves a tab into a new pane on one side of another. */
+function moveTabBeside(tabId, pane, side) {
+  const found = locate(tabId);
+  if (!found || (found.pane === pane && pane.tabs.length < 2)) return;
+  detach(found);
+  splitPane(ownerOf(pane.id), pane, { id: uid(), tabs: [found.tab], active: tabId }, side);
+  activate(tabId);
+}
+function moveTabToWorkspace(tabId, workspace) {
+  const found = locate(tabId);
+  if (!found || found.workspace === workspace) return;
+  moveTab(tabId, panesOf(workspace.root).find((p) => p.id === workspace.pane) || panesOf(workspace.root)[0]);
+}
+function moveTabToNewWorkspace(tabId) {
+  const found = locate(tabId);
+  if (!found) return;
+  const workspace = addWorkspace(found.tab.cwd || found.workspace.folder);
+  detach(found);
+  Object.assign(workspace.root, { tabs: [found.tab], active: tabId });
+  activate(tabId);
+}
+const paneById = (id) => { const owner = ownerOf(id); return owner && panesOf(owner.root).find((p) => p.id === id); };
+function moveTabToward(direction) {
+  const pane = paneById(paneToward(direction));
+  if (pane) moveTab(activeTab(focusedPane()).id, pane);
+}
+function shiftTab(step) {
+  const pane = focusedPane();
+  const at = pane.tabs.indexOf(activeTab(pane));
+  const to = at + step;
+  if (to >= 0 && to < pane.tabs.length) moveTab(pane.active, pane, step > 0 ? to + 1 : to);
+}
+function dropTab(tabId, target) {
+  if (target.workspace) return moveTabToWorkspace(tabId, workspaces.find((w) => w.id === target.workspace));
+  const pane = paneById(target.pane);
+  if (!pane) return;
+  if (target.side) moveTabBeside(tabId, pane, target.side); else moveTab(tabId, pane, target.index);
+}
+
+function openTabBeside(tabId, added) {
+  const { pane } = locate(tabId);
+  pane.tabs.splice(pane.tabs.findIndex((t) => t.id === tabId) + 1, 0, added);
+  pinnedFirst(pane);
+  activate(added.id);
+}
+/** Continues a copy of the chat in a tab somewhere else, leaving the first as it is. */
+function forkChat(tabId, where) {
+  const found = locate(tabId);
+  const chat = found?.tab.chat;
+  if (!chat || !/^[\w-]+$/.test(chat.id)) return;
+  const added = { ...newTerminalTab(chat.cwd || found.tab.cwd), run: `claude --resume ${chat.id} --fork-session` };
+  if (where === 'tab') return openTabBeside(tabId, added);
+  if (where === 'workspace') {
+    const workspace = addWorkspace(added.cwd || found.workspace.folder);
+    Object.assign(workspace.root, { tabs: [added], active: added.id });
+  } else {
+    splitPane(found.workspace, found.pane, { id: uid(), tabs: [added], active: added.id }, where);
+  }
+  activate(added.id);
+}
+
+function tabMenu(tabId) {
+  const { workspace, pane, tab } = locate(tabId);
+  const at = pane.tabs.indexOf(tab);
+  // Pinned tabs stay when the ones around them close.
+  const closable = (list) => list.filter((t) => t !== tab && !t.pinned);
+  const group = (name, list) => [name, () => closeTabs(list), list.length > 0];
+  const others = workspaces.filter((w) => w !== workspace);
+  const toward = (label, direction) => {
+    const next = shown().includes(workspace) && paneById(paneToward(direction, pane.id));
+    return [label, () => moveTab(tabId, next), Boolean(next)];
+  };
+  menu([
+    ['Rename Tab…', () => renameTab(tab)],
+    ...(tab.name ? [['Remove Custom Tab Name', () => { delete tab.name; drawChrome(); save(); }]] : []),
+    null,
+    ['Close Tab', () => closeTabs([tab])],
+    group('Close Tabs to Left', closable(pane.tabs.slice(0, at))),
+    group('Close Tabs to Right', closable(pane.tabs.slice(at + 1))),
+    group('Close Other Tabs', closable(pane.tabs)),
+    null,
+    { label: 'Move Tab', submenu: [
+      ['Move Tab to New Workspace', () => moveTabToNewWorkspace(tabId)],
+      toward('Move to Left Pane', 'left'),
+      toward('Move to Right Pane', 'right'),
+      ...(others.length ? [null, ...others.map((w) => [w.name, () => moveTabToWorkspace(tabId, w)])] : []),
+    ] },
+    ['New Terminal Tab to Right', () => openTabBeside(tabId, newTerminalTab(workspace.folder === home && tab.cwd ? tab.cwd : workspace.folder))],
+    ...(tab.chat && agents.has(tabId) ? [{ label: 'Fork Conversation To', submenu: [
+      ['Right Split', () => forkChat(tabId, 'right')], ['Left Split', () => forkChat(tabId, 'left')],
+      ['Top Split', () => forkChat(tabId, 'up')], ['Bottom Split', () => forkChat(tabId, 'down')],
+      ['New Tab', () => forkChat(tabId, 'tab')], ['New Workspace', () => forkChat(tabId, 'workspace')],
+    ] }] : []),
+    null,
+    ['Zoom Pane', () => { activate(tabId); toggleSplitZoom(); }, panesOf(workspace.root).length > 1],
+    [tab.pinned ? 'Unpin Tab' : 'Pin Tab', () => { tab.pinned = !tab.pinned; pinnedFirst(pane); drawChrome(); save(); }],
+    [tab.unread ? 'Mark Tab as Read' : 'Mark Tab as Unread', () => { tab.unread = !tab.unread; drawChrome(); }],
+  ]);
+}
+function renameTab(tab) {
+  activate(tab.id);
+  renaming = tab;
+  drawChrome();
+}
+
+// ---------- moving between panes, and their sizes ----------
+
+/** Gives every pane in a row or column of splits the same room. */
+function equalizeSplits() {
+  const along = (node, direction) => (node.split === direction ? along(node.a, direction) + along(node.b, direction) : 1);
+  const even = (node) => {
+    if (!node.split) return;
+    const a = along(node.a, node.split);
+    node.ratio = a / (a + along(node.b, node.split));
+    even(node.a);
+    even(node.b);
+  };
+  even(current.root);
+  render();
+}
+/** Moves the nearest divider beside the focused pane. */
+function resizePane(direction) {
+  const wanted = direction === 'left' || direction === 'right' ? 'row' : 'column';
+  let nearest = null;
+  const find = (node) => {
+    if (!node.split) return node.id === current.pane;
+    if (!find(node.a) && !find(node.b)) return false;
+    if (!nearest && node.split === wanted) nearest = node;
+    return true;
+  };
+  find(current.root);
+  if (!nearest) return;
+  nearest.ratio = Math.min(0.9, Math.max(0.1, nearest.ratio + (direction === 'left' || direction === 'up' ? -0.04 : 0.04)));
+  render();
+}
+
+/** The id of the pane on one side of another, by default the focused one. */
+function paneToward(direction, fromId = current.pane) {
   const panes = [...document.querySelectorAll('.pane')];
-  const from = document.querySelector('.pane.focused')?.getBoundingClientRect();
-  if (!from) return;
+  const from = panes.find((element) => element.dataset.id === fromId)?.getBoundingClientRect();
+  if (!from) return null;
   const horizontal = direction === 'left' || direction === 'right';
   const sign = direction === 'left' || direction === 'up' ? -1 : 1;
   const center = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
@@ -386,7 +537,11 @@ function movePaneFocus(direction) {
     }))
     .filter(({ ahead, aside }) => ahead > 10 && ahead >= aside)
     .sort((a, b) => a.ahead + a.aside - (b.ahead + b.aside))[0];
-  if (next) focusPane(next.element.dataset.id);
+  return next?.element.dataset.id ?? null;
+}
+function movePaneFocus(direction) {
+  const next = paneToward(direction);
+  if (next) focusPane(next);
 }
 
 function focusPane(id) {
@@ -433,7 +588,7 @@ function travel(step) {
 
 const tabsOf = (workspace) => panesOf(workspace.root).flatMap((pane) => pane.tabs);
 const unreadTabs = () => workspaces.flatMap(tabsOf).filter((tab) => tab.unread);
-const nextUnread = () => { const tab = unreadTabs()[0]; if (tab) activate(tab.id); };
+const nextUnread = () => { const tab = unreadTabs().sort((a, b) => (b.alertedAt || 0) - (a.alertedAt || 0))[0]; if (tab) activate(tab.id); };
 
 function attention(tabId, body) {
   const found = locate(tabId);
@@ -441,25 +596,14 @@ function attention(tabId, body) {
   const visible = shown().includes(found.workspace) && found.pane.active === tabId;
   if (visible && document.hasFocus()) return;
   found.tab.unread = true;
+  found.tab.alertedAt = Date.now();
   found.tab.message = String(body).slice(0, 200);
-  drawChrome();
+  drawChromeSoon();
   host.notify({ title: found.workspace.name, body: found.tab.message, id: tabId });
 }
 window.addEventListener('focus', () => focusPane(focusedPane().id));
 
 // ---------- drawing ----------
-
-function el(tag, properties = {}, ...children) {
-  const element = Object.assign(document.createElement(tag), properties);
-  element.append(...children);
-  return element;
-}
-
-function tool(name, label, onclick, keys) {
-  const button = el('button', { className: 'tool', title: keys ? `${label} (${keyName(keys)})` : label, ariaLabel: label, onclick }, icon(name));
-  button.addEventListener('mousedown', (event) => event.preventDefault());
-  return button;
-}
 
 function drawToolbar() {
   const unread = unreadTabs().length;
@@ -481,29 +625,39 @@ function toggleSidebar() {
   localStorage.sidebarHidden = document.body.classList.contains('no-sidebar') ? '1' : '';
 }
 
+const tabScroll = new Map(); // pane id -> its active tab and how far its bar is scrolled
 function drawTabs(pane, bar) {
-  bar.replaceChildren(...pane.tabs.map((tab, index) => {
+  if (pane.tabs.includes(renaming) && bar.querySelector('input')) return;
+  patch(bar, pane.tabs.map((tab, index) => {
     const title = titleOf(tab);
     const item = el('div', { className: `tab${tab.id === pane.active ? ' active' : ''}${tab.unread ? ' unread' : ''}`, title: tab.file || (tab.cwd ? `${title}\n${tab.cwd}` : title) });
+    item.dataset.id = tab.id;
     item.setAttribute('role', 'tab');
     item.setAttribute('aria-selected', String(tab.id === pane.active));
     const close = el('button', { className: 'close', ariaLabel: `Close ${title}` }, icon('close'));
-    close.addEventListener('click', (event) => { event.stopPropagation(); closeTab(tab.id); });
-    item.append(icon(tab.file || tab.subagent ? 'document' : 'tab'), el('span', { textContent: title }), close);
+    close.addEventListener('click', (event) => { event.stopPropagation(); closeTabs([tab]); });
+    item.append(icon(tab.pinned ? 'pin' : tab.file || tab.subagent ? 'document' : 'tab'), renaming === tab
+      ? nameEditor(title, 'Tab name', (value) => { if (value) tab.name = value; else if (value === '') delete tab.name; })
+      : el('span', { textContent: title }), close);
     if (index < 9) item.append(el('kbd', { textContent: index + 1 }));
     item.addEventListener('mousedown', (event) => {
-      if (close.contains(event.target)) return;
+      if (close.contains(event.target) || event.target.tagName === 'INPUT') return;
       event.preventDefault();
-      if (event.button === 1) closeTab(tab.id);
-      else if (event.button === 0) activate(tab.id);
+      if (event.button === 1) closeTabs([tab]);
+      if (event.button !== 0) return;
+      followTab(event, title, (target) => dropTab(tab.id, target));
+      activate(tab.id);
     });
-    item.addEventListener('contextmenu', () => menu([
-      ['Close Tab', () => closeTab(tab.id)],
-      ['Close Other Tabs', () => pane.tabs.filter((t) => t !== tab).forEach((t) => closeTab(t.id)), pane.tabs.length > 1],
-    ]));
+    item.addEventListener('dblclick', (event) => { if (!close.contains(event.target)) renameTab(tab); });
+    item.addEventListener('contextmenu', () => tabMenu(tab.id));
     return item;
   }));
-  bar.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  // Only a tab that just became the active one is scrolled to.
+  const last = tabScroll.get(pane.id);
+  if (last && !bar.dataset.placed) bar.scrollLeft = last.left;
+  bar.dataset.placed = 'true';
+  if (last?.active !== pane.active) bar.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  tabScroll.set(pane.id, { active: pane.active, left: bar.scrollLeft });
 }
 
 // ---------- sidebar ----------
@@ -543,17 +697,23 @@ const runningOf = (agent) => agent.children.filter((c) => c.running).length;
 // An agent whose subagents are still going is not done yet.
 const stateOf = (agent) => (agent.status === 'idle' && runningOf(agent) ? 'working' : agent.status);
 const MAX_SUBAGENTS = 6;
+// Colors a workspace can carry, shown as a dot by its name.
+const WORKSPACE_COLORS = [
+  ['Red', '#FF453A'], ['Orange', '#FF9F0A'], ['Yellow', '#FFD60A'], ['Green', '#32D74B'],
+  ['Teal', '#64D2FF'], ['Blue', '#0A84FF'], ['Purple', '#BF5AF2'], ['Pink', '#FF375F'],
+];
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 function elapsed(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${s % 60}s`;
-  return `${Math.floor(m / 60)}h ${m % 60}m`;
+  if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`;
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
 }
 const cleanTitle = (title) => String(title ?? '').replace(/^[^\p{L}\p{N}~/.…]+/u, '').trim();
 // Agents name the terminal after their task; until then, use the chat's name.
 function taskOf(tab, agent) {
+  if (tab.name) return tab.name;
   const title = cleanTitle(tab.title);
   const generic = !title || shellTitle.test(title) || /^(claude( code)?|codex|terminal|zsh|bash|fish|pwsh|powershell)$/i.test(title) || /^[~/…]/.test(title);
   return generic ? agent.name || 'Claude' : title;
@@ -645,6 +805,7 @@ function drawLine(w, line) {
   const focused = w === current && tab.id === activeTab(focusedPane()).id;
   const row = el('div', { className: `line ${line.kind}${focused && line.kind !== 'child' ? ' active' : ''}${line.link ? ` link-${line.link}` : ''}` });
   row.dataset.workspace = w.id;
+  row.dataset.line = line.child?.file || tab.id;
   if (line.kind === 'agent') {
     const state = stateOf(line.agent);
     const running = runningOf(line.agent);
@@ -666,7 +827,7 @@ function drawLine(w, line) {
     row.classList.toggle('running', child.running);
     const time = el('span', { className: 'time', textContent: child.running ? '' : 'done' });
     if (child.running) time.dataset.since = child.started;
-    row.append(el('span', { className: 'corner', textContent: '└' }), el('span', { className: 'mark', textContent: child.running ? '⑂' : '✓' }),
+    row.append(el('span', { className: 'corner', textContent: '└' }), el('span', { className: 'mark' }, icon(child.running ? 'branch' : 'check')),
       el('span', { className: 'title', textContent: child.label }), time);
     row.title = `${child.label}: ${child.running ? 'running' : 'done'}. Click to follow it.`;
   } else {
@@ -682,7 +843,7 @@ function drawLine(w, line) {
   });
   row.addEventListener('contextmenu', (event) => {
     event.stopPropagation();
-    menu([['Close Tab', () => closeTab(tab.id)]]);
+    tabMenu(tab.id);
   });
   return row;
 }
@@ -724,10 +885,11 @@ function nameEditor(value, label, done) {
 function drawWorkspaceRow(w, index) {
   const lines = linesOf(w);
   const on = w === current;
-  const chevron = el('span', { className: `chevron${lines.length ? '' : ' none'}${folded.has(w.id) ? '' : ' open'}`, textContent: '›' });
+  const chevron = el('span', { className: `chevron${lines.length ? '' : ' none'}${folded.has(w.id) ? '' : ' open'}` }, icon('chevron'));
   const name = el('div', { className: 'name' }, chevron);
   const number = splitNumber(w);
   if (number) name.append(el('span', { className: 'split-number', textContent: String(number) }));
+  if (w.color) name.append(el('span', { className: 'dot', style: `background: ${w.color}` }));
   if (renaming === w) {
     name.append(nameEditor(w.name, 'Workspace name', (value) => { if (value !== null) w.name = value || baseName(w.folder); }));
   } else {
@@ -736,7 +898,7 @@ function drawWorkspaceRow(w, index) {
   const alerts = alertsOf(w);
   const corner = el('span', { className: 'corner' });
   if (alerts) corner.append(badge(alerts));
-  else if (w.pinned) corner.append(el('span', { className: 'pin', textContent: '📌', title: 'Pinned' }));
+  else if (w.pinned) corner.append(el('span', { className: 'pin', title: 'Pinned' }, icon('pin')));
   const close = el('button', { className: 'close', title: 'Close workspace', ariaLabel: `Close ${w.name}` }, icon('close'));
   const item = el('div', { className: `workspace${on ? ' active' : ''}${multi.has(w.id) ? ' multi' : ''}`, title: w.folder },
     name, el('small', { className: 'path', textContent: [w.branch, tilde(w.folder)].filter(Boolean).join('  ') }), corner, close);
@@ -745,7 +907,7 @@ function drawWorkspaceRow(w, index) {
   item.draggable = renaming !== w;
   item.setAttribute('role', 'option');
   item.setAttribute('aria-selected', String(on));
-  close.addEventListener('click', (event) => { event.stopPropagation(); closeWorkspace(w); });
+  close.addEventListener('click', (event) => { event.stopPropagation(); closeWorkspaces([w]); });
   chevron.addEventListener('click', (event) => {
     if (!lines.length) return;
     event.stopPropagation();
@@ -787,14 +949,13 @@ function pickRows(w, range) {
 function drawGroupHeader(g) {
   const members = workspaces.filter((w) => w.group === g.id);
   const on = members.includes(current);
-  const chevron = el('span', { className: `chevron${g.collapsed ? '' : ' open'}`, textContent: '›' });
+  const chevron = el('span', { className: `chevron${g.collapsed ? '' : ' open'}` }, icon('chevron'));
   const header = el('div', { className: `group${on && g.collapsed ? ' active' : ''}` }, chevron);
   if (renaming === g) {
     header.append(nameEditor(g.name, 'Group name', (value) => { if (value) g.name = value; }));
   } else {
-    header.append(el('b', { textContent: g.name }), el('small', { textContent: String(members.length) }));
+    header.append(el('b', { textContent: g.name }));
   }
-  if (g.pinned) header.append(el('span', { className: 'pin', textContent: '📌', title: 'Pinned' }));
   header.dataset.group = g.id;
   header.draggable = renaming !== g;
   chevron.addEventListener('click', (event) => { event.stopPropagation(); toggleCollapse(g); });
@@ -826,6 +987,12 @@ function changedOrder() {
   save();
 }
 
+const hasUnread = (w) => alertsOf(w) > 0 || tabsOf(w).some((tab) => tab.unread);
+function toggleUnread(w) {
+  w.unreadMark = !hasUnread(w);
+  if (!w.unreadMark) for (const tab of tabsOf(w)) tab.unread = false;
+  drawChrome();
+}
 function workspaceMenu(w) {
   const ids = bulk(w);
   const many = ids.length > 1;
@@ -835,22 +1002,31 @@ function workspaceMenu(w) {
     null,
     ['Rename', () => rename(w)],
     [w.pinned ? 'Unpin' : 'Pin', () => { w.pinned = !w.pinned; changedOrder(); }, !w.group],
-    [alertsOf(w) || tabsOf(w).some((t) => t.unread) ? 'Mark as Read' : 'Mark as Unread', () => {
-      if (alertsOf(w) || tabsOf(w).some((t) => t.unread)) { w.unreadMark = false; for (const t of tabsOf(w)) t.unread = false; } else w.unreadMark = true;
-      drawChrome();
-    }],
+    [hasUnread(w) ? 'Mark as Read' : 'Mark as Unread', () => toggleUnread(w)],
+    { label: 'Color', submenu: [
+      ...WORKSPACE_COLORS.map(([name, color]) => [name, () => paint(ids, color)]),
+      null,
+      ['No Color', () => paint(ids, undefined)],
+    ] },
     [many ? `Copy ${ids.length} Paths` : 'Copy Path', () => host.writeClipboard(ids.map((x) => x.folder).join('\n'))],
     null,
     ['Split Workspace…', () => { selectWorkspace(w); showBesidePicker(); }],
-    ['Show Only This Workspace', () => { selectWorkspace(w); showOnly(); }, shown().length > 1],
+    // In a split, showing only this one is what ends the split.
+    [splitNumber(w) ? 'Unsplit Workspace' : 'Show Only This Workspace', () => { selectWorkspace(w); showOnly(); }],
     null,
     { label: 'Move', submenu: [['Move Up', move(-1)], ['Move Down', move(1)], ['Move to Top', move(-Infinity)]] },
     { label: 'Move to Group', submenu: groups.filter((g) => g.id !== w.group).map((g) => [g.name, () => { for (const x of ids) x.group = g.id; multi.clear(); changedOrder(); }]) },
     ['Remove from Group', () => { for (const x of ids) x.group = null; changedOrder(); }, ids.some((x) => x.group)],
     null,
-    ['Close Others', () => { for (const x of workspaces.filter((x) => !ids.includes(x))) closeWorkspace(x); }, workspaces.length > ids.length],
-    [many ? `Close ${ids.length} Workspaces` : 'Close', () => { multi.clear(); for (const x of ids) closeWorkspace(x); }],
+    ['Close Others', () => closeWorkspaces(workspaces.filter((x) => !ids.includes(x))), workspaces.length > ids.length],
+    [many ? `Close ${ids.length} Workspaces` : 'Close', () => { multi.clear(); closeWorkspaces(ids); }],
   ]);
+}
+function paint(list, color) {
+  for (const w of list) w.color = color;
+  multi.clear();
+  drawWorkspaces();
+  save();
 }
 function newGroup(members) {
   const g = { id: uid(), name: 'New Group', collapsed: false, pinned: members.every((w) => tierOf(w) === 0) };
@@ -929,7 +1105,7 @@ $('workspaces').addEventListener('dragover', (event) => {
   target.row.classList.add(target.below ? 'drop-below' : 'drop-above');
 });
 $('workspaces').addEventListener('dragleave', (event) => { if (!$('workspaces').contains(event.relatedTarget)) clearDropMarks(); });
-$('workspaces').addEventListener('dragend', () => { dragging = null; clearDropMarks(); drawWorkspaces(); });
+$('workspaces').addEventListener('dragend', () => { dragging = null; clearDropMarks(); drawWorkspaces(); focusPane(current.pane); });
 $('workspaces').addEventListener('drop', (event) => {
   const target = dragging && dropTarget(event);
   clearDropMarks();
@@ -1004,12 +1180,15 @@ function drawWorkspaces() {
     const down = linkedTo(items[i + 1]);
     if (up || down) row.classList.add(up && down ? 'joined-middle' : up ? 'joined-end' : 'joined-start');
   }
-  $('workspaces').replaceChildren(...rows);
+  // Times count as equal when comparing, so a second passing redraws nothing.
   tickTimes();
+  tickTimes(rows);
+  patch($('workspaces'), rows);
 }
 /** Updates the times without redrawing the list. */
-function tickTimes() {
-  for (const time of $('workspaces').querySelectorAll('[data-since]')) time.textContent = elapsed(Date.now() - Number(time.dataset.since));
+function tickTimes(rows = [$('workspaces')]) {
+  const now = Date.now();
+  for (const row of rows) for (const time of row.querySelectorAll('[data-since]')) time.textContent = elapsed(now - Number(time.dataset.since));
 }
 function rename(target) {
   document.body.classList.remove('no-sidebar');
@@ -1026,61 +1205,73 @@ function closeWorkspace(workspace) {
 // something it shows has changed.
 let agentsKey = '';
 async function refreshAgents() {
-  const found = await host.agents().catch(() => ({}));
+  const titles = {};
+  for (const w of workspaces) for (const tab of tabsOf(w)) if (!tab.file && !tab.subagent) titles[tab.id] = tab.title;
+  const found = await host.agents(titles).catch(() => null);
+  if (!found) return;
   const next = new Map(Object.entries(found).filter(([id]) => locate(id)));
   const key = JSON.stringify([...next].map(([id, a]) => [id, a.status, a.name, a.children.map((c) => [c.id, c.running])]));
   agents = next;
+  // Each terminal remembers its chat, to resume it after a restart.
+  let changed = false;
+  for (const id of Object.keys(titles)) {
+    const tab = locate(id)?.tab;
+    const view = views.get(id);
+    // One not started yet, or starting, still has the chat it came back for.
+    if (!tab || !view?.started || (!next.has(id) && !view.hadChat && Date.now() - view.started < 60000)) continue;
+    const agent = next.get(id);
+    if (agent) view.hadChat = true;
+    const chat = agent?.sessionId ? { id: agent.sessionId, cwd: agent.cwd } : undefined;
+    if (chat?.id !== tab.chat?.id) { tab.chat = chat; changed = true; }
+  }
+  if (changed) save();
   if (key !== agentsKey) { agentsKey = key; drawWorkspaces(); } else tickTimes();
 }
 
-// ---------- subagent view ----------
+// ---------- closing ----------
 
-/** A subagent's record as a readable conversation, kept up to date. q closes it. */
-function createAgentView(tab) {
-  const element = el('div', { className: 'agent-view', tabIndex: 0 });
-  const body = el('div', { className: 'agent-log' });
-  const status = el('span', { className: 'agent-status' });
-  const viewer = el('div', { className: 'viewer' },
-    el('div', { className: 'viewer-bar' }, el('span', { textContent: `↳ ${tab.subagent.label}` }), status), element);
-  element.append(body);
-  let shown = -1;
-  let timer = null;
-  const load = async () => {
-    const record = await host.readAgent(tab.subagent.file);
-    if (!record) { body.textContent = 'This subagent\'s record is gone.'; return; }
-    status.textContent = record.finished ? 'Done' : 'Running';
-    status.className = `agent-status${record.finished ? '' : ' running'}`;
-    if (record.lines.length === shown) return;
-    const atBottom = element.scrollTop + element.clientHeight >= element.scrollHeight - 30;
-    body.replaceChildren(...record.lines.map((line) => {
-      const text = line.kind === 'result' || line.kind === 'error' ? line.text.split('\n').slice(0, 6).join('\n') + (line.text.split('\n').length > 6 ? '\n…' : '') : line.text;
-      return el('div', { className: `entry entry-${line.kind}`, textContent: (line.kind === 'tool' ? '⏺ ' : line.kind === 'user' ? '› ' : '') + text });
-    }));
-    shown = record.lines.length;
-    if (atBottom) element.scrollTop = element.scrollHeight;
-  };
-  element.addEventListener('keydown', (event) => {
-    if (event.key === 'q' && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); closeTab(tab.id); }
-  });
-  return {
-    element: viewer,
-    show() { load(); timer ??= setInterval(load, 1000); },
-    hide() { clearInterval(timer); timer = null; },
-    fit() {}, zoom() {},
-    focus: () => element.focus(),
-    dispose() { clearInterval(timer); timer = null; },
-  };
+/** Whether closing a tab would end something that runs in it. */
+async function isBusy(tab) {
+  const view = views.get(tab.id);
+  if (!view?.term || !view.started || view.ended) return false;
+  if (agents.has(tab.id)) return true;
+  const running = await host.running(tab.id);
+  if (running !== null) return running;
+  return view.prompted ? view.busy : !shellTitle.test(tab.title || '');
 }
-
-/** Closes the terminal picked in the sidebar, asking first if something runs in it. */
-async function closePicked() {
+/** Asks before `tabs` close, if something still runs in them. */
+async function mayClose(tabs, message, detail) {
+  const busy = (await Promise.all(tabs.map(async (tab) => (await isBusy(tab) ? tab : null)))).filter(Boolean);
+  if (!busy.length) return true;
+  const names = busy.slice(0, 5).map((tab) => `"${titleOf(tab)}"`).join(', ') + (busy.length > 5 ? ` and ${busy.length - 5} more` : '');
+  return host.confirm({ message, detail: `${names} ${busy.length === 1 ? 'is' : 'are'} still running. ${detail}`, ok: 'Close' });
+}
+async function closeTabs(tabs) {
+  if (!tabs.length) return;
+  const many = tabs.length > 1;
+  if (await mayClose(tabs, many ? 'Close tabs?' : 'Close tab?', many ? 'This will close them.' : 'This will close the tab.')) for (const tab of tabs) closeTab(tab.id);
+}
+const closeCurrentTab = () => closeTabs([activeTab(focusedPane())]);
+async function closeWorkspaces(list) {
+  const many = list.length > 1;
+  if (await mayClose(list.flatMap(tabsOf), many ? `Close ${list.length} workspaces?` : `Close "${list[0]?.name}"?`,
+    `This will close the ${many ? 'workspaces' : 'workspace'} and everything in ${many ? 'them' : 'it'}.`)) for (const w of list) closeWorkspace(w);
+}
+/** Closes the terminal picked in the sidebar. */
+function closePicked() {
   const tab = picked && locate(picked)?.tab;
   picked = null;
-  if (!tab) return;
-  if (!tab.file && !shellTitle.test(tab.title || '')) {
-    if (!await host.confirm({ message: `Close "${titleOf(tab)}"?`, detail: 'Something is still running in this terminal.', ok: 'Close' })) return;
-  }
-  closeTab(tab.id);
+  if (tab) closeTabs([tab]);
+}
+
+const closed = []; // tabs closed lately, newest last
+function reopenTab() {
+  const last = closed.pop();
+  if (!last) return;
+  const workspace = workspaces.find((w) => w.id === last.workspace) || workspaces.find((w) => w.folder === last.folder) || addWorkspace(last.folder);
+  const pane = panesOf(workspace.root).find((p) => p.id === last.pane) || panesOf(workspace.root)[0];
+  pane.tabs.splice(Math.min(last.index, pane.tabs.length), 0, { ...last.tab, id: uid(), unread: false });
+  activate(pane.tabs[Math.min(last.index, pane.tabs.length - 1)].id);
 }
 
 async function refreshBranches() {
@@ -1095,6 +1286,8 @@ async function menu(items) {
     ? { label: item[0], enabled: item[2] ?? true }
     : { label: item.label, enabled: item.enabled ?? true, submenu: wire(item.submenu) }));
   const chosen = await host.menu(wire(items));
+  // The right-click took the keyboard from the terminal.
+  if (!renaming && !$('picker').open) focusPane(current.pane);
   const path = Array.isArray(chosen) ? chosen : [chosen];
   if (path[0] < 0) return;
   let list = items;
@@ -1107,6 +1300,7 @@ function drawNode(node) {
   if (!node.split) {
     const bar = el('div', { className: 'tabs' });
     bar.setAttribute('role', 'tablist');
+    bar.addEventListener('scroll', () => { const last = tabScroll.get(node.id); if (last) last.left = bar.scrollLeft; });
     const body = el('div', { className: 'body' });
     const enter = () => {
       const owner = ownerOf(node.id);
@@ -1127,7 +1321,7 @@ function drawNode(node) {
       const selected = term ? term.getSelection() : String(getSelection());
       menu([
         ['Copy', () => host.writeClipboard(selected), Boolean(selected)],
-        ['Paste', paste, Boolean(term)],
+        ['Paste', paste, Boolean(term || document.activeElement?.isContentEditable)],
         null,
         ['Split Right', () => split('row')],
         ['Split Down', () => split('column')],
@@ -1135,14 +1329,15 @@ function drawNode(node) {
         ...(shown().length > 1 ? [['Show Only This Workspace', showOnly]] : []),
         ['New Tab', newTab],
         null,
-        ['Close Tab', () => closeTab(activeTab(focusedPane()).id)],
+        ['Close Tab', closeCurrentTab],
       ]);
     });
     element.dataset.id = node.id;
     element.addEventListener('mousedown', enter, true);
     const tab = activeTab(node);
     tab.unread = false;
-    if (!views.has(tab.id)) views.set(tab.id, tab.file ? createMarkdownView(tab) : tab.subagent ? createAgentView(tab) : createTerminalView(tab));
+    if (!views.has(tab.id)) views.set(tab.id, tab.file ? createMarkdownView(tab, { label: tilde(tab.file), openLink: (href) => openLink(href, { file: tab.file }, tab.id) })
+      : tab.subagent ? createAgentView(tab, () => closeTab(tab.id)) : createTerminalView(tab));
     body.append(views.get(tab.id).element);
     return element;
   }
@@ -1165,8 +1360,13 @@ function drawNode(node) {
   return element;
 }
 
+// Agents change their title several times a second; the labels follow at most ten.
+let chromeTimer = null;
+function drawChromeSoon() { chromeTimer ??= setTimeout(drawChrome, 100); }
 /** Redraws labels only, leaving terminals in place. */
 function drawChrome() {
+  clearTimeout(chromeTimer);
+  chromeTimer = null;
   const onScreen = shown().flatMap((w) => panesOf(w.root));
   for (const element of document.querySelectorAll('.pane')) {
     const pane = onScreen.find((p) => p.id === element.dataset.id);
@@ -1206,13 +1406,43 @@ function render() {
 let saveTimer;
 function save() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const plain = (node) => (node.split
-      ? { split: node.split, ratio: node.ratio, a: plain(node.a), b: plain(node.b) }
-      : { id: node.id, active: node.active, tabs: node.tabs.map(({ id, cwd, file, title, subagent }) => ({ id, cwd, file, subagent, title: file || subagent ? title : 'Terminal' })) });
-    host.saveSession({ current: current.id, beside, groups, workspaces: workspaces.map((w) => ({ ...w, branch: undefined, zoomed: undefined, unreadMark: undefined, root: plain(w.root) })) });
-  }, 200);
+  saveTimer = setTimeout(saveNow, 200);
 }
+function saveNow() {
+  clearTimeout(saveTimer);
+  const plain = (node) => (node.split
+      ? { split: node.split, ratio: node.ratio, a: plain(node.a), b: plain(node.b) }
+      : { id: node.id, active: node.active, tabs: node.tabs.map(({ id, cwd, file, title, subagent, name, pinned, chat }) => (
+        { id, cwd, file, subagent, name, pinned, chat, title: file || subagent || chat ? title : 'Terminal' })) });
+  host.saveSession({ current: current.id, beside, groups, workspaces: workspaces.map((w) => ({ ...w, branch: undefined, zoomed: undefined, unreadMark: undefined, root: plain(w.root) })) });
+}
+
+/** Saves what the terminals that printed something since last time show. */
+async function saveHistory() {
+  const changed = {};
+  for (const [id, view] of views) {
+    if (!view.changed) continue;
+    view.changed = false;
+    changed[id] = view.history();
+  }
+  if (Object.keys(changed).length) {
+    await host.saveHistory(changed, workspaces.flatMap(tabsOf).filter((tab) => !tab.file && !tab.subagent).map((tab) => tab.id));
+  }
+}
+setInterval(saveHistory, 60000);
+
+let asking = false;
+host.onClosing(async () => {
+  if (asking) return;
+  asking = true;
+  const quit = await host.confirm({ message: 'Quit ATC?', detail: 'This will close all workspaces and what runs in them. Claude chats resume when you open ATC again.', ok: 'Quit' });
+  asking = false;
+  if (!quit) return;
+  for (const view of views.values()) if (view.closeEditor && !await view.closeEditor()) return activate([...views].find(([, v]) => v === view)[0]);
+  saveNow();
+  await saveHistory().catch(() => { /* the disk is full, say */ });
+  host.close();
+});
 
 // ---------- zoom ----------
 
@@ -1390,15 +1620,29 @@ async function pickFolder() {
   if (folder) openFolder(folder);
 }
 
+const closeOthers = () => { const pane = focusedPane(); closeTabs(pane.tabs.filter((tab) => tab !== activeTab(pane) && !tab.pinned)); };
+const groupPicked = () => newGroup(bulk(current));
+/** The alerts waiting, newest first. */
+function showAlerts() {
+  const items = workspaces.flatMap((w) => tabsOf(w).filter((tab) => tab.unread).map((tab) => (
+    { name: titleOf(tab), path: tab.message || '', detail: w.name, search: `${titleOf(tab)} ${w.name} ${tab.message || ''}`, at: tab.alertedAt || 0, run: () => activate(tab.id) })));
+  openPicker('Go to an alert', items.sort((a, b) => b.at - a.at));
+}
+
 const COMMANDS = [
   ['Go to Workspace or Recent Folder…', 'Mod+P', showQuickOpen],
   ['Open Recent Folder…', '', showPicker],
   ['Open Folder…', 'Mod+Shift+O', pickFolder],
   ['New Workspace', 'Mod+Shift+N', newWorkspace],
   ['New Tab', 'Mod+Shift+T', newTab],
+  ['Reopen Closed Tab', 'Mod+Alt+Shift+T', reopenTab],
   ['Next Tab', 'Mod+Shift+]', () => cycleTab(1)],
   ['Previous Tab', 'Mod+Shift+[', () => cycleTab(-1)],
-  ['Close Tab', 'Mod+Shift+W', () => closeTab(activeTab(focusedPane()).id)],
+  ['Close Tab', 'Mod+Shift+W', closeCurrentTab],
+  ['Close Other Tabs', 'Mod+Alt+T', closeOthers],
+  ['Move Tab Left', 'Mod+Shift+PageUp', () => shiftTab(-1)],
+  ['Move Tab Right', 'Mod+Shift+PageDown', () => shiftTab(1)],
+  ['Move Tab to New Workspace', '', () => moveTabToNewWorkspace(activeTab(focusedPane()).id)],
   ['Split Right', 'Mod+Right', () => split('row')],
   ['Split Down', 'Mod+Shift+E', () => split('column')],
   ['Split Workspace…', '', showBesidePicker],
@@ -1406,8 +1650,14 @@ const COMMANDS = [
   ['Next Workspace', isMac ? 'Mod+Ctrl+]' : 'Mod+Alt+]', () => cycleWorkspace(1)],
   ['Previous Workspace', isMac ? 'Mod+Ctrl+[' : 'Mod+Alt+[', () => cycleWorkspace(-1)],
   ['Rename Workspace…', 'Mod+Shift+R', () => rename(current)],
-  ['Close Workspace', 'Mod+Alt+W', () => closeWorkspace(current)],
+  ['Rename Tab…', 'Mod+Alt+R', () => renameTab(activeTab(focusedPane()))],
+  ['Close Workspace', 'Mod+Alt+W', () => closeWorkspaces([current])],
+  ['Move Workspace Up', 'Mod+Alt+Shift+[', () => moveWorkspace(current, -1)],
+  ['Move Workspace Down', 'Mod+Alt+Shift+]', () => moveWorkspace(current, 1)],
+  ['Group Selected Workspaces', 'Mod+Shift+G', groupPicked],
+  ['Show Alerts…', 'Mod+Shift+I', showAlerts],
   ['Go to Latest Alert', 'Mod+Shift+U', nextUnread],
+  ['Mark Workspace as Read or Unread', 'Mod+Alt+U', () => toggleUnread(current)],
   ['Back', 'Mod+[', () => travel(-1)],
   ['Forward', 'Mod+]', () => travel(1)],
   ['Show or Hide Sidebar', 'Mod+Shift+B', toggleSidebar],
@@ -1417,6 +1667,8 @@ const COMMANDS = [
   ['Clear Terminal', isMac ? 'Mod+K' : 'Mod+Shift+K', clearTerminal],
   ['Find…', 'Mod+Shift+F', openFind],
   ['Zoom Split', 'Mod+Shift+Enter', toggleSplitZoom],
+  ['Equalize Splits', 'Mod+Alt+=', equalizeSplits],
+  ['Full Screen', 'F11', host.fullScreen],
 ];
 const showCommands = () => openPicker('Run a command', COMMANDS.map(([name, keys, run]) => ({ name, detail: keyName(keys), search: name, run })));
 
@@ -1440,11 +1692,14 @@ $('resizer').addEventListener('pointerdown', (down) => {
 const focusedView = () => views.get(activeTab(focusedPane()).id);
 async function paste() {
   const text = await host.readClipboard();
-  if (text) focusedView().term?.paste(text);
+  const view = focusedView();
+  if (!text) return;
+  if (view.term) view.term.paste(text);
+  else if (document.activeElement?.isContentEditable) document.execCommand('insertText', false, text);
 }
 const withShift = {
   KeyT: newTab,
-  KeyW: () => closeTab(activeTab(focusedPane()).id),
+  KeyW: closeCurrentTab,
   KeyD: () => split('row'),
   KeyE: () => split('column'),
   KeyO: pickFolder,
@@ -1459,8 +1714,25 @@ const withShift = {
   KeyB: toggleSidebar,
   KeyP: showCommands,
   KeyU: nextUnread,
+  KeyI: showAlerts,
+  KeyG: groupPicked,
+  PageUp: () => shiftTab(-1),
+  PageDown: () => shiftTab(1),
   KeyV: paste,
   KeyC: () => { const text = focusedView().term?.getSelection() || String(getSelection()); if (text) host.writeClipboard(text); },
+};
+
+const withAlt = {
+  KeyW: () => closeWorkspaces([current]),
+  KeyR: () => renameTab(activeTab(focusedPane())),
+  KeyT: closeOthers,
+  KeyU: () => toggleUnread(current),
+  Equal: equalizeSplits,
+};
+const withAltShift = {
+  KeyT: reopenTab,
+  BracketLeft: () => moveWorkspace(current, -1),
+  BracketRight: () => moveWorkspace(current, 1),
 };
 
 // Holding the key that switches tabs or workspaces shows their numbers.
@@ -1488,7 +1760,7 @@ function codeOf(event) {
 }
 window.addEventListener('mousedown', () => { picked = null; }, true);
 window.addEventListener('keydown', (event) => {
-  if ($('picker').open || event.target.closest?.('#workspaces input, #find')) return;
+  if ($('picker').open || event.target.closest?.('#workspaces input, .tab input, #find')) return;
   const code = codeOf(event);
   const pickedKey = isMac ? event.metaKey && code === 'Backspace' : event.ctrlKey && code === 'Delete';
   if (picked && pickedKey && !event.shiftKey && !event.altKey) {
@@ -1527,16 +1799,21 @@ window.addEventListener('keydown', (event) => {
   if (workspaceStep && !event.shiftKey && code === 'BracketLeft') return run(() => cycleWorkspace(-1));
   if (workspaceStep && !event.shiftKey && code === 'BracketRight') return run(() => cycleWorkspace(1));
   if (plainMod && isMac && code === 'KeyK') return run(clearTerminal);
-  if (mod(event) && event.altKey && !event.shiftKey && code === 'KeyW') return run(() => closeWorkspace(current));
+  if (mod(event) && event.altKey) {
+    const action = (event.shiftKey ? withAltShift : withAlt)[code];
+    if (action) return run(action);
+  }
+  if (code === 'F11') return run(host.fullScreen);
   if (code === 'Escape' && !$('find').hidden) return run(closeFind);
   if (code === 'F3' && !$('find').hidden) return run(() => findStep(event.shiftKey ? -1 : 1));
-  if (plainMod && code === 'ArrowRight') return run(() => split('row'));
+  // In the Markdown editor the arrows move the cursor.
+  if (plainMod && code === 'ArrowRight' && !event.target.isContentEditable) return run(() => split('row'));
   if (plainMod && code === 'KeyP') return run(showQuickOpen);
   if (plainMod && code === 'BracketLeft') return run(() => travel(-1));
   if (plainMod && code === 'BracketRight') return run(() => travel(1));
-  if (mod(event) && event.altKey && event.key.startsWith('Arrow')) {
-    return run(() => movePaneFocus(event.key.slice(5).toLowerCase()));
-  }
+  const arrow = /^Arrow(\w+)$/.exec(code)?.[1].toLowerCase();
+  if (arrow && mod(event) && event.altKey) return run(() => (event.shiftKey ? moveTabToward : movePaneFocus)(arrow));
+  if (arrow && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey) return run(repeating(() => resizePane(arrow)));
 
   const term = focusedView()?.term;
   if (!term || !term.textarea?.matches(':focus')) return;
@@ -1556,7 +1833,12 @@ window.addEventListener('keydown', (event) => {
 
 // ---------- start ----------
 
-host.onData((id, data) => views.get(id)?.term.write(data));
+host.onData((id, data) => {
+  const view = views.get(id);
+  if (!view?.term) return;
+  view.changed = true;
+  view.term.write(data, () => host.drawn(id, data.length));
+});
 host.onExit((id) => {
   const view = views.get(id);
   if (!view) return;
@@ -1580,6 +1862,7 @@ if (platform !== 'win32') {
 }
 
 workspaces = session?.workspaces || [];
+for (const tab of workspaces.flatMap(tabsOf)) if (!tab.file && !tab.subagent) restored.add(tab.id);
 groups = session?.groups || [];
 normalize();
 if (session?.beside && idsOf(session.beside).every((id) => workspaces.some((w) => w.id === id))) beside = session.beside;

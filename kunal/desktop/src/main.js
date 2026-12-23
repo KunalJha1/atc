@@ -1,11 +1,11 @@
-const { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, shell } = require('electron');
-const { execFile } = require('node:child_process');
+const { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, shell } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { fileURLToPath } = require('node:url');
-const pty = require('node-pty');
+const { listAgents, readAgent } = require('./agents');
+const terminals = require('./terminals');
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
@@ -14,11 +14,11 @@ const MARKDOWN = /\.(md|markdown|mdx|mkd)$/i;
 const MAX_RECENT = 60;
 
 if (process.env.ATC_DATA) app.setPath('userData', process.env.ATC_DATA);
+nativeTheme.themeSource = 'dark'; // the app has one look, whatever the system's
 app.setAppUserModelId('io.github.kunaljha1.kunal-cmux');
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let win;
-const terminals = new Map();
 const watchers = new Map();
 
 // ---------- state ----------
@@ -47,9 +47,7 @@ function saveState() {
   saveTimer ??= setTimeout(writeState, 300);
 }
 
-const isDirectory = (p) => {
-  try { return fs.statSync(p).isDirectory(); } catch { return false; }
-};
+const { isDirectory } = terminals;
 const samePath = (a, b) => (isWin ? a.toLowerCase() === b.toLowerCase() : a === b);
 
 function repoRoot(dir) {
@@ -110,273 +108,52 @@ function syncVscodeRecent() {
   saveState();
 }
 
-// ---------- terminals ----------
-
-function onPath(command) {
-  return (process.env.PATH || '').split(path.delimiter).some((d) => d && fs.existsSync(path.join(d, command)));
-}
-
-// Reports the folder after every prompt, so relative paths and recents work.
-const POWERSHELL_INIT = [
-  '$global:__kunalPrompt = $function:prompt',
-  'function global:prompt {',
-  '  $out = & $global:__kunalPrompt',
-  '  if ($PWD.Provider.Name -eq "FileSystem") { $out = "$([char]27)]9;9;$($PWD.ProviderPath)$([char]7)$out" }',
-  '  $out',
-  '}',
-].join('\n');
-
-function shellCommand() {
-  if (state.shell?.file) return { file: state.shell.file, args: state.shell.args || [] };
-  if (isWin) {
-    const encoded = Buffer.from(POWERSHELL_INIT, 'utf16le').toString('base64');
-    return {
-      file: onPath('pwsh.exe') ? 'pwsh.exe' : 'powershell.exe',
-      args: ['-NoLogo', '-NoExit', '-EncodedCommand', encoded],
-    };
-  }
-  return { file: process.env.SHELL || '/bin/bash', args: ['-l'] };
-}
+// ---------- terminals and agents ----------
 
 const send = (channel, ...args) => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
 };
 
-ipcMain.handle('term:create', (_event, { id, cwd, cols, rows }) => {
-  if (terminals.has(id)) return;
-  const dir = cwd && isDirectory(cwd) ? cwd : os.homedir();
-  const { file, args } = shellCommand();
-  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'ATC' };
-  delete env.ELECTRON_RUN_AS_NODE;
-  const proc = pty.spawn(file, args, { name: 'xterm-256color', cols, rows, cwd: dir, env });
-  terminals.set(id, { proc, cwd: dir });
-  proc.onData((data) => send('term:data', id, data));
-  proc.onExit(() => {
-    if (terminals.delete(id)) send('term:exit', id);
-  });
-});
-ipcMain.on('term:write', (_event, id, data) => terminals.get(id)?.proc.write(data));
-ipcMain.on('term:resize', (_event, id, cols, rows) => {
-  if (cols > 0 && rows > 0) terminals.get(id)?.proc.resize(cols, rows);
-});
-ipcMain.on('term:kill', (_event, id) => {
-  const terminal = terminals.get(id);
-  terminals.delete(id);
-  terminal?.proc.kill();
-});
+ipcMain.handle('term:create', (_event, options) => terminals.create(options, { shell: state.shell, send }));
+ipcMain.on('term:write', (_event, id, data) => terminals.write(id, data));
+ipcMain.on('term:drawn', (_event, id, count) => terminals.drawn(id, count));
+ipcMain.on('term:resize', (_event, id, cols, rows) => terminals.resize(id, cols, rows));
+ipcMain.on('term:kill', (_event, id) => terminals.kill(id));
+ipcMain.handle('term:running', (_event, id) => terminals.running(id));
 ipcMain.on('term:cwd', (_event, id, cwd) => {
-  const terminal = terminals.get(id);
-  if (!terminal || !isDirectory(cwd)) return;
-  terminal.cwd = path.resolve(cwd);
-  addRecent(terminal.cwd);
+  if (!terminals.get(id) || !isDirectory(cwd)) return;
+  terminals.setDirectory(id, path.resolve(cwd));
+  addRecent(path.resolve(cwd));
 });
-
-// Shells that do not report their folder are asked through the OS instead.
-async function currentDirectory(id) {
-  const terminal = terminals.get(id);
-  if (!terminal) return os.homedir();
-  if (process.platform === 'linux') {
-    try { terminal.cwd = fs.readlinkSync(`/proc/${terminal.proc.pid}/cwd`); } catch { /* exited */ }
-  } else if (isMac) {
-    const out = await new Promise((resolve) => {
-      execFile('/usr/sbin/lsof', ['-a', '-p', String(terminal.proc.pid), '-d', 'cwd', '-Fn'], (_e, stdout) => resolve(stdout || ''));
-    });
-    const match = out.match(/^n(.+)$/m);
-    if (match) terminal.cwd = match[1];
-  }
-  return terminal.cwd;
-}
 ipcMain.handle('term:cwd', async (_event, id) => {
-  const cwd = await currentDirectory(id);
+  const cwd = await terminals.currentDirectory(id);
   addRecent(cwd);
   return cwd;
 });
+ipcMain.handle('agents:list', (_event, titles) => listAgents(terminals.shells, titles));
+ipcMain.handle('agents:read', (_event, file, version) => readAgent(file, version));
 
-// ---------- agents ----------
-// What each Claude Code chat is doing, from the files it keeps in ~/.claude,
-// as the Mac app reads them. A chat belongs to the terminal whose shell
-// started it.
-
-const claudeDir = () => process.env.ATC_CLAUDE_DIR || path.join(os.homedir(), '.claude');
-const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
-const isAlive = (pid) => {
-  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
-};
-// A subagent that stopped writing this long ago, unfinished, has died with its chat.
-const STALE_MS = 15 * 60 * 1000;
-// A finished subagent is listed this long.
-const FINISHED_MS = 60 * 1000;
-
-let processTable = new Map(); // pid -> parent pid
-let tableAt = 0;
-let tableReading = null;
-function readProcessTable() {
-  tableReading ??= new Promise((resolve) => {
-    const done = (stdout) => {
-      const table = new Map();
-      for (const line of String(stdout || '').split(/\r?\n/)) {
-        const [pid, parent] = line.trim().split(/\s+/).map(Number);
-        if (pid) table.set(pid, parent);
-      }
-      processTable = table;
-      tableAt = Date.now();
-      tableReading = null;
-      resolve();
-    };
-    if (isWin) {
-      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        'Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }'],
-      { windowsHide: true, timeout: 15000 }, (_error, stdout) => done(stdout));
-    } else {
-      execFile('ps', ['-A', '-o', 'pid=,ppid='], { timeout: 5000 }, (_error, stdout) => done(stdout));
-    }
-  });
-  return tableReading;
-}
-const chatTerminal = new Map(); // chat pid -> terminal id, or null when it is in none of ours
-function terminalOfPid(pid) {
-  const shells = new Map([...terminals].map(([id, t]) => [t.proc.pid, id]));
-  for (let at = pid, hops = 0; at && hops < 64; at = processTable.get(at), hops++) {
-    if (shells.has(at)) return shells.get(at);
+// What each terminal showed, so it is there again after a restart.
+const historyDir = () => path.join(app.getPath('userData'), 'history');
+const historyFile = (id) => (/^[\w-]+$/.test(id) ? path.join(historyDir(), `${id}.txt`) : null);
+ipcMain.handle('history:read', (_event, id) => fs.promises.readFile(historyFile(id), 'utf8').catch(() => ''));
+/** Writes the histories in `changed`, and drops those of terminals not in `open`. */
+async function saveHistory(changed, open) {
+  await fs.promises.mkdir(historyDir(), { recursive: true });
+  await Promise.all(Object.entries(changed).map(([id, text]) => historyFile(id) && fs.promises.writeFile(historyFile(id), text)));
+  const keep = new Set(open.map((id) => `${id}.txt`));
+  for (const name of await fs.promises.readdir(historyDir())) {
+    if (!keep.has(name)) await fs.promises.rm(path.join(historyDir(), name), { force: true });
   }
-  return null;
 }
-
-// Where a chat's transcript folder is, found once.
-const sessionFolders = new Map();
-function sessionFolder(sessionId) {
-  if (sessionFolders.has(sessionId)) return sessionFolders.get(sessionId);
-  const projects = path.join(claudeDir(), 'projects');
-  let found = null;
-  try {
-    for (const project of fs.readdirSync(projects)) {
-      const folder = path.join(projects, project, sessionId);
-      if (isDirectory(folder)) { found = folder; break; }
-    }
-  } catch { /* no projects yet */ }
-  if (found) sessionFolders.set(sessionId, found);
-  return found;
-}
-
-const startedAt = new Map(); // subagent record -> when its first line was written
-function firstStamp(file, fallback) {
-  if (startedAt.has(file)) return startedAt.get(file);
-  let stamp = fallback;
-  try {
-    const head = Buffer.alloc(4096);
-    const fd = fs.openSync(file, 'r');
-    const read = fs.readSync(fd, head, 0, head.length, 0);
-    fs.closeSync(fd);
-    const time = Date.parse(JSON.parse(head.subarray(0, read).toString().split('\n')[0]).timestamp);
-    if (time) stamp = time;
-  } catch { /* use the fallback */ }
-  startedAt.set(file, stamp);
-  return stamp;
-}
-
-/** The subagents a chat started, from the records Claude keeps beside its transcript. */
-function subagentsOf(sessionId, alive) {
-  const folder = sessionFolder(sessionId);
-  if (!folder) return [];
-  const dir = path.join(folder, 'subagents');
-  let names = [];
-  try { names = fs.readdirSync(dir).filter((name) => name.endsWith('.meta.json')); } catch { return []; }
-  const now = Date.now();
-  const list = [];
-  for (const name of names) {
-    const file = path.join(dir, name.slice(0, -'.meta.json'.length) + '.jsonl');
-    let changed;
-    try { changed = fs.statSync(file).mtimeMs; } catch { continue; }
-    if (now - changed > STALE_MS) continue;
-    const meta = readJson(path.join(dir, name)) || {};
-    const finished = Boolean(meta.finished);
-    if (!finished && !alive) continue;
-    if (finished && now - changed > FINISHED_MS) continue;
-    list.push({ id: name, label: meta.description || meta.name || 'Subagent', file, running: !finished,
-      started: firstStamp(file, changed), ended: finished ? changed : null });
-  }
-  return list;
-}
-
-const SIDEBAR_STATUS = { busy: 'working', shell: 'working', idle: 'idle', waiting: 'needs_input' };
-async function agents() {
-  const dir = path.join(claudeDir(), 'sessions');
-  let files = [];
-  try { files = fs.readdirSync(dir).filter((name) => name.endsWith('.json')); } catch { return {}; }
-  const chats = [];
-  for (const name of files) {
-    const entry = readJson(path.join(dir, name));
-    if (!entry || !Number.isInteger(entry.pid) || typeof entry.sessionId !== 'string' || !isAlive(entry.pid)) continue;
-    chats.push(entry);
-  }
-  // Ask the system for its processes only when a chat is new to us.
-  if (chats.some((c) => !chatTerminal.has(c.pid) || chatTerminal.get(c.pid) === null) && Date.now() - tableAt > 3000) {
-    await readProcessTable();
-    for (const c of chats) chatTerminal.set(c.pid, terminalOfPid(c.pid));
-  }
-  for (const pid of chatTerminal.keys()) if (!chats.some((c) => c.pid === pid)) chatTerminal.delete(pid);
-
-  const result = {};
-  for (const own of chats) {
-    const terminal = chatTerminal.get(own.pid);
-    if (!terminal) continue;
-    // A terminal showing a background chat reports for that chat.
-    const chat = (own.parkedJobId && chats.find((c) => c.jobId === own.parkedJobId)) || own;
-    let blocked = false;
-    let children = null;
-    if (/^[\w-]+$/.test(chat.jobId || '')) {
-      const state = readJson(path.join(claudeDir(), 'jobs', chat.jobId, 'state.json'));
-      blocked = state?.state === 'blocked';
-    }
-    children ??= subagentsOf(chat.sessionId, true);
-    const status = blocked ? 'needs_input' : SIDEBAR_STATUS[chat.status];
-    if (!status) continue;
-    const since = Number(chat.statusUpdatedAt) || null;
-    const other = result[terminal];
-    if (other && (other.since || 0) > (since || 0)) continue;
-    result[terminal] = { status, since: status === 'idle' ? null : since, name: chat.name || '', sessionId: chat.sessionId, children };
-  }
-  return result;
-}
-ipcMain.handle('agents:list', () => agents());
-
-// A subagent's record as readable lines. Only records under ~/.claude/projects are read.
-ipcMain.handle('agents:read', (_event, file) => {
-  const projects = path.join(claudeDir(), 'projects') + path.sep;
-  const resolved = path.resolve(String(file));
-  if (!resolved.startsWith(projects) || !resolved.endsWith('.jsonl')) return null;
-  let text;
-  try { text = fs.readFileSync(resolved, 'utf8'); } catch { return null; }
-  const meta = readJson(resolved.replace(/\.jsonl$/, '.meta.json')) || {};
-  const lines = [];
-  const KEYS = ['description', 'command', 'file_path', 'pattern', 'url', 'query', 'prompt', 'skill'];
-  for (const raw of text.split('\n')) {
-    let row;
-    try { row = JSON.parse(raw); } catch { continue; }
-    const content = row.message?.content;
-    const items = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
-    for (const item of items) {
-      if (item.type === 'text' && item.text?.trim()) lines.push({ kind: row.type === 'user' ? 'user' : 'text', text: item.text });
-      else if (item.type === 'tool_use') {
-        const input = item.input || {};
-        const key = KEYS.find((k) => typeof input[k] === 'string');
-        lines.push({ kind: 'tool', text: `${item.name}${key ? ` ${input[key]}` : ''}` });
-      } else if (item.type === 'tool_result') {
-        const body = typeof item.content === 'string' ? item.content
-          : Array.isArray(item.content) ? item.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') : '';
-        lines.push({ kind: item.is_error ? 'error' : 'result', text: body });
-      }
-    }
-  }
-  return { label: meta.description || meta.name || 'Subagent', finished: Boolean(meta.finished), lines };
-});
+ipcMain.handle('history:save', (_event, changed, open) => saveHistory(changed, open));
 
 // ---------- files and links ----------
 
 function resolveMarkdown(text, base) {
   let file = text;
   if (/^file:/i.test(file)) {
-    try { file = require('node:url').fileURLToPath(file); } catch { return null; }
+    try { file = fileURLToPath(file); } catch { return null; }
   }
   if (file.startsWith('~')) file = path.join(os.homedir(), file.slice(1));
   file = path.resolve(base, file);
@@ -386,12 +163,20 @@ function resolveMarkdown(text, base) {
   try { return fs.statSync(file).isFile() ? file : null; } catch { return null; }
 }
 ipcMain.handle('md:resolve', async (_event, text, from) => {
-  const base = from.terminal ? await currentDirectory(from.terminal) : path.dirname(from.file);
+  const base = from.terminal ? await terminals.currentDirectory(from.terminal) : path.dirname(from.file);
   return resolveMarkdown(text, base);
 });
 ipcMain.handle('md:read', (_event, file) => {
   if (!MARKDOWN.test(file)) throw new Error('Not a Markdown file');
   return fs.promises.readFile(file, 'utf8');
+});
+/** Saves an edit, unless the file is no longer what the editor started from. */
+ipcMain.handle('md:write', async (_event, file, text, before) => {
+  if (!MARKDOWN.test(file)) throw new Error('Not a Markdown file');
+  const now = await fs.promises.readFile(file, 'utf8').catch(() => null);
+  if (now !== before && now !== text) return false;
+  if (now !== text) await fs.promises.writeFile(file, text);
+  return true;
 });
 ipcMain.on('md:watch', (_event, id, file) => {
   const listener = (now, before) => {
@@ -424,6 +209,7 @@ ipcMain.handle('app:init', () => ({
   home: os.homedir(),
   session: state.session,
   zoom: state.zoom,
+  resumeChats: state.resumeChats !== false,
 }));
 ipcMain.on('app:session', (_event, session) => { state.session = session; saveState(); });
 ipcMain.on('app:zoom', (_event, zoom) => { state.zoom = zoom; saveState(); });
@@ -505,7 +291,10 @@ ipcMain.handle('clip:read', async () => {
 });
 ipcMain.handle('confirm', async (_event, { message, detail, ok }) => {
   // The test has no one to answer, so it takes the default answer.
-  if (process.env.ATC_TEST) return true;
+  if (process.env.ATC_TEST) {
+    (global.confirmed ??= []).push(message);
+    return true;
+  }
   const { response } = await dialog.showMessageBox(win, { type: 'question', message, detail, buttons: [ok, 'Cancel'], defaultId: 0, cancelId: 1 });
   return response === 0;
 });
@@ -522,6 +311,10 @@ ipcMain.on('notify', (_event, { title, body, id }) => {
   });
   notification.show();
 });
+
+let leaving = false;
+ipcMain.on('app:close', () => { leaving = true; win.close(); });
+ipcMain.on('window:fullscreen', () => win.setFullScreen(!win.isFullScreen()));
 
 function createWindow() {
   win = new BrowserWindow({
@@ -545,7 +338,20 @@ function createWindow() {
   });
   win.once('ready-to-show', () => win.show());
   win.on('focus', () => win.flashFrame(false));
-  win.on('close', () => { state.bounds = win.getNormalBounds(); writeState(); });
+  // Closing the window quits, so ask first, as Cmd+Q does on the Mac. The page
+  // answers once it has saved what the terminals show.
+  win.on('close', (event) => {
+    state.bounds = win.getNormalBounds();
+    writeState();
+    if (leaving || win.webContents.isCrashed()) return;
+    event.preventDefault();
+    send('app:closing');
+  });
+  // A page that hangs can't answer; let its window close.
+  win.on('unresponsive', () => { leaving = true; });
+  win.on('responsive', () => { leaving = false; });
+  // Windows is shutting down or signing out: don't stand in its way.
+  win.on('query-session-end', () => { leaving = true; });
   win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), process.env.ATC_TEST ? { query: { test: '1' } } : {});
@@ -555,7 +361,7 @@ function createWindow() {
 Menu.setApplicationMenu(isMac
   ? Menu.buildFromTemplate([
     { label: 'ATC', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'quit' }] },
-    { label: 'Edit', submenu: [{ role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
   ])
   : null);
 
@@ -566,9 +372,4 @@ app.on('second-instance', () => {
 });
 app.whenReady().then(() => { loadState(); createWindow(); });
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => {
-  for (const { proc } of terminals.values()) {
-    try { proc.kill(); } catch { /* already gone */ }
-  }
-  terminals.clear();
-});
+app.on('will-quit', () => terminals.killAll());

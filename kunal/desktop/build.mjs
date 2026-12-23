@@ -15,6 +15,8 @@ await build({
   loader: { '.css': 'css', '.woff2': 'file' },
 });
 await cp('src/renderer/index.html', 'dist/index.html');
+// The Mac app's own Markdown parser, editor and code colors, loaded when first needed.
+for (const file of ['marked.min.js', 'markdown-editor.min.js', 'highlight.min.js']) await cp(`../../Resources/markdown-viewer/${file}`, `dist/${file}`);
 await cp('node_modules/@fontsource/jetbrains-mono/LICENSE', 'dist/JetBrainsMono-LICENSE.txt');
 
 // node-pty 1.1.0 ships its macOS helper without the execute bit.
