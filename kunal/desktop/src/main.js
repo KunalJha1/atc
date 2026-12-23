@@ -18,13 +18,16 @@ nativeTheme.themeSource = 'dark'; // the app has one look, whatever the system's
 app.setAppUserModelId('io.github.kunaljha1.kunal-cmux');
 if (!app.requestSingleInstanceLock()) app.quit();
 
-let win;
-const watchers = new Map();
+const windows = new Map(); // webContents id -> { id, win, saved, ... }
+const owners = new Map(); // terminal id -> the window that shows it
+let quitting = false;
+const from = (event) => windows.get(event.sender.id);
+const lastFocused = () => [...windows.values()].sort((a, b) => b.focusedAt - a.focusedAt)[0];
 
 // ---------- state ----------
 
 const stateFile = () => path.join(app.getPath('userData'), 'state.json');
-let state = { recent: [], vscodeTop: null, session: null, zoom: 0, bounds: null, shell: null };
+let state = { recent: [], vscodeTop: null, windows: [], zoom: 0, shell: null };
 
 function loadState() {
   try {
@@ -33,6 +36,10 @@ function loadState() {
     // Keep an unreadable file for inspection instead of overwriting it.
     if (error.code !== 'ENOENT') fs.renameSync(stateFile(), `${stateFile()}.bad`);
   }
+  // Before 0.8 there was one window.
+  const { session, bounds, ...rest } = state;
+  state = rest;
+  if (session && !state.windows.length) state.windows = [{ session, bounds }];
 }
 
 let saveTimer;
@@ -110,15 +117,21 @@ function syncVscodeRecent() {
 
 // ---------- terminals and agents ----------
 
-const send = (channel, ...args) => {
-  if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
+/** Sends news of a terminal to the window that shows it. */
+const send = (channel, id, ...args) => {
+  const win = owners.get(id)?.win;
+  if (win && !win.isDestroyed()) win.webContents.send(channel, id, ...args);
 };
 
-ipcMain.handle('term:create', (_event, options) => terminals.create(options, { shell: state.shell, send }));
+ipcMain.handle('term:create', (event, options) => {
+  owners.set(options.id, from(event));
+  return terminals.create(options, { shell: state.shell, send });
+});
+ipcMain.on('term:attach', (_event, id) => terminals.release(id));
 ipcMain.on('term:write', (_event, id, data) => terminals.write(id, data));
 ipcMain.on('term:drawn', (_event, id, count) => terminals.drawn(id, count));
 ipcMain.on('term:resize', (_event, id, cols, rows) => terminals.resize(id, cols, rows));
-ipcMain.on('term:kill', (_event, id) => terminals.kill(id));
+ipcMain.on('term:kill', (_event, id) => { owners.delete(id); terminals.kill(id); });
 ipcMain.handle('term:running', (_event, id) => terminals.running(id));
 ipcMain.on('term:cwd', (_event, id, cwd) => {
   if (!terminals.get(id) || !isDirectory(cwd)) return;
@@ -137,16 +150,18 @@ ipcMain.handle('agents:read', (_event, file, version) => readAgent(file, version
 const historyDir = () => path.join(app.getPath('userData'), 'history');
 const historyFile = (id) => (/^[\w-]+$/.test(id) ? path.join(historyDir(), `${id}.txt`) : null);
 ipcMain.handle('history:read', (_event, id) => fs.promises.readFile(historyFile(id), 'utf8').catch(() => ''));
-/** Writes the histories in `changed`, and drops those of terminals not in `open`. */
-async function saveHistory(changed, open) {
+const tabIds = (node) => (node.split ? [...tabIds(node.a), ...tabIds(node.b)] : node.tabs.map((tab) => tab.id));
+/** Writes the histories in `changed`, and drops those of terminals neither in `open` nor in another window. */
+async function saveHistory(own, changed, open) {
   await fs.promises.mkdir(historyDir(), { recursive: true });
   await Promise.all(Object.entries(changed).map(([id, text]) => historyFile(id) && fs.promises.writeFile(historyFile(id), text)));
-  const keep = new Set(open.map((id) => `${id}.txt`));
+  const others = state.windows.filter((saved) => saved !== own.saved).flatMap(({ session }) => (session?.workspaces || []).flatMap((w) => tabIds(w.root)));
+  const keep = new Set([...open, ...others].map((id) => `${id}.txt`));
   for (const name of await fs.promises.readdir(historyDir())) {
     if (!keep.has(name)) await fs.promises.rm(path.join(historyDir(), name), { force: true });
   }
 }
-ipcMain.handle('history:save', (_event, changed, open) => saveHistory(changed, open));
+ipcMain.handle('history:save', (event, changed, open) => saveHistory(from(event), changed, open));
 
 // ---------- files and links ----------
 
@@ -178,14 +193,16 @@ ipcMain.handle('md:write', async (_event, file, text, before) => {
   if (now !== text) await fs.promises.writeFile(file, text);
   return true;
 });
-ipcMain.on('md:watch', (_event, id, file) => {
+ipcMain.on('md:watch', (event, id, file) => {
+  const { win, watchers } = from(event);
   const listener = (now, before) => {
-    if (now.mtimeMs !== before.mtimeMs || now.size !== before.size) send('md:changed', id);
+    if (now.mtimeMs !== before.mtimeMs || now.size !== before.size) win.webContents.send('md:changed', id);
   };
   fs.watchFile(file, { interval: 500 }, listener);
   watchers.set(id, () => fs.unwatchFile(file, listener));
 });
-ipcMain.on('md:unwatch', (_event, id) => {
+ipcMain.on('md:unwatch', (event, id) => {
+  const { watchers } = from(event);
   watchers.get(id)?.();
   watchers.delete(id);
 });
@@ -203,20 +220,24 @@ ipcMain.on('open:url', (_event, url) => openExternal(url));
 
 // ---------- everything else ----------
 
-ipcMain.handle('app:init', () => ({
+ipcMain.handle('app:init', (event) => ({
   platform: process.platform,
   windowsBuild: isWin ? Number(os.release().split('.')[2]) : 0,
   home: os.homedir(),
-  session: state.session,
+  session: from(event).saved.session,
+  live: from(event).live,
   zoom: state.zoom,
   resumeChats: state.resumeChats !== false,
 }));
-ipcMain.on('app:session', (_event, session) => { state.session = session; saveState(); });
+ipcMain.on('app:session', (event, session) => {
+  const own = from(event);
+  if (own) { own.saved.session = session; saveState(); }
+});
 ipcMain.on('app:zoom', (_event, zoom) => { state.zoom = zoom; saveState(); });
 ipcMain.handle('recent:list', () => { syncVscodeRecent(); return state.recent.filter(isDirectory); });
 ipcMain.on('recent:add', (_event, dir) => addRecent(dir));
-ipcMain.handle('folder:pick', async () => {
-  const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
+ipcMain.handle('folder:pick', async (event) => {
+  const result = await dialog.showOpenDialog(from(event).win, { properties: ['openDirectory', 'createDirectory'] });
   return result.canceled ? null : result.filePaths[0];
 });
 /** The checked-out branch, or a short commit when detached. */
@@ -229,7 +250,7 @@ ipcMain.handle('git:branch', (_event, folder) => {
     return head.startsWith('ref: refs/heads/') ? head.slice(16) : head.slice(0, 7);
   } catch { return null; }
 });
-ipcMain.handle('menu', (_event, items) => new Promise((resolve) => {
+ipcMain.handle('menu', (event, items) => new Promise((resolve) => {
   let chosen = -1;
   // The test names the item to choose, as a path of labels, instead of clicking.
   if (process.env.ATC_TEST && global.menuChoice) {
@@ -254,7 +275,7 @@ ipcMain.handle('menu', (_event, items) => new Promise((resolve) => {
   });
   Menu.buildFromTemplate(build(items))
     // On some systems the menu reports closing before the click.
-    .popup({ window: win, callback: () => setTimeout(() => resolve(chosen), 50) });
+    .popup({ window: from(event).win, callback: () => setTimeout(() => resolve(chosen), 50) });
 }));
 // A terminal only takes text, so a copied image pastes as the path of a file.
 // Claude Code attaches an image when its path is pasted.
@@ -289,38 +310,119 @@ ipcMain.handle('clip:read', async () => {
   const file = await copiedFile().catch(() => '') || await pastedImage();
   return /\s/.test(file) ? `"${file}"` : file;
 });
-ipcMain.handle('confirm', async (_event, { message, detail, ok }) => {
+ipcMain.handle('confirm', async (event, { message, detail, ok }) => {
   // The test has no one to answer, so it takes the default answer.
   if (process.env.ATC_TEST) {
     (global.confirmed ??= []).push(message);
     return true;
   }
-  const { response } = await dialog.showMessageBox(win, { type: 'question', message, detail, buttons: [ok, 'Cancel'], defaultId: 0, cancelId: 1 });
+  const { response } = await dialog.showMessageBox(from(event).win, { type: 'question', message, detail, buttons: [ok, 'Cancel'], defaultId: 0, cancelId: 1 });
   return response === 0;
 });
 ipcMain.on('clip:write', (_event, text) => clipboard.writeText(text));
-ipcMain.on('notify', (_event, { title, body, id }) => {
-  if (!win || win.isFocused()) return;
+ipcMain.on('notify', (event, { title, body, id }) => {
+  const { win } = from(event);
+  if (win.isFocused()) return;
   win.flashFrame(true);
   if (!Notification.isSupported()) return;
   const notification = new Notification({ title, body, icon });
   notification.on('click', () => {
-    win.show();
-    win.focus();
-    send('tab:focus', id);
+    // The terminal may have moved to another window since.
+    const shown = owners.get(id)?.win ?? win;
+    if (shown.isDestroyed()) return;
+    shown.show();
+    shown.focus();
+    shown.webContents.send('tab:focus', id);
   });
   notification.show();
 });
 
-let leaving = false;
-ipcMain.on('app:close', () => { leaving = true; win.close(); });
-ipcMain.on('window:fullscreen', () => win.setFullScreen(!win.isFullScreen()));
+// ---------- windows ----------
 
-function createWindow() {
-  win = new BrowserWindow({
+/** Closes every window, asking once. All of them come back at the next start. */
+function quit() {
+  const first = lastFocused();
+  if (!first) return app.quit();
+  if (first.win.webContents.isCrashed()) return first.win.destroy();
+  if (first.win.isMinimized()) first.win.restore();
+  first.win.focus();
+  first.win.webContents.send('app:closing', 'quit');
+}
+ipcMain.on('app:quit', quit);
+ipcMain.on('app:ready', (event) => from(event)?.ready());
+// The page saved what it shows and may close. `why` is what it was asked:
+// 'quit', 'window' for one of several, or 'rest' for the others when quitting.
+ipcMain.on('app:close', (event, why) => {
+  const own = from(event);
+  if (!own) return;
+  // The last window's workspaces are kept, however it closes.
+  if (why === 'window' && windows.size > 1 && !quitting) forget(own);
+  if (why === 'quit' && !quitting) {
+    quitting = true;
+    for (const other of windows.values()) {
+      if (other === own) continue;
+      if (other.win.webContents.isCrashed()) other.win.destroy();
+      else other.win.webContents.send('app:closing', 'rest');
+    }
+  }
+  own.leaving = true;
+  own.win.close();
+});
+// A file that could not be saved keeps its window open.
+ipcMain.on('app:stay', () => { quitting = false; });
+ipcMain.on('window:close', (event) => from(event)?.win.close());
+ipcMain.on('window:new', (event) => {
+  const { x, y, width, height } = from(event).win.getNormalBounds();
+  createWindow({ session: null, bounds: { x: x + 24, y: y + 24, width, height } });
+});
+ipcMain.on('window:fullscreen', (event) => { const { win } = from(event); win.setFullScreen(!win.isFullScreen()); });
+
+/** The other windows, named by the workspace each shows. */
+ipcMain.handle('window:others', (event) => [...windows.values()].filter((w) => w !== from(event)).map(({ id, saved }) => {
+  const open = saved.session?.workspaces || [];
+  const name = open.find((w) => w.id === saved.session.current)?.name || 'ATC';
+  return { id, name: open.length > 1 ? `${name} and ${open.length - 1} more` : name };
+}));
+
+/** Holds a terminal's output while it moves to another window. */
+ipcMain.handle('term:hold', (_event, id) => terminals.hold(id));
+/**
+ * Moves workspaces to window `to`, or to a new one. `live` is what their running
+ * terminals show; those keep running and belong to that window from now on.
+ */
+ipcMain.handle('window:move', async (event, workspaces, live, to) => {
+  let target = windows.get(to);
+  if (target) {
+    // Saved at once, so the terminals' histories always belong to a window.
+    const session = target.saved.session || { groups: [] };
+    target.saved.session = { ...session, workspaces: [...(session.workspaces || []), ...workspaces] };
+    await target.isReady;
+    if (target.win.isDestroyed()) target = null;
+  }
+  if (target) {
+    for (const id of Object.keys(live)) owners.set(id, target);
+    target.win.webContents.send('window:adopt', workspaces, live);
+    if (target.win.isMinimized()) target.win.restore();
+    target.win.focus();
+  } else {
+    const { x, y, width, height } = from(event).win.getNormalBounds();
+    const opened = createWindow({ session: { current: workspaces[0].id, groups: [], workspaces }, bounds: { x: x + 24, y: y + 24, width, height } }, live);
+    for (const id of Object.keys(live)) owners.set(id, opened);
+  }
+  saveState();
+});
+
+function forget(own) {
+  state.windows = state.windows.filter((saved) => saved !== own.saved);
+}
+
+/** Opens a window on `saved`, its `{ session, bounds }` in the state file. */
+function createWindow(saved = { session: null, bounds: null }, live = {}) {
+  if (!state.windows.includes(saved)) state.windows.push(saved);
+  const win = new BrowserWindow({
     width: 1280,
     height: 820,
-    ...state.bounds,
+    ...saved.bounds,
     minWidth: 560,
     minHeight: 360,
     title: 'ATC',
@@ -336,25 +438,37 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+  const { id } = win.webContents;
+  const own = { id, win, saved, live, leaving: false, focusedAt: Date.now(), watchers: new Map() };
+  own.isReady = new Promise((resolve) => { own.ready = resolve; });
+  windows.set(id, own);
   win.once('ready-to-show', () => win.show());
-  win.on('focus', () => win.flashFrame(false));
-  // Closing the window quits, so ask first, as Cmd+Q does on the Mac. The page
-  // answers once it has saved what the terminals show.
+  win.on('focus', () => { own.focusedAt = Date.now(); win.flashFrame(false); });
+  // Ask first, as the Mac does. The page answers once it has saved what the
+  // terminals show.
   win.on('close', (event) => {
-    state.bounds = win.getNormalBounds();
+    saved.bounds = win.getNormalBounds();
     writeState();
-    if (leaving || win.webContents.isCrashed()) return;
+    if (own.leaving || win.webContents.isCrashed()) return;
     event.preventDefault();
-    send('app:closing');
+    win.webContents.send('app:closing', windows.size > 1 ? 'window' : 'quit');
+  });
+  win.on('closed', () => {
+    windows.delete(id);
+    own.ready();
+    for (const stop of own.watchers.values()) stop();
+    for (const [terminal, owner] of owners) if (owner === own) { owners.delete(terminal); terminals.kill(terminal); }
+    writeState();
   });
   // A page that hangs can't answer; let its window close.
-  win.on('unresponsive', () => { leaving = true; });
-  win.on('responsive', () => { leaving = false; });
+  win.on('unresponsive', () => { own.leaving = true; });
+  win.on('responsive', () => { own.leaving = false; });
   // Windows is shutting down or signing out: don't stand in its way.
-  win.on('query-session-end', () => { leaving = true; });
+  win.on('query-session-end', () => { quitting = true; for (const each of windows.values()) each.leaving = true; });
   win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), process.env.ATC_TEST ? { query: { test: '1' } } : {});
+  return own;
 }
 
 // Every shortcut belongs to the renderer; macOS still needs an Edit menu.
@@ -366,10 +480,19 @@ Menu.setApplicationMenu(isMac
   : null);
 
 app.on('second-instance', () => {
+  const win = lastFocused()?.win;
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.focus();
 });
-app.whenReady().then(() => { loadState(); createWindow(); });
+app.whenReady().then(() => {
+  loadState();
+  for (const saved of state.windows.length ? [...state.windows] : [undefined]) createWindow(saved);
+});
+app.on('before-quit', (event) => {
+  if (quitting || !windows.size) return;
+  event.preventDefault();
+  quit();
+});
 app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => terminals.killAll());

@@ -63,6 +63,9 @@ ATC can stay open while it builds. When the build is ready, quit ATC: the new on
 | Next / previous workspace | `Cmd+Ctrl+]` / `Cmd+Ctrl+[` | `Ctrl+Alt+]` / `Ctrl+Alt+[` |
 | New tab | `Cmd+T` | `Ctrl+Shift+T` |
 | New workspace | `Cmd+N` | `Ctrl+Shift+N` |
+| New window | `Cmd+Shift+N` | `Ctrl+Alt+N` |
+| Close window | `Cmd+Ctrl+W` | `Alt+F4` |
+| Move a workspace to another window | Right-click it | Right-click it |
 | Rename workspace | `Cmd+Shift+R` | `Ctrl+Shift+R` |
 | Close tab | `Cmd+W` | `Ctrl+Shift+W` |
 | Rename tab | `Cmd+R` | `Ctrl+Alt+R` |

@@ -59,7 +59,7 @@ function create({ id, cwd, cols, rows, run }, { shell, send }) {
   const flush = () => {
     clearTimeout(terminal.timer);
     terminal.timer = null;
-    if (!terminal.waiting.length) return;
+    if (terminal.held || !terminal.waiting.length) return;
     const data = terminal.waiting.join('');
     terminal.waiting = [];
     terminal.sentAt = Date.now();
@@ -78,11 +78,16 @@ function create({ id, cwd, cols, rows, run }, { shell, send }) {
       quiet = setTimeout(() => { if (terminals.has(id)) proc.write(`${run}\r`); run = null; }, 300);
     }
   });
-  proc.onExit(() => {
-    clearTimeout(quiet);
+  terminal.flush = flush;
+  terminal.end = () => {
     if (!terminals.delete(id)) return;
     flush();
     send('term:exit', id);
+  };
+  proc.onExit(() => {
+    clearTimeout(quiet);
+    terminal.exited = true;
+    if (!terminal.held) terminal.end();
   });
 }
 
@@ -92,6 +97,26 @@ function drawn(id, count) {
   if (!terminal) return;
   terminal.behind = Math.max(0, terminal.behind - count);
   if (terminal.paused && terminal.behind < RESUME_AT) { terminal.paused = false; terminal.proc.resume(); }
+}
+
+/** Keeps a terminal's output back, once what it printed so far is sent. False when it has none. */
+function hold(id) {
+  const terminal = terminals.get(id);
+  if (!terminal) return false;
+  terminal.flush();
+  terminal.held = true;
+  return true;
+}
+/** Sends what was kept back, now to the window that owns the terminal. */
+function release(id) {
+  const terminal = terminals.get(id);
+  if (!terminal) return;
+  terminal.held = false;
+  // The window it left will not say it drew the rest.
+  terminal.behind = 0;
+  if (terminal.paused) { terminal.paused = false; terminal.proc.resume(); }
+  if (terminal.exited) terminal.end();
+  else terminal.flush();
 }
 
 function kill(id) {
@@ -126,7 +151,7 @@ function running(id) {
 }
 
 module.exports = {
-  create, drawn, kill, currentDirectory, running, isDirectory,
+  create, drawn, kill, hold, release, currentDirectory, running, isDirectory,
   get: (id) => terminals.get(id),
   write: (id, data) => terminals.get(id)?.proc.write(data),
   resize: (id, cols, rows) => { if (cols > 0 && rows > 0) terminals.get(id)?.proc.resize(cols, rows); },

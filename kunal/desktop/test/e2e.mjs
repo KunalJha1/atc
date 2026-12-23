@@ -715,6 +715,63 @@ try {
     assert.equal(await active.locator('.dot').evaluate((dot) => getComputedStyle(dot).backgroundColor), 'rgb(10, 132, 255)');
   });
 
+  await step('a workspace moves to another window and back while its shell keeps running', async () => {
+    const first = page;
+    const opened = async (press) => {
+      const next = app.waitForEvent('window');
+      await press();
+      const window = await next;
+      await (await window.context().newCDPSession(window)).send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      window.on('pageerror', (error) => { console.error('page error:', error); process.exitCode = 1; });
+      await window.waitForSelector('body[data-ready]');
+      return window;
+    };
+    const names = (window) => window.locator('.workspace b').allTextContents();
+    const move = async (window, name, to) => {
+      page = window;
+      await until(`a window named ${to}`, () => window.evaluate(async (name) => (await window.host.otherWindows()).some((w) => w.name.startsWith(name)), to));
+      await app.evaluate((_electron, choice) => { global.menuChoice = choice; }, ['Move Workspace to Window', to]);
+      await window.locator('.workspace', { hasText: name }).click({ button: 'right' });
+    };
+    const before = await names(first);
+    // A click on the open workspace would collapse it.
+    await first.locator('.workspace:not(.active)', { hasText: 'my project' }).click({ timeout: 500 }).catch(() => {});
+    await first.keyboard.press(`${MOD}+Shift+T`);
+    await until('a prompt', async () => (await screen()).trim());
+    await type(isWin ? '$kept = 40+2; "set-$kept"' : 'kept=$((40+2)); echo "set-$kept"');
+    await until('the variable', async () => (await screen()).includes('set-42'));
+
+    const second = await opened(() => first.keyboard.press(`${MOD}+Alt+N`));
+    assert.deepEqual(await names(second), ['Home']);
+    page = second;
+    await until('a prompt', async () => (await screen()).trim());
+    page = first;
+    await move(first, 'my project', 'Home');
+    await until('it to arrive', async () => (await names(second)).includes('my project'));
+    assert.deepEqual(await names(first), before.filter((name) => name !== 'my project'));
+    page = second;
+    await until('what it showed', async () => (await screen()).includes('set-42'));
+    await type('echo "still-$kept"');
+    await until('the same shell to answer', async () => (await screen()).includes('still-42'));
+    await second.screenshot({ path: path.join(out, 'second-window.png') });
+
+    await move(second, 'my project', 'Home');
+    await until('it to come back', async () => (await names(first)).includes('my project'));
+    page = first;
+    await until('what it showed', async () => (await screen()).includes('still-42'));
+    await type('echo "back-$kept"');
+    await until('the same shell to answer', async () => (await screen()).includes('back-42'));
+    assert.deepEqual(await names(first), before);
+    await first.keyboard.press(`${MOD}+Shift+W`);
+
+    // Closing one of two windows drops its workspaces; the other stays.
+    const gone = second.waitForEvent('close');
+    await second.evaluate(() => window.host.closeWindow());
+    await gone;
+    assert.equal(app.windows().length, 1);
+    await until('it to be forgotten', () => JSON.parse(fs.readFileSync(path.join(root, 'data', 'state.json'), 'utf8')).windows.length === 1);
+  });
+
   await step('workspaces can be pinned, grouped, picked together, moved and dragged', async () => {
     const names = () => page.locator('.workspace b').allTextContents();
     const choose = async (row, ...labels) => {
@@ -789,6 +846,22 @@ try {
     await type('git rev-parse --show-prefix; echo "in-repo"');
     await until('output', async () => (await screen()).includes('\nin-repo'));
     assert.ok(!(await screen()).includes('not a git repository'));
+  });
+
+  await step('every window comes back after quitting', async () => {
+    const next = app.waitForEvent('window');
+    await page.keyboard.press(`${MOD}+Alt+N`);
+    await (await next).waitForSelector('body[data-ready]');
+    await page.waitForTimeout(800);
+    await app.evaluate(() => { global.confirmed = []; });
+    await app.close();
+    await launch();
+    await until('both windows', () => app.windows().length === 2);
+    const shown = await Promise.all(app.windows().map(async (window) => {
+      await window.waitForSelector('body[data-ready]');
+      return window.locator('.workspace b').allTextContents();
+    }));
+    assert.deepEqual(shown.map((list) => list.includes('my project')).sort(), [false, true]);
   });
   console.log('all passed');
 } finally {

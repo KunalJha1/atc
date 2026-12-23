@@ -17,7 +17,7 @@ import { followTab } from './tab-drag.js';
 const { host } = window;
 const $ = (id) => document.getElementById(id);
 const BASE_FONT = 13;
-const { platform, windowsBuild, home, session, zoom: savedZoom, resumeChats } = await host.init();
+const { platform, windowsBuild, home, session, live, zoom: savedZoom, resumeChats } = await host.init();
 document.body.classList.toggle('mac', isMac);
 $('header').prepend(icon('folder'));
 // Terminals measure their cells once, so the font has to be ready first.
@@ -187,10 +187,23 @@ function createTerminalView(tab) {
   view.fit = () => {
     if (element.isConnected && element.clientWidth > 40 && element.clientHeight > 20) fit.fit();
   };
+  /** What another window needs to show this terminal while it keeps running. */
+  view.handOver = async () => {
+    if (!view.started || view.ended || !await host.hold(tab.id)) return null;
+    await new Promise((done) => { term.write('', done); }); // all it was sent is now drawn
+    const { started, hadChat, prompted, busy } = view;
+    return { screen: serializer.serialize(), cols: term.cols, rows: term.rows, state: { started, hadChat, prompted, busy } };
+  };
+  /** Shows a terminal handed over by another window. */
+  view.takeOver = ({ screen, cols, rows, state }) => {
+    Object.assign(view, state, { changed: true });
+    term.resize(cols, rows);
+    term.write(screen, () => host.attach(tab.id));
+  };
   view.show = () => {
+    if (!term.element) term.open(element);
     if (!view.started) {
       view.started = Date.now();
-      term.open(element);
       view.fit();
       startShell(tab, term)
         .catch((error) => { view.ended = true; term.writeln(`Could not start the shell: ${error.message}`); });
@@ -208,7 +221,8 @@ function createTerminalView(tab) {
   view.hide = () => { view.webgl?.dispose(); view.webgl = null; };
   view.focus = () => term.focus();
   view.zoom = () => { term.options.fontSize = BASE_FONT + zoom; view.fit(); };
-  view.dispose = () => { view.hide(); host.kill(tab.id); term.dispose(); };
+  view.release = () => { view.hide(); term.dispose(); };
+  view.dispose = () => { host.kill(tab.id); view.release(); };
   new ResizeObserver(() => view.fit()).observe(element);
   return view;
 }
@@ -350,16 +364,20 @@ function closeTab(tabId, { keepWorkspace = true } = {}) {
       workspace.root = newPane(workspace.folder);
       workspace.pane = workspace.root.id;
     } else {
-      const position = workspaces.indexOf(workspace);
-      const next = shown().find((w) => w !== workspace);
-      workspaces.splice(position, 1);
-      if (beside) beside = without(beside, (leaf) => leaf.workspace === workspace.id);
-      if (!beside?.split) beside = null;
+      removeWorkspace(workspace);
       if (!workspaces.length) return openFolder(home);
-      if (current === workspace) current = next || workspaces[Math.min(position, workspaces.length - 1)];
     }
   }
   render();
+}
+/** Takes a workspace off the list, and shows another in its place. */
+function removeWorkspace(workspace) {
+  const position = workspaces.indexOf(workspace);
+  const next = shown().find((w) => w !== workspace);
+  workspaces.splice(position, 1);
+  if (beside) beside = without(beside, (leaf) => leaf.workspace === workspace.id);
+  if (!beside?.split) beside = null;
+  if (current === workspace) current = next || workspaces[Math.min(position, workspaces.length - 1)];
 }
 
 // ---------- moving tabs ----------
@@ -995,10 +1013,11 @@ function toggleUnread(w) {
   if (!w.unreadMark) for (const tab of tabsOf(w)) tab.unread = false;
   drawChrome();
 }
-function workspaceMenu(w) {
+async function workspaceMenu(w) {
   const ids = bulk(w);
   const many = ids.length > 1;
   const move = (step) => () => moveWorkspace(w, step);
+  const others = await host.otherWindows();
   menu([
     [many ? `New Group from ${ids.length} Workspaces` : 'New Group with This', () => newGroup(ids)],
     null,
@@ -1019,6 +1038,10 @@ function workspaceMenu(w) {
     { label: 'Move', submenu: [['Move Up', move(-1)], ['Move Down', move(1)], ['Move to Top', move(-Infinity)]] },
     { label: 'Move to Group', submenu: groups.filter((g) => g.id !== w.group).map((g) => [g.name, () => { for (const x of ids) x.group = g.id; multi.clear(); changedOrder(); }]) },
     ['Remove from Group', () => { for (const x of ids) x.group = null; changedOrder(); }, ids.some((x) => x.group)],
+    { label: many ? 'Move Workspaces to Window' : 'Move Workspace to Window', submenu: [
+      ['New Window', () => moveToWindow(ids), workspaces.length > ids.length],
+      ...others.map(({ id, name }) => [name, () => moveToWindow(ids, id)]),
+    ] },
     null,
     ['Close Others', () => closeWorkspaces(workspaces.filter((x) => !ids.includes(x))), workspaces.length > ids.length],
     [many ? `Close ${ids.length} Workspaces` : 'Close', () => { multi.clear(); closeWorkspaces(ids); }],
@@ -1338,9 +1361,7 @@ function drawNode(node) {
     element.addEventListener('mousedown', enter, true);
     const tab = activeTab(node);
     tab.unread = false;
-    if (!views.has(tab.id)) views.set(tab.id, tab.file ? createMarkdownView(tab, { label: tilde(tab.file), openLink: (href) => openLink(href, { file: tab.file }, tab.id) })
-      : tab.subagent ? createAgentView(tab, () => closeTab(tab.id)) : createTerminalView(tab));
-    body.append(views.get(tab.id).element);
+    body.append(viewOf(tab).element);
     return element;
   }
   const a = drawNode(node.a);
@@ -1412,12 +1433,69 @@ function save() {
 }
 function saveNow() {
   clearTimeout(saveTimer);
+  host.saveSession({ current: current.id, beside, groups, workspaces: workspaces.map(plainWorkspace) });
+}
+/** A workspace as it is saved, or handed to another window. */
+function plainWorkspace(w) {
   const plain = (node) => (node.split
       ? { split: node.split, ratio: node.ratio, a: plain(node.a), b: plain(node.b) }
       : { id: node.id, active: node.active, tabs: node.tabs.map(({ id, cwd, file, title, subagent, name, pinned, chat }) => (
         { id, cwd, file, subagent, name, pinned, chat, title: file || subagent || chat ? title : 'Terminal' })) });
-  host.saveSession({ current: current.id, beside, groups, workspaces: workspaces.map((w) => ({ ...w, branch: undefined, zoomed: undefined, unreadMark: undefined, root: plain(w.root) })) });
+  return { ...w, branch: undefined, zoomed: undefined, unreadMark: undefined, root: plain(w.root) };
 }
+
+/** What a tab shows, made when first needed. */
+function viewOf(tab) {
+  if (!views.has(tab.id)) views.set(tab.id, tab.file ? createMarkdownView(tab, { label: tilde(tab.file), openLink: (href) => openLink(href, { file: tab.file }, tab.id) })
+    : tab.subagent ? createAgentView(tab, () => closeTab(tab.id)) : createTerminalView(tab));
+  return views.get(tab.id);
+}
+
+// ---------- windows ----------
+
+/** Moves workspaces to another window, or a new one. What runs in them keeps running. */
+async function moveToWindow(list, id) {
+  multi.clear();
+  const tabs = list.flatMap(tabsOf);
+  for (const tab of tabs) {
+    const view = views.get(tab.id);
+    if (view?.closeEditor && !await view.closeEditor()) return activate(tab.id);
+  }
+  await saveHistory();
+  const running = {};
+  for (const tab of tabs) {
+    const taken = await views.get(tab.id)?.handOver?.();
+    if (taken) running[tab.id] = { ...taken, title: tab.title };
+  }
+  const moved = list.map((w) => ({ ...plainWorkspace(w), group: null }));
+  for (const tab of tabs) {
+    const view = views.get(tab.id);
+    if (!view) continue;
+    if (running[tab.id]) view.release(); else view.dispose();
+    view.element.remove();
+    views.delete(tab.id);
+  }
+  for (const w of list) removeWorkspace(w);
+  normalize();
+  if (workspaces.length) { render(); saveNow(); }
+  await host.moveWorkspaces(moved, running, id);
+  if (!workspaces.length) host.close('window');
+}
+/** Readies the terminals of workspaces from the last session or another window. */
+function takeIn(list, running) {
+  for (const tab of list.flatMap(tabsOf)) {
+    if (tab.file || tab.subagent) continue;
+    if (!running[tab.id]) { restored.add(tab.id); continue; }
+    tab.title = running[tab.id].title;
+    viewOf(tab).takeOver(running[tab.id]);
+  }
+}
+host.onAdopt((list, running) => {
+  workspaces.push(...list);
+  normalize();
+  takeIn(list, running);
+  selectWorkspace(workspaces.find((w) => w.id === list[0].id));
+});
 
 /** Saves what the terminals that printed something since last time show. */
 async function saveHistory() {
@@ -1434,16 +1512,18 @@ async function saveHistory() {
 setInterval(saveHistory, 60000);
 
 let asking = false;
-host.onClosing(async () => {
+host.onClosing(async (why) => {
   if (asking) return;
   asking = true;
-  const quit = await host.confirm({ message: 'Quit ATC?', detail: 'This will close all workspaces and what runs in them. Claude chats resume when you open ATC again.', ok: 'Quit' });
+  const yes = why === 'rest' || await host.confirm(why === 'quit'
+    ? { message: 'Quit ATC?', detail: 'This will close all workspaces and what runs in them. Claude chats resume when you open ATC again.', ok: 'Quit' }
+    : { message: 'Close window?', detail: 'This will close its workspaces and what runs in them.', ok: 'Close' });
   asking = false;
-  if (!quit) return;
-  for (const view of views.values()) if (view.closeEditor && !await view.closeEditor()) return activate([...views].find(([, v]) => v === view)[0]);
+  if (!yes) return;
+  for (const [id, view] of views) if (view.closeEditor && !await view.closeEditor()) { host.stay(); return activate(id); }
   saveNow();
   await saveHistory().catch(() => { /* the disk is full, say */ });
-  host.close();
+  host.close(why);
 });
 
 // ---------- zoom ----------
@@ -1671,6 +1751,10 @@ const COMMANDS = [
   ['Zoom Split', 'Mod+Shift+Enter', toggleSplitZoom],
   ['Equalize Splits', 'Mod+Alt+=', equalizeSplits],
   ['Full Screen', 'F11', host.fullScreen],
+  ['New Window', 'Mod+Alt+N', host.newWindow],
+  ['Move Workspace to New Window', '', () => { if (workspaces.length > 1) moveToWindow([current]); }],
+  ['Close Window', isMac ? 'Mod+Ctrl+W' : 'Alt+F4', host.closeWindow],
+  ['Quit ATC', '', host.quit],
 ];
 const showCommands = () => openPicker('Run a command', COMMANDS.map(([name, keys, run]) => ({ name, detail: keyName(keys), search: name, run })));
 
@@ -1725,6 +1809,7 @@ const withShift = {
 };
 
 const withAlt = {
+  KeyN: host.newWindow,
   KeyW: () => closeWorkspaces([current]),
   KeyR: () => renameTab(activeTab(focusedPane())),
   KeyT: closeOthers,
@@ -1806,6 +1891,7 @@ window.addEventListener('keydown', (event) => {
     if (action) return run(action);
   }
   if (code === 'F11') return run(host.fullScreen);
+  if (isMac && code === 'KeyW' && event.metaKey && event.ctrlKey) return run(host.closeWindow);
   if (code === 'Escape' && !$('find').hidden) return run(closeFind);
   if (code === 'F3' && !$('find').hidden) return run(() => findStep(event.shiftKey ? -1 : 1));
   // In the Markdown editor the arrows move the cursor.
@@ -1864,7 +1950,7 @@ if (platform !== 'win32') {
 }
 
 workspaces = session?.workspaces || [];
-for (const tab of workspaces.flatMap(tabsOf)) if (!tab.file && !tab.subagent) restored.add(tab.id);
+takeIn(workspaces, live);
 groups = session?.groups || [];
 normalize();
 if (session?.beside && idsOf(session.beside).every((id) => workspaces.some((w) => w.id === id))) beside = session.beside;
@@ -1876,4 +1962,5 @@ setInterval(() => { if (document.hasFocus()) refreshBranches(); }, 3000);
 refreshAgents();
 setInterval(() => { if (!document.hidden) refreshAgents(); }, 1000);
 document.body.dataset.ready = 'true';
+host.ready();
 if (new URLSearchParams(location.search).has('test')) window.testViews = views;
