@@ -95,7 +95,7 @@ interface, compile the consumers and app-host test target below.
 
 ## 3. Compile the app and tests without launching them
 
-Complete the [setup prerequisites](../CONTRIBUTING.md#getting-started) once. Use a
+Complete the setup prerequisites (`./scripts/setup.sh`) once. Use a
 stable checkout and keep its native incremental state between edits. Choose one
 owner for each DerivedData directory; never run concurrent builds against it.
 Runtime tag isolation and build-cache ownership are separate concerns.

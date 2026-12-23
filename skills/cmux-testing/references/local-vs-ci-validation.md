@@ -15,7 +15,7 @@ repairing syntax, rerun with `--only swift-syntax --swift-changed`. Use
 `--swift-stdin0` for piped selections and `--receipt -` for JSON stdout. This
 parses only the selected files with the installed compiler;
 it does not typecheck imports or execute tests. Contributor-wide setup and
-verification guidance belongs in [CONTRIBUTING.md](../../../CONTRIBUTING.md);
+verification guidance belongs in `CLAUDE.md`;
 the notes here cover the native evidence distinctions needed by this skill.
 
 For docs or portable tooling, validate links/commands and run the affected portable
