@@ -50,9 +50,6 @@
          location = "group:CmuxSentryTelemetry">
       </FileRef>
       <FileRef
-         location = "group:CmuxSimulatorStreamKit">
-      </FileRef>
-      <FileRef
          location = "group:CmuxSyntaxHighlighting">
       </FileRef>
       <FileRef
@@ -227,9 +224,6 @@
       </FileRef>
       <FileRef
          location = "group:CmuxSidebarProviderKit">
-      </FileRef>
-      <FileRef
-         location = "group:CmuxSimulator">
       </FileRef>
       <FileRef
          location = "group:CmuxSSHClipboardTrust">

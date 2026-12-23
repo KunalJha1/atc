@@ -1,6 +1,5 @@
 import AppKit
 import CmuxSettings
-import CmuxSimulatorUI
 import CmuxTerminal
 import WebKit
 
@@ -13,9 +12,6 @@ struct ShortcutEventFocusContext {
     /// Any file editor owns the responder, including editors in the Dock and
     /// Markdown text mode. File-editor actions such as word wrap use it.
     let fileEditorFocused: Bool
-    let simulatorFocused: Bool
-    let simulatorPanel: SimulatorPanel?
-    let simulatorTextEditorFocused: Bool
     let rightSidebarFocused: Bool
     /// The full context snapshot a ``ShortcutWhenClause`` evaluates against.
     let shortcutContext: ShortcutContext
@@ -25,9 +21,6 @@ struct ShortcutEventFocusContext {
         markdownPanel: MarkdownPanel?,
         filePreviewTextEditorFocused: Bool,
         fileEditorFocused: Bool = false,
-        simulatorFocused: Bool,
-        simulatorPanel: SimulatorPanel? = nil,
-        simulatorTextEditorFocused: Bool = false,
         rightSidebarFocused: Bool,
         shortcutContext: ShortcutContext
     ) {
@@ -35,15 +28,8 @@ struct ShortcutEventFocusContext {
         self.markdownPanel = markdownPanel
         self.filePreviewTextEditorFocused = filePreviewTextEditorFocused
         self.fileEditorFocused = fileEditorFocused || filePreviewTextEditorFocused
-        self.simulatorFocused = simulatorFocused
-        self.simulatorPanel = simulatorPanel
-        self.simulatorTextEditorFocused = simulatorTextEditorFocused
         self.rightSidebarFocused = rightSidebarFocused
         self.shortcutContext = shortcutContext
-    }
-
-    var allowsSimulatorShortcutRouting: Bool {
-        simulatorFocused && !simulatorTextEditorFocused
     }
 
     /// Projects the runtime focus snapshot onto the atoms a
@@ -53,8 +39,7 @@ struct ShortcutEventFocusContext {
             browser: browserPanel != nil,
             markdown: markdownPanel != nil,
             sidebar: rightSidebarFocused,
-            filePreviewTextEditor: filePreviewTextEditorFocused,
-            simulator: simulatorFocused
+            filePreviewTextEditor: filePreviewTextEditorFocused
         )
     }
 
@@ -135,13 +120,8 @@ extension AppDelegate {
         }
 
         let shortcutWindow = shortcutResolvedEventWindow(event) ?? NSApp.keyWindow ?? NSApp.mainWindow
-        let simulatorPanel = shortcutFocusedSimulatorPanel(in: shortcutWindow)
-        let simulatorFocused = simulatorPanel != nil
-        let simulatorTextEditorFocused = simulatorFocused
-            && shortcutWindow?.firstResponder.map(shortcutResponderAcceptsTextEditing) == true
-        let browserPanel = simulatorFocused
-            ? nil
-            : shortcutEventFocusedBrowserPanel(event) ?? shortcutWebInspectorFocusedBrowserPanel(in: shortcutWindow)
+        let browserPanel = shortcutEventFocusedBrowserPanel(event)
+            ?? shortcutWebInspectorFocusedBrowserPanel(in: shortcutWindow)
         // Only treat a markdown panel as focused when no browser panel owns the
         // event, so a focused browser never routes markdown shortcuts.
         let markdownPanel = browserPanel == nil ? shortcutFocusedMarkdownPanel(in: shortcutWindow) : nil
@@ -150,23 +130,18 @@ extension AppDelegate {
             : false
         let filePreviewTextEditorFocused = fileEditorFocused
             && shortcutFocusedFilePreviewTextEditor(in: shortcutWindow)
-        let rightSidebarFocused = !simulatorFocused
-            && (shortcutWindow.map { shouldRouteRightSidebarModeShortcut(in: $0) } ?? false)
+        let rightSidebarFocused = shortcutWindow.map { shouldRouteRightSidebarModeShortcut(in: $0) } ?? false
         let focusState = ShortcutFocusState(
             browser: browserPanel != nil,
             markdown: markdownPanel != nil,
             sidebar: rightSidebarFocused,
-            filePreviewTextEditor: filePreviewTextEditorFocused,
-            simulator: simulatorFocused
+            filePreviewTextEditor: filePreviewTextEditorFocused
         )
         let context = ShortcutEventFocusContext(
             browserPanel: browserPanel,
             markdownPanel: markdownPanel,
             filePreviewTextEditorFocused: filePreviewTextEditorFocused,
             fileEditorFocused: fileEditorFocused,
-            simulatorFocused: simulatorFocused,
-            simulatorPanel: simulatorPanel,
-            simulatorTextEditorFocused: simulatorTextEditorFocused,
             rightSidebarFocused: rightSidebarFocused,
             shortcutContext: buildShortcutContext(focusState: focusState, window: shortcutWindow)
         )
@@ -562,27 +537,6 @@ extension AppDelegate {
             return nil
         }
         return dock.browserPanel(for: panelId)
-    }
-
-    private func shortcutFocusedSimulatorPanel(in window: NSWindow?) -> SimulatorPanel? {
-        guard let window, let responder = window.firstResponder else { return nil }
-        if let context = shortcutMainWindowContext(in: window),
-           let dock = existingWindowDock(forWindowId: context.windowId) {
-            if let panelId = dock.focusedPanelId,
-               let panel = dock.panels[panelId] as? SimulatorPanel,
-               panel.ownedFocusIntent(for: responder, in: window) != nil {
-                return panel
-            }
-        }
-        guard let workspace = shortcutContextTabManager(in: window)?.selectedWorkspace else {
-            return nil
-        }
-        if let panelId = workspace.focusedPanelId,
-           let panel = workspace.panels[panelId] as? SimulatorPanel,
-           panel.ownedFocusIntent(for: responder, in: window) != nil {
-            return panel
-        }
-        return nil
     }
 
     private func shortcutWebInspectorFocusedBrowserPanel(in window: NSWindow?) -> BrowserPanel? {

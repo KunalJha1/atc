@@ -76,18 +76,6 @@ protocol PaneDropContainer: AnyObject {
         destination: BonsplitController.ExternalTabDropRequest.Destination
     ) -> Bool
 
-    /// Returns the drag operation for a simulator file destination, if present.
-    func simulatorFileDropOperation(
-        urls: [URL],
-        panelId: UUID
-    ) -> NSDragOperation?
-
-    /// Performs a simulator file drop, or returns `nil` for non-simulator panels.
-    func performSimulatorFileDrop(
-        urls: [URL],
-        panelId: UUID
-    ) -> Bool?
-
     /// Opens external files within this container's split tree.
     func handleExternalFileDrop(
         _ request: BonsplitController.ExternalFileDropRequest
@@ -249,28 +237,12 @@ extension PaneDropContainer {
         }
     }
 
-    /// Declines simulator routing for containers without simulator panels.
-    func simulatorFileDropOperation(
-        urls _: [URL],
-        panelId _: UUID
-    ) -> NSDragOperation? {
-        nil
-    }
-
     /// Declines Cloud rows for containers that cannot host a projected surface (the Dock).
     func performPortalSurfaceResourceDrop(
         group _: SurfaceResourceGroup,
         destination _: BonsplitController.ExternalTabDropRequest.Destination
     ) -> Bool {
         false
-    }
-
-    /// Declines simulator handling for containers without simulator panels.
-    func performSimulatorFileDrop(
-        urls _: [URL],
-        panelId _: UUID
-    ) -> Bool? {
-        nil
     }
 
     /// Inserts text and applies the container's focus transaction on success.
@@ -309,7 +281,7 @@ extension PaneDropContainer {
                 return nil
             }
             return .editor
-        case .browser, .markdown, .rightSidebarTool, .customSidebar, .simulator,
+        case .browser, .markdown, .rightSidebarTool, .customSidebar,
              .agentSession, .project, .extensionBrowser, .workspaceTodo, .coderouterGuide,
              .notifications, .cloudVMLoading, .mobilePairing, .accountSignIn, .cloudVPNSetup, .chief:
             return nil
@@ -454,26 +426,6 @@ extension Workspace: PaneDropContainer {
             return nil
         }
         return (panelId, panel)
-    }
-
-    /// Delegates simulator drag validation to the workspace policy.
-    func simulatorFileDropOperation(
-        urls: [URL],
-        panelId: UUID
-    ) -> NSDragOperation? {
-        PaneDropTargetView.simulatorFileDropOperation(
-            urls: urls,
-            workspace: self,
-            panelId: panelId
-        )
-    }
-
-    /// Delegates simulator file handling to the workspace.
-    func performSimulatorFileDrop(
-        urls: [URL],
-        panelId: UUID
-    ) -> Bool? {
-        handleSimulatorExternalFileDrop(urls: urls, panelId: panelId)
     }
 
     /// Applies workspace focus intent after inserting dropped text.

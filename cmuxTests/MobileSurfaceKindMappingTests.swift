@@ -19,7 +19,6 @@ import Testing
         .filePreview: "filePreview",
         .rightSidebarTool: "rightSidebarTool",
         .customSidebar: "customSidebar",
-        .simulator: "simulator",
         .agentSession: "agentSession",
         .project: "project",
         .extensionBrowser: "extensionBrowser",

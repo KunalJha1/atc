@@ -2234,14 +2234,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     private func deferTerminateForOwnedCleanupAndFreshSnapshot(reason: String) -> Bool {
         let markedForKill = remoteTmuxController.windowsMarkedForKillOnClose()
-        let simulatorCleanupTasks = SimulatorPanel.beginApplicationTerminationCleanup()
         let hasSudoApprovalRuntime = sudoApprovalCoordinator?.requiresShutdown == true
         // A mirror that owes tmux a goodbye is owned cleanup too. Without this the app can quit
         // with the deferred phase never running, and the remote half keeps the tmux client —
         // along with the per-window size claims that pin those windows for everyone else.
         let mirrorsOwingDetach = remoteTmuxController.connectionsOwingDeliberateDetach.count
         let hasOwnedRuntimeCleanup = !markedForKill.isEmpty
-            || !simulatorCleanupTasks.isEmpty
             || mirrorsOwingDetach > 0
         let hasLocalTerminalSurfaces = hasLocalTerminalSurfacesForQuit
         guard hasOwnedRuntimeCleanup || hasLocalTerminalSurfaces
@@ -2253,7 +2251,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 "appDelegate.shouldTerminate.cleanupLater",
                 fields: [
                     "windows": String(markedForKill.count),
-                    "simulatorPanels": String(simulatorCleanupTasks.count),
                     "mirrorsOwingDetach": String(mirrorsOwingDetach),
                     "freshAgentIndex": "1",
                     "sudoApproval": hasSudoApprovalRuntime ? "1" : "0",
@@ -2271,17 +2268,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     await self.remoteTmuxController.killMarkedSessionsBeforeTerminate()
                 }
                 guard !Task.isCancelled else { return }
-                for cleanupTask in simulatorCleanupTasks {
-                    await cleanupTask.value
-                    guard !Task.isCancelled else { return }
-                }
-                let simulatorCleanupSucceeded = await TerminalController.shared
-                    .simulatorCameraCleanupOwnershipScope
-                    .waitForPendingCleanup()
-                guard simulatorCleanupSucceeded else {
-                    self.cancelTerminationAfterSimulatorCleanupFailure()
-                    return
-                }
                 self.terminateCleanupPhase = .freshSnapshot
                 let ttyDeviceBindings = self.currentSurfaceTTYDeviceBindings()
                 // A complete census is useful when it is already warm, but it is
@@ -2325,18 +2311,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
             terminateOwnedCleanupTask = cleanupTask
             // Remote SSH cleanup force-stops its subprocess on cancellation.
-            // Simulator camera disable can legitimately consume its 120-second
-            // worker deadline before durable simctl rollback begins. The
-            // watchdog requests cancellation after that contract plus cleanup
-            // headroom. It cancels the actual panel and rollback tasks, joins
-            // rollback only for a bounded grace period, then explicitly cancels
-            // this quit request. Once owned cleanup succeeds, the fresh agent-index
+            // The watchdog requests cancellation after a bounded wait, then
+            // cancels this quit request. Once owned cleanup succeeds, the fresh agent-index
             // load is the only remaining work; its timeout falls back to cached
             // indexes and lets termination proceed without reporting cleanup failure.
             var cleanupDeadline: Duration
-            if !simulatorCleanupTasks.isEmpty {
-                cleanupDeadline = .seconds(155)
-            } else if !markedForKill.isEmpty {
+            if !markedForKill.isEmpty {
                 cleanupDeadline = .milliseconds(8_500)
             } else {
                 cleanupDeadline = .seconds(5)
@@ -2370,26 +2350,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                     self.replyToTerminateOnce(true)
                     return
                 }
-                SimulatorPanel.cancelApplicationTerminationCleanup()
-                let cleanupJoined = await TerminalController.shared
-                    .simulatorCameraCleanupOwnershipScope
-                    .cancelPendingCleanupAndWait(timeout: .seconds(5))
-                StartupBreadcrumbLog.append(
-                    "appDelegate.shouldTerminate.cleanupDeadline",
-                    fields: ["rollbackJoined": cleanupJoined ? "1" : "0"]
-                )
-                self.cancelTerminationAfterSimulatorCleanupFailure()
+                StartupBreadcrumbLog.append("appDelegate.shouldTerminate.cleanupDeadline")
+                self.cancelTerminationAfterRemoteCleanupFailure()
             }
         }
         return true
     }
 
-    private func cancelTerminationAfterSimulatorCleanupFailure() {
+    private func cancelTerminationAfterRemoteCleanupFailure() {
         guard isAwaitingTerminateCleanup else { return }
         StartupBreadcrumbLog.append(
-            "appDelegate.shouldTerminate.simulatorCleanupFailed"
+            "appDelegate.shouldTerminate.remoteCleanupFailed"
         )
-        SimulatorPanel.cancelApplicationTerminationCleanup()
         isTerminatingApp = false
         isQuitWarningConfirmed = false
         replyToTerminateOnce(false)
@@ -2398,12 +2370,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = String(
-            localized: "dialog.simulatorCameraCleanupFailed.title",
-            defaultValue: "Couldn’t Finish Simulator Cleanup"
+            localized: "dialog.remoteCleanupFailed.title",
+            defaultValue: "Couldn’t Finish Closing Remote Sessions"
         )
         alert.informativeText = String(
-            localized: "dialog.simulatorCameraCleanupFailed.message",
-            defaultValue: "cmux stayed open because it could not restore a Simulator app’s camera state. Quit again to retry cleanup."
+            localized: "dialog.remoteCleanupFailed.message",
+            defaultValue: "cmux stayed open because closing its remote sessions took too long. Quit again to retry."
         )
         alert.addButton(withTitle: String(localized: "common.ok", defaultValue: "OK"))
         _ = alert.runCmuxModal()
@@ -2528,7 +2500,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             } else {
                 reason = "policy"
             }
-            // Finish Simulator rollback and any explicitly marked remote-session
+            // Finish any explicitly marked remote-session
             // kills before AppKit begins synchronous process teardown.
             if deferTerminateForOwnedCleanupAndFreshSnapshot(reason: reason) {
                 return .terminateLater
@@ -2802,9 +2774,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         TerminalController.shared.agentChatTranscriptService = agentChatTranscriptService
         TerminalController.shared.attachAutomationEngine(automationEngine)
         automationEngine.start()
-        if !isRunningUnderXCTest(ProcessInfo.processInfo.environment) {
-            TerminalController.shared.startSimulatorMutationRecovery()
-        }
         auth.start()
         ensureMobileWorkspaceListObserver(for: tabManager)
         MobileTerminalRenderObserver.shared.start()
@@ -15629,7 +15598,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return true
         }
         if cmuxCloseFocusedTerminalFindForEscape(event: event, appDelegate: self) { return true }
-        if handleSimulatorShortcutRouting(event) { return true }
         if matchConfiguredShortcut(event: event, action: .find) {
             if performFocusedDockShortcut(
                 .startFind,
@@ -18451,7 +18419,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 )
                 if workspace != nil { onExecuted?() }
                 return workspace != nil
-            case .newSimulator: return performConfiguredNewSimulatorAction(context: context, onExecuted: onExecuted)
             case .newTerminal:
                 context.tabManager.newSurface()
                 onExecuted?()
@@ -18562,6 +18529,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         guard !shortcut.hasChord else { return false }
         return matchShortcut(event: event, shortcut: shortcut)
+    }
+
+    private func isMenuBackedShortcutAction(_ action: KeyboardShortcutSettings.Action) -> Bool {
+        action != .showHideAllWindows
+            && action != .globalSearch
+            && action != .clearScreenKeepScrollback
+            && action != .increaseWorkspaceTerminalFontSize
+            && action != .decreaseWorkspaceTerminalFontSize
+            && action != .resetWorkspaceTerminalFontSize
+            && action != .fileExplorerOpenSelection
+            && action != .fileExplorerOpenSelectionFinderAlias
     }
 
     func shouldSuppressStaleCmuxMenuShortcut(event: NSEvent) -> Bool {

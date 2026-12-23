@@ -236,7 +236,6 @@ extension TerminalController: ControlCanvasContext {
         let paneType: CanvasNewPaneType
         switch type {
         case "browser": paneType = .browser
-        case "simulator": paneType = .simulator
         case "chief": paneType = .chief
         default: paneType = .terminal
         }

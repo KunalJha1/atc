@@ -252,12 +252,6 @@ final class PaneDropTargetView: NSView {
         }
 
         let urls = DragOverlayRoutingPolicy.fileURLs(from: sender.draggingPasteboard)
-        if let handled = container.performSimulatorFileDrop(
-            urls: urls,
-            panelId: dropContext.panelId
-        ) {
-            return handled
-        }
         guard !urls.isEmpty else {
 #if DEBUG
             cmuxDebugLog(
@@ -353,15 +347,6 @@ final class PaneDropTargetView: NSView {
             return []
         }
 
-        let urls = DragOverlayRoutingPolicy.fileURLs(from: sender.draggingPasteboard)
-        if let operation = container.simulatorFileDropOperation(
-            urls: urls,
-            panelId: dropContext.panelId
-        ) {
-            clearDragState(phase: "\(phase).simulator")
-            return operation
-        }
-
         let zone = paneDropZone(for: sender)
         setActiveDropZone(zone)
 #if DEBUG
@@ -371,20 +356,6 @@ final class PaneDropTargetView: NSView {
         )
 #endif
         return .copy
-    }
-
-    static func simulatorFileDropOperation(
-        urls: [URL],
-        workspace: Workspace,
-        panelId: UUID
-    ) -> NSDragOperation? {
-        guard let canHandle = workspace.canHandleSimulatorExternalFileDrop(
-            urls: urls,
-            panelId: panelId
-        ) else {
-            return nil
-        }
-        return canHandle ? .copy : []
     }
 
     private func paneDropZone(for sender: any NSDraggingInfo) -> DropZone {

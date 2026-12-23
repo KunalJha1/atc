@@ -65,7 +65,6 @@ struct CanvasShortcutContextTests {
             markdownPanel: nil,
             filePreviewTextEditorFocused: false,
             fileEditorFocused: true,
-            simulatorFocused: false,
             rightSidebarFocused: false,
             shortcutContext: shortcutContext
         )

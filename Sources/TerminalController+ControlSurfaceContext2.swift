@@ -195,14 +195,6 @@ extension TerminalController {
                 bypassRemoteProxy: useLocalContext,
                 initialDividerPosition: dividerPosition
             )?.id
-        } else if panelType == .simulator {
-            newId = ws.newSimulatorSplit(
-                from: targetSurfaceId,
-                orientation: orientation,
-                insertFirst: insertFirst,
-                focus: focus,
-                initialDividerPosition: dividerPosition
-            )?.id
         } else if panelType == .chief {
             newId = ws.newChiefSplit(
                 from: targetSurfaceId,
@@ -550,11 +542,6 @@ extension TerminalController {
                 preferredProfileID: preferredBrowserProfileID,
                 creationPolicy: browserCreationPolicy,
                 bypassRemoteProxy: useLocalContext
-            )?.id
-        } else if panelType == .simulator {
-            newPanelId = ws.newSimulatorSurface(
-                inPane: paneId,
-                focus: focus
             )?.id
         } else if panelType == .chief {
             newPanelId = ChiefSettings.isEnabled ? ws.newChiefSurface(

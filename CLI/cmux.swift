@@ -5,7 +5,6 @@ import CmuxAgentJournal
 import CmuxControlSocket
 import CmuxFoundation
 import CmuxSettings
-import CmuxSimulator
 import CmuxSudoBroker
 import CoreFoundation
 import CryptoKit
@@ -4807,7 +4806,6 @@ struct CoderouterArmServerPeerVerifier {
 struct CMUXCLI {
     let args: [String]
     let initialSIGPIPEInspectionPayload: [String: Any]?
-    let simulatorOwnedCommandRunner: any SimulatorOwnedCommandRunning
     let coderouterArmServerPeerVerifier: CoderouterArmServerPeerVerifier
 
     /// Bounded socket wait around the cmux worker's hosted arm deadline.
@@ -5188,13 +5186,10 @@ struct CMUXCLI {
     init(
         args: [String],
         initialSIGPIPEInspectionPayload: [String: Any]? = nil,
-        simulatorOwnedCommandRunner: any SimulatorOwnedCommandRunning =
-            SimulatorOwnedCommandRunner(),
         coderouterArmServerPeerVerifier: CoderouterArmServerPeerVerifier = .production
     ) {
         self.args = args
         self.initialSIGPIPEInspectionPayload = initialSIGPIPEInspectionPayload
-        self.simulatorOwnedCommandRunner = simulatorOwnedCommandRunner
         self.coderouterArmServerPeerVerifier = coderouterArmServerPeerVerifier
     }
 
@@ -8529,10 +8524,6 @@ struct CMUXCLI {
                 idFormat: idFormat
             )
 
-        case "simulator":
-            try runSimulatorNamespace(commandArgs: commandArgs, client: client, jsonOutput: jsonOutput, idFormat: idFormat, windowOverride: windowId)
-        case "ios":
-            try runIOSNamespace(commandArgs: commandArgs, client: client, jsonOutput: jsonOutput, idFormat: idFormat, windowOverride: windowId)
         case "workspace":
             try runWorkspaceNamespace(
                 commandArgs: commandArgs,
@@ -13138,8 +13129,8 @@ struct CMUXCLI {
             method = "canvas.set_viewport"
         case "new-pane":
             if let type = optionValue(rest, name: "--type")?.lowercased() {
-                guard ["terminal", "browser", "simulator", "chief"].contains(type) else {
-                    throw CLIError(message: String(localized: "cli.canvas.error.newPaneTypeUsage", defaultValue: "Usage: cmux canvas new-pane [--type terminal|browser|simulator|chief]"))
+                guard ["terminal", "browser", "chief"].contains(type) else {
+                    throw CLIError(message: String(localized: "cli.canvas.error.newPaneTypeUsage", defaultValue: "Usage: cmux canvas new-pane [--type terminal|browser|chief]"))
                 }
                 params["type"] = type
             }
@@ -21224,7 +21215,7 @@ struct CMUXCLI {
               set-viewport --x <n> --y <n> [--zoom <n>]
                                             Center the viewport on a canvas point
                                             (optionally set magnification)
-              new-pane [--type terminal|browser|simulator|chief]
+              new-pane [--type terminal|browser|chief]
                                             Create a new free-floating canvas pane
               join <surface> <target>       Move a surface into the pane hosting target (tab)
               break <surface>               Tear a surface out of its multi-tab pane
@@ -21237,10 +21228,6 @@ struct CMUXCLI {
               cmux canvas new-pane --type terminal
               cmux canvas align tidy
             """
-        case "simulator":
-            return simulatorSubcommandUsage()
-        case "ios":
-            return iosSubcommandUsage()
         case "events":
             let timeoutDescription = String(
                 localized: "cli.events.help.timeout",
@@ -22608,7 +22595,7 @@ struct CMUXCLI {
             Create a new pane in the workspace.
 
             Flags:
-              --type <terminal|browser|simulator|chief>
+              --type <terminal|browser|chief>
                                                   Pane type (default: terminal)
               --direction <left|right|up|down>    Split direction (default: right)
               --placement <workspace|dock>        Target container (default: workspace).
@@ -22623,7 +22610,6 @@ struct CMUXCLI {
             Example:
               cmux new-pane
               cmux new-pane --type browser --direction down --url https://example.com
-              cmux new-pane --type simulator --direction right
               cmux new-pane --type chief --direction right
               cmux new-pane --type browser --placement dock --url https://example.com
             """
@@ -22634,7 +22620,7 @@ struct CMUXCLI {
             Create a new surface (tab) in a pane.
 
             Flags:
-              --type <terminal|browser|simulator|agent-session|chief>
+              --type <terminal|browser|agent-session|chief>
                                           Surface type (default: terminal)
               --pane <id|ref|index>       Target pane
               --placement <workspace|dock>  Target container (default: workspace).
@@ -22655,7 +22641,6 @@ struct CMUXCLI {
               cmux new-surface
               cmux new-surface --type browser --pane pane:1 --url https://example.com
               cmux new-surface --type browser --pane pane:1 --url https://example.com --profile work
-              cmux new-surface --type simulator --pane pane:1 --focus true
               cmux new-surface --type agent-session --provider claude --renderer solid --focus true
               cmux new-surface --type browser --placement dock --url https://example.com
             """

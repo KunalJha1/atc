@@ -2,7 +2,7 @@ import ArgumentParser
 import Foundation
 
 struct NewPaneCommand: SharedLegacyFacadeCommand {
-    @Option(name: .customLong("type"), completion: .list(["terminal", "browser", "simulator"])) var type: String?
+    @Option(name: .customLong("type"), completion: .list(["terminal", "browser"])) var type: String?
     @Option(name: .customLong("direction"), completion: .list(["left", "right", "up", "down"])) var direction: String?
     @Option(name: .customLong("placement"), completion: .list(["workspace", "dock"])) var placement: String?
     @Option(name: .customLong("workspace"), completion: workspaceCompletion) var workspaceID: String?
@@ -28,7 +28,7 @@ struct NewSplitCommand: SharedLegacyFacadeCommand {
 }
 
 struct NewSurfaceCommand: SharedLegacyFacadeCommand {
-    @Option(name: .customLong("type"), completion: .list(["terminal", "browser", "simulator", "agent-session"])) var type: String?
+    @Option(name: .customLong("type"), completion: .list(["terminal", "browser", "agent-session"])) var type: String?
     @Option(name: .customLong("pane"), completion: paneCompletion) var paneID: String?
     @Option(name: .customLong("placement"), completion: .list(["workspace", "dock"])) var placement: String?
     @Option(name: .customLong("workspace"), completion: workspaceCompletion) var workspaceID: String?

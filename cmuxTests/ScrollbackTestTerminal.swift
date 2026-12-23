@@ -208,8 +208,7 @@ final class ScrollbackTestTerminal {
     }
 }
 
-/// Reports the occlusion state an on-screen window has in the running app;
-/// see `OnScreenTestWindow` in SimulatorPanelThemeTests.swift.
+/// Reports the occlusion state an on-screen window has in the running app.
 private final class OnScreenScrollbackTestWindow: NSWindow {
     override var occlusionState: NSWindow.OcclusionState { .visible }
 }
