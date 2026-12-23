@@ -148,7 +148,7 @@ The sidebar lists every workspace with its terminals, what each agent is doing, 
 - **Nothing is lost on a restart.** Workspaces, tabs and what the terminals showed come back, and Claude chats resume. On Windows a chat resumes when you first open its tab, with Claude's default permissions.
 - **ATC asks first** before it quits, and before it closes a terminal that something runs in.
 - **Recent folders.** `recent` in a shell on the Mac lists the same folders as `Cmd+P`. Folders opened in VS Code are included; its list is read, never changed.
-- **Links.** Web, pull request and port links open in your default browser. A click also opens `file://` links to other files and folders, and dragging across a path still selects it.
+- **Links.** Web, pull request and port links open in your default browser. A click also opens `file://` links to other files and folders (Windows shows a file in Explorer), and dragging across a path still selects it.
 - **Images on Windows.** `Ctrl+V` pastes a copied image, or an image file copied in Explorer, as a file path, which Claude Code attaches.
 
 ## Settings

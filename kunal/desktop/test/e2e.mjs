@@ -370,6 +370,20 @@ try {
     assert.equal(page.url(), before);
   });
 
+  await step('a file:// link shows a file or opens a folder, and never runs it', async () => {
+    const script = path.join(repo, 'run me.cmd');
+    fs.writeFileSync(script, 'echo ran');
+    const link = (target, text) => `\x1b]8;;${pathToFileURL(target).href}\x07${text}\x1b]8;;\x07\r\n`;
+    await page.evaluate((text) => {
+      [...window.testViews.values()].find((v) => v.term && v.element.isConnected && v.element.closest('.pane.focused')).term.write(text);
+    }, `\r\n${link(script, 'the-script')}${link(repo, 'the-folder')}`);
+    await clickText('the-script');
+    await clickText('the-folder');
+    const opened = await until('both links', () => app.evaluate(() => (global.openedUrls.filter((u) => /^(shown|folder): /.test(u)).length === 2 ? global.openedUrls.slice(-2) : null)));
+    assert.deepEqual(opened, [`shown: ${script}`, `folder: ${repo}`]);
+    fs.rmSync(script);
+  });
+
   await step('an absolute path with spaces opens', async () => {
     if (!isWin) return;
     await page.keyboard.press(`${MOD}+2`);

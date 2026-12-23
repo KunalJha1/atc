@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('host', {
   watchMarkdown: send('md:watch'),
   unwatchMarkdown: send('md:unwatch'),
   openUrl: send('open:url'),
+  openFile: send('open:file'),
   recent: invoke('recent:list'),
   addRecent: send('recent:add'),
   pickFolder: invoke('folder:pick'),

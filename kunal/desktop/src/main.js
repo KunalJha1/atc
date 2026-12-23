@@ -217,6 +217,18 @@ function openExternal(url) {
 }
 if (process.env.ATC_TEST) global.openedUrls = openedUrls;
 ipcMain.on('open:url', (_event, url) => openExternal(url));
+/** Opens the folder a file:// link names, or shows its file there. It is never run: any program's output can hold a link. */
+ipcMain.on('open:file', (_event, url) => {
+  let file;
+  try { file = path.resolve(fileURLToPath(url.split('#')[0])); } catch { return; }
+  // UNC paths would make Windows contact another machine.
+  if ((isWin && file.startsWith('\\\\')) || !fs.existsSync(file)) return;
+  const folder = isDirectory(file);
+  if (process.env.ATC_TEST) openedUrls.push(`${folder ? 'folder' : 'shown'}: ${file}`);
+  // On the Mac an app is a folder, and opening it would run it.
+  else if (folder && !(isMac && path.extname(file))) shell.openPath(file);
+  else shell.showItemInFolder(file);
+});
 
 // ---------- everything else ----------
 

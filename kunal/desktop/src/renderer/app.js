@@ -235,6 +235,7 @@ async function openLink(href, from, tabId = from.terminal) {
   try { target = /^file:/i.test(target) ? target : decodeURIComponent(target); } catch { /* keep as written */ }
   const file = await host.resolveMarkdown(target, from);
   if (file) openMarkdown(file, tabId);
+  else if (from.terminal && /^file:/i.test(href)) host.openFile(href);
 }
 
 function openMarkdown(file, fromTab) {
