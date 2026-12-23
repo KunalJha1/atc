@@ -534,7 +534,7 @@ def run(repo, selected, timeout, stream=sys.stdout, swift_files=None, swift_chan
         result["outcome"]["reason"] = "no_swift_inputs"
     print(f'{status.upper()}: {sum(e["executed"] for e in executions)}/{len(items)} selected checks ran. '
           'Native compilation, app tests and app launch were not checked.', file=stream)
-    print("Next for Swift changes: use the normal native build/test workflow in CONTRIBUTING.md.", file=stream)
+    print("Next for Swift changes: use the normal native build/test workflow.", file=stream)
     return result
 
 

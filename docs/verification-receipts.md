@@ -163,7 +163,7 @@ test claim, including when assessing a previously supplied receipt.
 
 **This does not compile or typecheck Swift, run native app tests, package an app,
 or verify UI behavior.** For Swift/UI changes, continue with the normal tagged
-native build/test workflow in CONTRIBUTING.md. A passing preflight is not merge
+native build/test workflow. A passing preflight is not merge
 readiness. Existing CI policy and native execution owners remain authoritative.
 
 ## Evidence for handoff

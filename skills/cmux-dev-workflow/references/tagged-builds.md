@@ -11,7 +11,7 @@ CMUX_DEV_BACKEND_MODE=local ./scripts/reload.sh --tag <tag> --build-only
 ```
 
 Without `CMUX_DEV_BACKEND_MODE=local`, tagged builds require the shared dev backend
-from a cmuxterm-hq checkout. See [contributor setup](../../../CONTRIBUTING.md#getting-started).
+from a cmuxterm-hq checkout.
 
 A normal reload builds, then terminates the running app with the same tag; `--launch`
 also opens the replacement. `--build-only` validates a separately staged bundle
