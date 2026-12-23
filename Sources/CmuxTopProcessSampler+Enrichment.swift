@@ -15,6 +15,9 @@ extension CmuxTopProcessSampler {
         records.reserveCapacity(capture.snapshot.processesByPID.count)
         var missingCount = capture.snapshot.enumerationMissingProcessCount
         let readsIdentitySensitiveData = missing.contains(.details) || missing.contains(.scope)
+        let memo = missing.contains(.scope) ? scopeMemo : nil
+        let now = memo?.now() ?? Date()
+        var memoEntries: [CmuxTopProcessScopeCacheKey: CmuxTopProcessScopeMemo.Entry] = [:]
         for bsd in capture.listing.processes {
             try Task.checkCancellation()
             let pid = Int(bsd.pbi_pid)
@@ -34,10 +37,16 @@ extension CmuxTopProcessSampler {
             let name = missing.contains(.details)
                 ? reader.processName(pid: pid, fallback: process.name) : process.name
             let path = missing.contains(.details) ? reader.processPath(pid: pid) : process.path
-            let scope = missing.contains(.scope) ? reader.scope(for: pid, key: key) : nil
+            let remembered = memo?.entry(for: key, path: path, now: now)
+            let scope = missing.contains(.scope)
+                ? (remembered.map(\.scope) ?? reader.scope(for: pid, key: key)) : nil
             guard !readsIdentitySensitiveData || reader.matches(pid: pid, key: key) else {
                 if !reader.processHasExited(pid: pid) { missingCount += 1 }
                 continue
+            }
+            if memo != nil, let path {
+                memoEntries[key] = remembered
+                    ?? CmuxTopProcessScopeMemo.Entry(path: path, scope: scope, storedAt: now)
             }
             records.append(CmuxTopProcessInfo(
                 pid: pid, processIdentity: process.processIdentity,
@@ -52,6 +61,8 @@ extension CmuxTopProcessSampler {
                 virtualBytes: resources.virtualBytes, threadCount: resources.threadCount
             ))
         }
+        // Replacing the whole table drops processes that left the listing.
+        memo?.replace(with: memoEntries)
         let combined = capture.fields.union(missing)
         let snapshot = CmuxTopProcessSnapshot(
             processes: records, sampledAt: capture.snapshot.sampledAt,

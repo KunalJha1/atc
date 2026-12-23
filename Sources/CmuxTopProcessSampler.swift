@@ -6,7 +6,15 @@ import Foundation
 /// Reads one minimal topology census; resources, paths and scope are separate enrichment.
 struct CmuxTopProcessSampler: Sendable {
     let reader: any CmuxTopProcessReading
-    init(reader: any CmuxTopProcessReading = CmuxTopProcessReader()) { self.reader = reader }
+    /// Scope results kept between censuses; `nil` reads every process's scope.
+    let scopeMemo: CmuxTopProcessScopeMemo?
+    init(
+        reader: any CmuxTopProcessReading = CmuxTopProcessReader(),
+        scopeMemo: CmuxTopProcessScopeMemo? = nil
+    ) {
+        self.reader = reader
+        self.scopeMemo = scopeMemo
+    }
 
     func capture() throws -> CmuxTopProcessCapture {
         try Task.checkCancellation()

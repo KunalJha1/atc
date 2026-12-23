@@ -256,6 +256,7 @@ final class SessionAutosaveCoordinator {
 #endif
         let ttyDeviceBindings = currentTTYDeviceBindings()
         let resumeIndexes = await ProcessDetectedResumeIndexes.load(
+            maximumSnapshotAge: SessionPersistencePolicy.autosaveProcessSnapshotMaximumAge,
             ttyDeviceBindings: ttyDeviceBindings
         )
 #if DEBUG

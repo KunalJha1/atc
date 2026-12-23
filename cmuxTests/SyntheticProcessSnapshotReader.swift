@@ -28,6 +28,8 @@ final class SyntheticProcessSnapshotReader: CmuxTopProcessReading, Sendable {
         var missingPID: Int?
         var complete = true
         var hasScope = true
+        /// Bump to model every process exec'ing into another program.
+        var pathVersion = 0
         var mainThreadReads = 0
         var reads = 0
     }
@@ -114,8 +116,12 @@ final class SyntheticProcessSnapshotReader: CmuxTopProcessReading, Sendable {
     }
 
     func processPath(pid: Int) -> String? {
-        state.withLock { $0.counts.paths += 1; if Thread.isMainThread { $0.mainThreadReads += 1 } }
-        return "/synthetic/workspace-\(pid % 125)/bin/agent-\(pid)"
+        let version = state.withLock { value in
+            value.counts.paths += 1
+            if Thread.isMainThread { value.mainThreadReads += 1 }
+            return value.pathVersion
+        }
+        return "/synthetic/workspace-\(pid % 125)/bin/agent-\(pid)" + (version == 0 ? "" : "-v\(version)")
     }
 
     func scope(for pid: Int, key: CmuxTopProcessScopeCacheKey) -> CmuxTopProcessScope? {

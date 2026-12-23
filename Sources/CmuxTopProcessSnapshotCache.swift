@@ -4,9 +4,10 @@ import Foundation
 extension CmuxTopProcessSnapshot {
     /// Builds the app-scoped process census authority at the composition root.
     static func makeProcessSnapshotService() -> ProcessSnapshotService<CmuxTopProcessCapture, CmuxTopProcessFields> {
-        ProcessSnapshotService(
+        let scopeMemo = CmuxTopProcessScopeMemo()
+        return ProcessSnapshotService(
             capture: { try CmuxTopProcessSampler().capture() },
-            enrich: { try CmuxTopProcessSampler().enrich($0, fields: $1) }
+            enrich: { try CmuxTopProcessSampler(scopeMemo: scopeMemo).enrich($0, fields: $1) }
         )
     }
 

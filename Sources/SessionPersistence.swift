@@ -35,6 +35,9 @@ enum SessionPersistencePolicy {
     // minSize/contentMinSize; programmatic paths via CmuxMainWindow.setFrame.
     static let minimumWindowHeight: Double = 400
     static let autosaveInterval: TimeInterval = 8.0
+    /// How old a process census the periodic autosave may reuse. Saves for a
+    /// specific event still use one at most 5 s old.
+    static let autosaveProcessSnapshotMaximumAge: TimeInterval = 15.0
     static let maxWindowsPerSnapshot: Int = 12
     static let maxWorkspacesPerWindow: Int = 128
     static let maxPanelsPerWorkspace: Int = 512
