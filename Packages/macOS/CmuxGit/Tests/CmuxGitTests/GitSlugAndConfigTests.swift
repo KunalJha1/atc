@@ -64,6 +64,12 @@ import Testing
         #expect(line.trimmingCharacters(in: .whitespaces) == "url = value")
     }
 
+    @Test func linesWithoutCommentCharactersAreReturnedUnchanged() {
+        for line in ["\turl = git@github.com:o/r.git", "[branch \"main\"]", "\tpath = \"a\\\\b\"", "", "  "] {
+            #expect(GitMetadataService.gitConfigLineRemovingInlineComment(line) == line)
+        }
+    }
+
     @Test func inlineCommentInsideQuotesIsKept() {
         let line = GitMetadataService.gitConfigLineRemovingInlineComment("\turl = \"a#b\"")
         #expect(line.contains("a#b"))

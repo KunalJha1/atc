@@ -235,6 +235,11 @@ extension GitMetadataService {
     /// Removes a trailing inline `#`/`;` comment from a config line, ignoring
     /// `#`/`;` inside double-quoted strings.
     nonisolated static func gitConfigLineRemovingInlineComment(_ line: String) -> String {
+        // Most lines have no comment character, and the loop below returns
+        // those unchanged; metadata refreshes run this on every config line.
+        guard line.utf8.contains(where: { $0 == UInt8(ascii: "#") || $0 == UInt8(ascii: ";") }) else {
+            return line
+        }
         var result = ""
         var isInsideDoubleQuotedString = false
         var isEscaped = false
