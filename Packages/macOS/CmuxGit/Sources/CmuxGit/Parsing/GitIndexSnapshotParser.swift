@@ -35,9 +35,10 @@ struct GitIndexSnapshotParser: Sendable {
         let contentEnd = bytes.count - 20
         var offset = 12
         var entries: [GitIndexEntryStat] = []
-        var contentEntries: [GitIndexEntryStat] = []
         entries.reserveCapacity(min(entryCount, 1024))
-        contentEntries.reserveCapacity(min(entryCount, 1024))
+        // Every parsed entry counts here, including those `entries` leaves out.
+        var content = GitIndexContentHash()
+        content.append(UInt32(truncatingIfNeeded: entryCount))
         var previousPathBytes: [UInt8] = []
 
         for _ in 0..<entryCount {
@@ -47,7 +48,7 @@ struct GitIndexSnapshotParser: Sendable {
             let mtimeNanoseconds = readBigEndianUInt32(bytes, at: offset + 12)
             let mode = readBigEndianUInt32(bytes, at: offset + 24)
             let size = readBigEndianUInt32(bytes, at: offset + 36)
-            let objectID = hexString(bytes[(offset + 40)..<(offset + 60)])
+            let objectIDOffset = offset + 40
             let flags = readBigEndianUInt16(bytes, at: offset + 60)
             let pathLength = Int(flags & 0x0fff)
             let hasExtendedFlags = version >= 3 && (flags & 0x4000) != 0
@@ -59,7 +60,7 @@ struct GitIndexSnapshotParser: Sendable {
                 offset += 2
             }
 
-            let pathBytes: [UInt8]
+            let pathBytes: ArraySlice<UInt8>
             if version == 4 {
                 guard let stripLength = readV4StripLength(bytes, offset: &offset),
                       stripLength <= previousPathBytes.count else {
@@ -68,8 +69,9 @@ struct GitIndexSnapshotParser: Sendable {
                 let suffixStart = offset
                 while offset < contentEnd, bytes[offset] != 0 { offset += 1 }
                 guard offset < contentEnd else { return nil }
-                pathBytes = Array(previousPathBytes.dropLast(stripLength))
-                    + Array(bytes[suffixStart..<offset])
+                previousPathBytes.removeLast(stripLength)
+                previousPathBytes.append(contentsOf: bytes[suffixStart..<offset])
+                pathBytes = previousPathBytes[...]
             } else {
                 let pathStart = offset
                 if pathLength < 0x0fff {
@@ -79,28 +81,29 @@ struct GitIndexSnapshotParser: Sendable {
                     while offset < contentEnd, bytes[offset] != 0 { offset += 1 }
                     guard offset < contentEnd else { return nil }
                 }
-                pathBytes = Array(bytes[pathStart..<offset])
+                pathBytes = bytes[pathStart..<offset]
             }
 
-            let pathData = Data(pathBytes)
-            guard let path = String(data: pathData, encoding: .utf8),
-                  !path.isEmpty,
-                  isValidEntryPath(path) else {
-                return nil
+            guard isValidEntryPath(pathBytes), let path = utf8String(pathBytes) else { return nil }
+            content.append(pathBytes)
+            content.append(0 as UInt8)
+            content.append(mode)
+            content.append(0 as UInt8)
+            for index in objectIDOffset..<(objectIDOffset + 20) {
+                content.append(Self.hexAlphabet[Int(bytes[index] >> 4)])
+                content.append(Self.hexAlphabet[Int(bytes[index] & 0x0f)])
             }
-            previousPathBytes = pathBytes
-            let entry = GitIndexEntryStat(
-                path: path,
-                mode: mode,
-                objectID: objectID,
-                mtimeSeconds: mtimeSeconds,
-                mtimeNanoseconds: mtimeNanoseconds,
-                size: size
-            )
-            contentEntries.append(entry)
+            content.append(0 as UInt8)
             if (flags & 0x8000) == 0,
                (extendedFlags & 0x4000) == 0 {
-                entries.append(entry)
+                entries.append(GitIndexEntryStat(
+                    path: path,
+                    mode: mode,
+                    objectID: hexString(bytes[objectIDOffset..<(objectIDOffset + 20)]),
+                    mtimeSeconds: mtimeSeconds,
+                    mtimeNanoseconds: mtimeNanoseconds,
+                    size: size
+                ))
             }
 
             offset += 1
@@ -113,46 +116,13 @@ struct GitIndexSnapshotParser: Sendable {
         return GitIndexSnapshot(
             entries: entries,
             signature: hexString(bytes[(bytes.count - 20)..<bytes.count]),
-            contentSignature: contentSignature(entries: contentEntries)
+            contentSignature: content.signature
         )
     }
 
     private func isExpired(_ deadline: DispatchTime?) -> Bool {
         WorkspaceChangesCancellationSignal.isCurrentCancelled
             || deadline.map { $0 <= DispatchTime.now() } == true
-    }
-
-    private func contentSignature(entries: [GitIndexEntryStat]) -> String {
-        var hash: UInt64 = 14_695_981_039_346_656_037
-        func appendByte(_ byte: UInt8) {
-            hash ^= UInt64(byte)
-            hash = hash &* 1_099_511_628_211
-        }
-        func appendUInt32(_ value: UInt32) {
-            appendByte(UInt8((value >> 24) & 0xff))
-            appendByte(UInt8((value >> 16) & 0xff))
-            appendByte(UInt8((value >> 8) & 0xff))
-            appendByte(UInt8(value & 0xff))
-        }
-        func appendString(_ value: String) {
-            for byte in value.utf8 { appendByte(byte) }
-        }
-        appendUInt32(UInt32(truncatingIfNeeded: entries.count))
-        for entry in entries {
-            appendString(entry.path)
-            appendByte(0)
-            appendUInt32(entry.mode)
-            appendByte(0)
-            appendString(entry.objectID)
-            appendByte(0)
-        }
-        var encoded = Array(repeating: UInt8(ascii: "0"), count: 16)
-        var remaining = hash
-        for index in stride(from: 15, through: 0, by: -1) {
-            encoded[index] = Self.hexAlphabet[Int(remaining & 0x0f)]
-            remaining >>= 4
-        }
-        return String(decoding: encoded, as: UTF8.self)
     }
 
     private func hexString<S: Sequence>(_ bytes: S) -> String where S.Element == UInt8 {
@@ -165,8 +135,29 @@ struct GitIndexSnapshotParser: Sendable {
         return String(decoding: encoded, as: UTF8.self)
     }
 
-    private func isValidEntryPath(_ path: String) -> Bool {
-        !path.hasPrefix("/") && !path.split(separator: "/").contains("..")
+    /// Whether a path is not empty, not absolute, and has no `..` part.
+    private func isValidEntryPath(_ path: ArraySlice<UInt8>) -> Bool {
+        let slash = UInt8(ascii: "/"), dot = UInt8(ascii: ".")
+        guard let first = path.first, first != slash else { return false }
+        var partLength = 0
+        var isDots = true
+        for byte in path {
+            if byte == slash {
+                if isDots, partLength == 2 { return false }
+                partLength = 0
+                isDots = true
+            } else {
+                partLength += 1
+                if byte != dot { isDots = false }
+            }
+        }
+        return !(isDots && partLength == 2)
+    }
+
+    /// Decodes valid UTF-8. ASCII, nearly every path, needs no further check.
+    private func utf8String(_ bytes: ArraySlice<UInt8>) -> String? {
+        if bytes.allSatisfy({ $0 < 0x80 }) { return String(decoding: bytes, as: UTF8.self) }
+        return String(data: Data(bytes), encoding: .utf8)
     }
 
     private func readV4StripLength(_ bytes: [UInt8], offset: inout Int) -> Int? {
