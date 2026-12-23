@@ -164,9 +164,12 @@ extension SidebarGitMetadataService {
                 let keys = Array(workspaceGitMetadataWatcherProbeKeysByWatchedPathsKey[watchedPathsKey] ?? [])
                 guard !keys.isEmpty else { continue }
                 recordWorkspaceGitMetadataFilesystemEvent(for: keys)
+                let now = monotonicNow()
                 for key in keys {
+                    let delay = filesystemEventRefreshThrottle.delay(for: key, now: now)
                     scheduleWorkspaceGitMetadataRefreshIfPossible(
-                        workspaceId: key.workspaceId, panelId: key.panelId, reason: "filesystemEvent"
+                        workspaceId: key.workspaceId, panelId: key.panelId, reason: "filesystemEvent",
+                        delays: [delay]
                     )
                 }
                 guard descriptor.containsGitMetadataChange(
@@ -309,6 +312,7 @@ extension SidebarGitMetadataService {
 
     func stopWorkspaceGitMetadataWatcher(for key: WorkspaceGitProbeKey) {
         workspaceGitMetadataWatcherTasksByKey.removeValue(forKey: key)?.cancel()
+        filesystemEventRefreshThrottle.forget(key)
         let stoppedDirectory = workspaceGitMetadataWatcherSourceDirectoryByKey[key]
         workspaceGitMetadataWatcherDescriptorRequestsByKey.removeValue(forKey: key)
         workspaceGitMetadataWatcherDescriptorInvalidatedKeys.remove(key)
