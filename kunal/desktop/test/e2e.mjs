@@ -660,7 +660,8 @@ try {
   await step('copy mode selects and copies with the keyboard', async () => {
     await page.keyboard.press(`${MOD}+Shift+T`);
     await until('a prompt', async () => (await screen()).trim());
-    await type('echo "first-line"; echo "second-line"');
+    // Written so that only the output holds the words looked for.
+    await type(isWin ? '"first"+"-line"; "second"+"-line"' : 'echo first""-line; echo second""-line');
     await until('output', async () => (await screen()).includes('\nsecond-line'));
     const before = await screen();
     const copied = () => app.evaluate(({ clipboard }) => clipboard.readText());
