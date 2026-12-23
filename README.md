@@ -76,6 +76,7 @@ ATC can stay open while it builds. When the build is ready, quit ATC: the new on
 | Close workspace | `Cmd+Shift+W` | `Ctrl+Alt+W` |
 | Move workspace up / down | `Cmd+Ctrl+Option+[` / `]` | `Ctrl+Alt+Shift+[` / `]` |
 | Group the picked workspaces | `Cmd+Shift+G` | `Ctrl+Shift+G` |
+| Fold or unfold the group | `Cmd+Ctrl+.` | `Ctrl+Alt+G` |
 | Go to a workspace or recent folder | `Cmd+P` | `Ctrl+P` |
 | Open a folder | `Cmd+O` | `Ctrl+Shift+O` |
 | Back / forward | `Cmd+[` / `Cmd+]` | `Ctrl+[` / `Ctrl+]` |
@@ -90,6 +91,7 @@ ATC can stay open while it builds. When the build is ready, quit ATC: the new on
 | Zoom a pane to fill the workspace, and back | `Cmd+Shift+Enter` | `Ctrl+Shift+Enter` |
 | Same size for every pane | `Cmd+Ctrl+Shift+=` | `Ctrl+Alt+=` |
 | Resize the pane | `Ctrl+Shift+H/J/K/L` | `Alt+Shift+arrows` |
+| New pane, all arranged in columns | `Cmd+Ctrl+N` | `Ctrl+Alt+Shift+N` |
 | Two workspaces side by side | Right-click > **Split Workspace** | Right-click > **Split Workspace** |
 
 ### Everything else
@@ -98,12 +100,15 @@ ATC can stay open while it builds. When the build is ready, quit ATC: the new on
 | :--- | :--- | :--- |
 | Command palette | `Cmd+Shift+P` | `Ctrl+Shift+P` |
 | Go to the latest alert | `Cmd+Shift+U` | `Ctrl+Shift+U` |
+| Leave this alert for later, go to the next | `Cmd+Ctrl+U` | `Ctrl+Alt+Shift+U` |
+| Go to the terminal you last sent a prompt in | `Cmd+Shift+B` | `Ctrl+Alt+B` |
 | List the alerts | `Cmd+I` | `Ctrl+Shift+I` |
 | Mark the workspace read or unread | `Cmd+Option+U` | `Ctrl+Alt+U` |
 | Full screen | `Cmd+Ctrl+F` | `F11` |
 | Show or hide the sidebar | `Cmd+B` | `Ctrl+Shift+B` |
 | Find in the terminal | `Cmd+F` | `Ctrl+Shift+F`, then `Enter` / `Shift+Enter`, `Esc` to close |
 | Clear the terminal | `Cmd+K` | `Ctrl+Shift+K` |
+| Clear the screen, keep the history | `Cmd+Shift+K` | `Ctrl+Alt+K` |
 | Zoom in / out / reset | `Cmd+=` / `Cmd+-` / `Cmd+0` | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` |
 | Move by word in a command | `Option+arrows` | `Alt+arrows` |
 | Open a `.md` path, rendered | Click | Click |

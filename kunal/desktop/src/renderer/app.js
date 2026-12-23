@@ -181,7 +181,10 @@ function createTerminalView(tab) {
   term.onData((data) => {
     if (view.ended) closeTab(tab.id);
     else {
-      if (data.includes('\r')) view.busy = true;
+      if (data.includes('\r')) {
+        view.busy = true;
+        if (agents.has(tab.id)) lastPrompt = tab.id;
+      }
       host.write(tab.id, data);
     }
   });
@@ -327,6 +330,23 @@ function split(direction) {
   const pane = focusedPane();
   const added = newPane(startFolder(pane));
   splitPane(current, pane, added, direction === 'row' ? 'right' : 'down');
+  render();
+}
+/**
+ * Adds a pane and arranges them all in equal columns, as on the Mac: one on the
+ * left and up to four on the right, then columns of four, the first the shortest.
+ */
+function newPaneAutoLayout() {
+  const added = newPane(startFolder(focusedPane()));
+  const panes = [...panesOf(current.root), added];
+  const first = panes.length <= 5 ? 1 : panes.length % 4 || 4;
+  const columns = [panes.slice(0, first)];
+  for (let i = first; i < panes.length; i += 4) columns.push(panes.slice(i, i + 4));
+  const share = (nodes, direction) => (nodes.length === 1 ? nodes[0]
+    : { split: direction, ratio: 1 / nodes.length, a: nodes[0], b: share(nodes.slice(1), direction) });
+  current.root = share(columns.map((column) => share(column, 'column')), 'row');
+  current.zoomed = undefined;
+  current.pane = added.id;
   render();
 }
 /** Puts `added` on one side of `pane`. */
@@ -612,7 +632,27 @@ function travel(step) {
 
 const tabsOf = (workspace) => panesOf(workspace.root).flatMap((pane) => pane.tabs);
 const unreadTabs = () => workspaces.flatMap(tabsOf).filter((tab) => tab.unread);
+let lastPrompt = null;
+/** Goes to the terminal where a chat last got a prompt from you. */
+const goToLastPrompt = () => { if (locate(lastPrompt)) activate(lastPrompt); };
 const nextUnread = () => { const tab = unreadTabs().sort((a, b) => (b.alertedAt || 0) - (a.alertedAt || 0))[0]; if (tab) activate(tab.id); };
+
+/** Leaves this tab's alert for last, and goes to the newest other one. */
+function laterAndNext() {
+  const tab = activeTab(focusedPane());
+  const waiting = unreadTabs().filter((other) => other !== tab);
+  tab.unread = true;
+  tab.alertedAt = Math.min(Date.now(), ...waiting.map((other) => other.alertedAt || 0)) - 1;
+  if (waiting.length) nextUnread();
+  else drawChrome();
+}
+function markAllRead() {
+  for (const w of workspaces) {
+    w.unreadMark = false;
+    for (const tab of tabsOf(w)) tab.unread = false;
+  }
+  drawChrome();
+}
 
 function attention(tabId, body) {
   const found = locate(tabId);
@@ -1661,6 +1701,15 @@ function clearTerminal() {
 const MATCHES = { matchBackground: '#4090f755', matchBorder: '#4090f7', matchOverviewRuler: '#4090f7',
   activeMatchBackground: '#f7c04088', activeMatchBorder: '#f7c040', activeMatchColorOverviewRuler: '#f7c040' };
 let findListener = null;
+/** Has the program redraw at the top; what was on screen moves into the history. */
+function clearScreen() {
+  const tab = activeTab(focusedPane());
+  const { term } = views.get(tab.id);
+  if (!term) return;
+  term.options.scrollOnEraseInDisplay = true;
+  setTimeout(() => { term.options.scrollOnEraseInDisplay = false; }, 500);
+  host.write(tab.id, '\f');
+}
 function openFind() {
   const view = focusedView();
   if (!view?.search) return;
@@ -1708,6 +1757,7 @@ async function pickFolder() {
 
 const closeOthers = () => { const pane = focusedPane(); closeTabs(pane.tabs.filter((tab) => tab !== activeTab(pane) && !tab.pinned)); };
 const groupPicked = () => newGroup(bulk(current));
+const foldGroup = () => { if (current.group) toggleCollapse(groupById(current.group)); };
 /** The alerts waiting, newest first. */
 function showAlerts() {
   const items = workspaces.flatMap((w) => tabsOf(w).filter((tab) => tab.unread).map((tab) => (
@@ -1734,6 +1784,7 @@ const COMMANDS = [
   ['Move Tab to New Workspace', '', () => moveTabToNewWorkspace(activeTab(focusedPane()).id)],
   ['Split Right', 'Mod+Right', () => split('row')],
   ['Split Down', 'Mod+Shift+E', () => split('column')],
+  ['New Pane (Auto Layout)', 'Mod+Alt+Shift+N', newPaneAutoLayout],
   ['Split Workspace…', '', showBesidePicker],
   ['Show Only This Workspace', '', showOnly],
   ['Next Workspace', isMac ? 'Mod+Ctrl+]' : 'Mod+Alt+]', () => cycleWorkspace(1)],
@@ -1744,8 +1795,12 @@ const COMMANDS = [
   ['Move Workspace Up', 'Mod+Alt+Shift+[', () => moveWorkspace(current, -1)],
   ['Move Workspace Down', 'Mod+Alt+Shift+]', () => moveWorkspace(current, 1)],
   ['Group Selected Workspaces', 'Mod+Shift+G', groupPicked],
+  ['Fold or Unfold Group', 'Mod+Alt+G', foldGroup],
   ['Show Alerts…', 'Mod+Shift+I', showAlerts],
   ['Go to Latest Alert', 'Mod+Shift+U', nextUnread],
+  ['Leave Alert for Later and Go to Next', 'Mod+Alt+Shift+U', laterAndNext],
+  ['Mark All as Read', '', markAllRead],
+  ['Go to Last Prompt', 'Mod+Alt+B', goToLastPrompt],
   ['Mark Workspace as Read or Unread', 'Mod+Alt+U', () => toggleUnread(current)],
   ['Back', 'Mod+[', () => travel(-1)],
   ['Forward', 'Mod+]', () => travel(1)],
@@ -1754,6 +1809,7 @@ const COMMANDS = [
   ['Zoom Out', 'Mod+-', () => setZoom(zoom - 1)],
   ['Reset Zoom', 'Mod+0', () => setZoom(0)],
   ['Clear Terminal', isMac ? 'Mod+K' : 'Mod+Shift+K', clearTerminal],
+  ['Clear Screen, Keep History', 'Mod+Alt+K', clearScreen],
   ['Find…', 'Mod+Shift+F', openFind],
   ['Zoom Split', 'Mod+Shift+Enter', toggleSplitZoom],
   ['Equalize Splits', 'Mod+Alt+=', equalizeSplits],
@@ -1822,10 +1878,15 @@ const withAlt = {
   KeyR: () => renameTab(activeTab(focusedPane())),
   KeyT: closeOthers,
   KeyU: () => toggleUnread(current),
+  KeyG: foldGroup,
+  KeyB: goToLastPrompt,
+  KeyK: clearScreen,
   Equal: equalizeSplits,
 };
 const withAltShift = {
   KeyT: reopenTab,
+  KeyN: newPaneAutoLayout,
+  KeyU: laterAndNext,
   BracketLeft: () => moveWorkspace(current, -1),
   BracketRight: () => moveWorkspace(current, 1),
 };

@@ -609,6 +609,70 @@ try {
     assert.equal(await page.locator('.tab.unread').count(), 0);
   });
 
+  await step('an alert can wait while the next one is shown, and all can be marked read', async () => {
+    // Each alert comes from a tab in the background.
+    const alert = (name) => (isWin
+      ? `sleep 2; Write-Host "$([char]27)]777;notify;Claude;${name}$([char]7)"`
+      : `sleep 2; printf '\\033]777;notify;Claude;${name}\\007'`);
+    const before = await tabs();
+    for (const name of ['one', 'two']) {
+      await page.keyboard.press(`${MOD}+Shift+T`);
+      await until('a prompt', async () => (await screen()).trim());
+      await type(alert(name));
+    }
+    await page.keyboard.press(`${MOD}+1`);
+    const unread = () => page.locator('.pane.focused .tab.unread').count();
+    await until('both alerts', async () => (await unread()) === 2);
+    const active = () => page.locator('.pane.focused .tab').evaluateAll((list) => list.findIndex((tab) => tab.classList.contains('active')));
+    await page.keyboard.press(`${MOD}+Shift+U`);
+    assert.equal(await active(), before + 1, 'the newest comes first');
+    await page.keyboard.press(`${MOD}+Alt+Shift+U`);
+    assert.equal(await active(), before);
+    assert.equal(await unread(), 1, 'the one left for later still waits');
+    await page.keyboard.press(`${MOD}+Shift+P`);
+    await page.keyboard.type('mark all as read');
+    await page.keyboard.press('Enter');
+    await until('no alerts', async () => (await unread()) === 0);
+    await page.keyboard.press(`${MOD}+Shift+W`);
+    await until('a tab to close', async () => (await tabs()) === before + 1);
+    await page.locator('.pane.focused .tab').last().click();
+    await page.keyboard.press(`${MOD}+Shift+W`);
+    await until('the other to close', async () => (await tabs()) === before);
+  });
+
+  await step('the screen clears and keeps its history', async () => {
+    await page.keyboard.press(`${MOD}+Shift+T`);
+    await until('a prompt', async () => (await screen()).trim());
+    await type('echo "still-in-history"');
+    await until('output', async () => (await screen()).includes('\nstill-in-history'));
+    await page.keyboard.press(`${MOD}+Alt+K`);
+    const held = () => page.evaluate(() => {
+      const id = document.querySelector('.pane.focused .tab.active').dataset.id;
+      const { active } = window.testViews.get(id).term.buffer;
+      const text = (from, to) => Array.from({ length: to - from }, (_, i) => active.getLine(from + i)?.translateToString(true) || '').join('\n');
+      return { above: text(0, active.baseY), shown: text(active.baseY, active.length) };
+    });
+    await until('an empty screen', async () => { const { shown } = await held(); return shown.trim() && !shown.includes('still-in-history'); });
+    assert.ok((await held()).above.includes('still-in-history'), 'scrolling up shows it');
+    await page.keyboard.press(`${MOD}+Shift+W`);
+  });
+
+  await step('new panes with automatic layout fill equal columns, as on the Mac', async () => {
+    await page.keyboard.press(`${MOD}+Shift+N`);
+    const columns = async () => {
+      const boxes = await page.locator('.pane').evaluateAll((list) => list.map((pane) => Math.round(pane.getBoundingClientRect().left)));
+      return [...new Set(boxes)].sort((a, b) => a - b).map((left) => boxes.filter((x) => x === left).length);
+    };
+    const start = await page.locator('.workspace').count();
+    for (const expected of [[1, 1], [1, 2], [1, 3], [1, 4], [2, 4]]) {
+      await page.keyboard.press(`${MOD}+Alt+Shift+N`);
+      assert.deepEqual(await columns(), expected);
+    }
+    await page.screenshot({ path: path.join(out, 'auto-layout.png') });
+    await page.keyboard.press(`${MOD}+Alt+W`);
+    await until('the workspace to close', async () => (await page.locator('.workspace').count()) === start - 1);
+  });
+
   await step('Split Workspace shows two workspaces side by side', async () => {
     const before = await page.locator('.pane').count();
     const pick = async (text) => {
@@ -701,6 +765,15 @@ try {
     assert.equal(await page.locator('#summary').textContent(), '1 working · 1 subagent');
     assert.deepEqual(await page.locator('.line.child .title').allTextContents(), ['Read the auth code', 'Run the tests']);
     await page.screenshot({ path: path.join(out, 'agents.png') });
+
+    // The terminal a chat last got a prompt in is one key away.
+    const chatTab = await page.locator('.pane.focused .tab.active').getAttribute('data-id');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press(`${MOD}+Shift+T`);
+    await page.keyboard.press(`${MOD}+Alt+B`);
+    assert.equal(await page.locator('.pane.focused .tab.active').getAttribute('data-id'), chatTab);
+    await page.locator('.pane.focused .tab').last().click();
+    await page.keyboard.press(`${MOD}+Shift+W`);
 
     session('waiting');
     await until('it to need you', async () => (await agentLine.locator('.status').textContent()).startsWith('Needs you'));
@@ -810,7 +883,8 @@ try {
     assert.equal(await page.locator('.workspace').count(), 2);
     await page.locator('.group .chevron').click();
     assert.equal(await page.locator('.workspace').count(), 0, 'a collapsed group hides its workspaces');
-    await page.locator('.group .chevron').click();
+    await page.keyboard.press(`${MOD}+Alt+G`);
+    await until('the group to open', async () => (await page.locator('.workspace').count()) === 2);
     await choose(page.locator('.group'), 'Ungroup');
     await until('the group to go', async () => (await page.locator('.group').count()) === 0);
 
