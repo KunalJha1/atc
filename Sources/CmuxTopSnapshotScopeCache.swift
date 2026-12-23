@@ -88,7 +88,9 @@ extension CmuxTopProcessSnapshot {
     }
 
     static func cmuxScope(fromKernProcArgs bytes: [UInt8]) -> CmuxTopProcessScope? {
-        guard let process = processArgumentsAndEnvironment(fromKernProcArgs: bytes) else {
+        guard let process = processArgumentsAndEnvironment(
+            fromKernProcArgs: bytes, environmentKeyPrefix: Array("CMUX_".utf8)
+        ) else {
             return nil
         }
         return cmuxScope(arguments: process.arguments, environment: process.environment)

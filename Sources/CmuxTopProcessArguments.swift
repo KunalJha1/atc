@@ -44,7 +44,13 @@ extension CmuxTopProcessSnapshot {
         return processArgumentsAndEnvironment(fromKernProcArgs: bytes)
     }
 
-    static func processArgumentsAndEnvironment(fromKernProcArgs bytes: [UInt8]) -> CmuxTopProcessArguments? {
+    /// - Parameter environmentKeyPrefix: When set, keeps only the environment
+    ///   entries whose key starts with it, without decoding the others. A
+    ///   census reads every process's environment for a few `CMUX_` keys.
+    static func processArgumentsAndEnvironment(
+        fromKernProcArgs bytes: [UInt8],
+        environmentKeyPrefix: [UInt8]? = nil
+    ) -> CmuxTopProcessArguments? {
         guard bytes.count > MemoryLayout<Int32>.size else { return nil }
 
         var argcRaw: Int32 = 0
@@ -75,6 +81,10 @@ extension CmuxTopProcessSnapshot {
             guard index < bytes.count else { break }
             let start = index
             skipString(in: bytes, index: &index)
+            if let prefix = environmentKeyPrefix,
+               index - start < prefix.count || !bytes[start..<(start + prefix.count)].elementsEqual(prefix) {
+                continue
+            }
             guard start < index,
                   let entry = String(bytes: bytes[start..<index], encoding: .utf8),
                   let equals = entry.firstIndex(of: "=") else {
