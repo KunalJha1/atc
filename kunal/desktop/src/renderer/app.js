@@ -77,6 +77,7 @@ function locate(tabId) {
 
 const THEME = {
   // The Mac app's default theme, Apple System Colors.
+  scrollbarSliderBackground: '#ffffff26', scrollbarSliderHoverBackground: '#ffffff40', scrollbarSliderActiveBackground: '#ffffff55', overviewRulerBorder: '#1e1e1e',
   background: '#1e1e1e', foreground: '#ffffff', cursor: '#98989d', cursorAccent: '#ffffff', selectionBackground: '#3f638b', selectionForeground: '#ffffff',
   black: '#1a1a1a', red: '#cc372e', green: '#26a439', yellow: '#cdac08', blue: '#0869cb', magenta: '#9647bf', cyan: '#479ec2', white: '#98989d',
   brightBlack: '#464646', brightRed: '#ff453a', brightGreen: '#32d74b', brightYellow: '#ffd60a', brightBlue: '#0a84ff', brightMagenta: '#bf5af2', brightCyan: '#76d6ff', brightWhite: '#ffffff',
@@ -114,6 +115,7 @@ function createTerminalView(tab) {
     fontFamily: '"JetBrains Mono", "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace',
     fontSize: BASE_FONT + zoom,
     scrollback: 10000,
+    overviewRuler: { width: 8 },
     theme: THEME,
     macOptionIsMeta: true,
     ...(platform === 'win32' && { windowsPty: { backend: 'conpty', buildNumber: windowsBuild } }),
