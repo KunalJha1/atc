@@ -1,3 +1,4 @@
+import Foundation
 import CMUXAgentLaunch
 import Testing
 
@@ -33,6 +34,19 @@ struct MuseAgentResumeTests {
         #expect(MuseExecutableName("muse-bin-1.0.3-R").isVersionedBinary)
         #expect(!MuseExecutableName("muse-bin-").isVersionedBinary)
         #expect(!MuseExecutableName("muse").isVersionedBinary)
+    }
+
+    @Test("Names the versioned binary from a full path the way URL does")
+    func versionedBinaryFromPath() {
+        let paths = [
+            "/Users/me/.muse/bin/muse-bin-1.4.6-R6000.1", "/opt/muse/muse-bin-2/", "muse-bin-3",
+            "a//muse-bin-4", "/usr/local/bin/muse", "/muse-bin-", "/", ""
+        ]
+        for path in paths {
+            let viaURL = URL(fileURLWithPath: path).lastPathComponent.lowercased()
+            let expected = viaURL.hasPrefix("muse-bin-") && viaURL.count > "muse-bin-".count
+            #expect(MuseExecutableName(path).isVersionedBinary == expected, "\(path)")
+        }
     }
 
     @Test("Replaces a prior session reference and drops one-shot launch state")

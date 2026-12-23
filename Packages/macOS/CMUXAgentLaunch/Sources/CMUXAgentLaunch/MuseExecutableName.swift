@@ -21,7 +21,9 @@ public struct MuseExecutableName: Sendable, Equatable {
     /// Whether this is a versioned Muse binary, including the truncated form
     /// macOS reports as a process name.
     public var isVersionedBinary: Bool {
-        let base = URL(fileURLWithPath: value).lastPathComponent.lowercased()
+        // By string alone: the agent scanner asks this of every process, and
+        // `URL(fileURLWithPath:)` touches the disk to check for a directory.
+        let base = (value.split(separator: "/").last.map(String.init) ?? value).lowercased()
         return base.hasPrefix(Self.versionedBinaryPrefix) && base.count > Self.versionedBinaryPrefix.count
     }
 
