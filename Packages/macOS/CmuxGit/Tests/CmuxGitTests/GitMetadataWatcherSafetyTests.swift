@@ -82,6 +82,30 @@ private final class RecordingGitDirtyStatusReader: GitDirtyStatusReading, @unche
         #expect(!descriptor.containsRelevantChange(path: ignoredOutput))
     }
 
+    @Test func watchDescriptorsShareOneParsePerIndexVersion() async throws {
+        let fixture = try GitRepositoryFixture()
+        try fixture.writeBranch("main")
+        let first = try fixture.writeWorkingTreeFile("Sources/App.swift", contents: "let value = 1\n")
+        try fixture.writeIndex(GitIndexFixture(version: 2, entries: [first]))
+        let cache = GitIndexSnapshotParseCache()
+        let service = GitMetadataService(fileStatusReader: SystemGitFileStatusReader(), indexSnapshotParseCache: cache)
+
+        _ = try #require(await service.watchDescriptor(for: fixture.root.path))
+        let again = try #require(await service.watchDescriptor(for: fixture.root.path))
+        #expect(cache.hitCount == 1)
+        #expect(again.containsRelevantChange(path: fixture.root.appendingPathComponent("Sources/App.swift").path))
+
+        // A rewritten index is parsed again, and its new entries are watched.
+        let second = try fixture.writeWorkingTreeFile("Sources/Other.swift", contents: "let other = 2\n")
+        try fixture.writeIndex(GitIndexFixture(version: 2, entries: [first, second]))
+        let index = fixture.gitDirectory.appendingPathComponent("index").path
+        let later = Date().addingTimeInterval(5)
+        try FileManager.default.setAttributes([.modificationDate: later], ofItemAtPath: index)
+        let rebuilt = try #require(await service.watchDescriptor(for: fixture.root.path))
+        #expect(cache.hitCount == 1)
+        #expect(rebuilt.containsRelevantChange(path: fixture.root.appendingPathComponent("Sources/Other.swift").path))
+    }
+
     @Test func oversizedWatchDescriptorRetainsRateLimitedWorkTreeEvents() async throws {
         let fixture = try GitRepositoryFixture()
         try fixture.writeBranch("main")

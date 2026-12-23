@@ -38,6 +38,7 @@ public struct GitMetadataService: Sendable {
     let referenceSnapshotLimiter: GitReferenceSnapshotLimiter
     private let trackedChangesSnapshotCache: GitTrackedChangesSnapshotCache
     private let watchPlanCache: GitMetadataWatchPlanCache
+    let indexSnapshotParseCache: GitIndexSnapshotParseCache
 
     /// Creates a git-metadata service.
     public init() {
@@ -55,6 +56,7 @@ public struct GitMetadataService: Sendable {
         self.safetyConfiguration = safetyConfiguration
         self.trackedChangesSnapshotCache = GitTrackedChangesSnapshotCache()
         self.watchPlanCache = GitMetadataWatchPlanCache()
+        self.indexSnapshotParseCache = GitIndexSnapshotParseCache()
         self.referenceSnapshotLimiter = GitReferenceSnapshotLimiter()
     }
 
@@ -66,8 +68,10 @@ public struct GitMetadataService: Sendable {
         safetyConfiguration: GitMetadataSafetyConfiguration = GitMetadataSafetyConfiguration(),
         trackedChangesSnapshotCache: GitTrackedChangesSnapshotCache = GitTrackedChangesSnapshotCache(),
         referenceSnapshotLimiter: GitReferenceSnapshotLimiter = GitReferenceSnapshotLimiter(),
-        watchPlanCache: GitMetadataWatchPlanCache = GitMetadataWatchPlanCache()
+        watchPlanCache: GitMetadataWatchPlanCache = GitMetadataWatchPlanCache(),
+        indexSnapshotParseCache: GitIndexSnapshotParseCache = GitIndexSnapshotParseCache()
     ) {
+        self.indexSnapshotParseCache = indexSnapshotParseCache
         self.fileStatusReader = fileStatusReader
         self.dirtyStatusReader = dirtyStatusReader ?? SystemGitDirtyStatusReader(
             boundedCommandWallTimeLimit: safetyConfiguration.gitStatusWallTime
