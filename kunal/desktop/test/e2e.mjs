@@ -338,6 +338,24 @@ try {
     await page.waitForSelector('.markdown h2:has-text("Added later")', { timeout: 10000 });
   });
 
+  await step('Vega charts are drawn, from their own text only', async () => {
+    const before = fs.readFileSync(plan, 'utf8');
+    const chart = (data) => '```vega-lite\n' + JSON.stringify({ data, transform: [{ calculate: 'datum.b * 2', as: 'c' }], mark: 'bar', encoding: { x: { field: 'a', type: 'nominal' }, y: { field: 'c', type: 'quantitative' } } }) + '\n```\n';
+    const asked = [];
+    const listen = (request) => { if (request.url().includes('chart-data')) asked.push(request.url()); };
+    page.on('request', listen);
+    fs.writeFileSync(plan, `# Charts\n\n${chart({ values: [{ a: 'One', b: 3 }, { a: 'Two', b: 5 }] })}\n${chart({ url: 'https://example.com/chart-data.json' })}`);
+    await page.waitForSelector('.markdown .chart svg', { timeout: 20000 });
+    await page.waitForSelector('.markdown .diagram-error:has-text("may not load")', { timeout: 20000 });
+    assert.equal(await page.locator('.markdown .chart').count(), 1);
+    assert.equal(await page.locator('.markdown .chart .mark-rect path').count(), 2, 'one bar for each value');
+    assert.deepEqual(asked, [], 'a chart must not reach the network');
+    await page.screenshot({ path: path.join(out, 'chart.png') });
+    page.off('request', listen);
+    fs.writeFileSync(plan, before);
+    await page.waitForSelector('.markdown h1:has-text("The plan")');
+  });
+
   await step('links open in the default browser, not in the app', async () => {
     const before = page.url();
     await page.locator('.markdown a:has-text("site")').click();

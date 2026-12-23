@@ -34,11 +34,33 @@ function fixImages(root, file) {
   }
 }
 
+/** Draws a Vega or Vega-Lite chart as SVG, from the data in its text alone. */
+async function drawChart(kind, code) {
+  await loadScript('vega.min.js');
+  await loadScript('vega-lite.min.js');
+  await loadScript('vega-embed.min.js');
+  const spec = JSON.parse(code);
+  delete spec.usermeta; // can change the options below
+  let outside = '';
+  const refuse = async (address) => { outside = String(address); throw new Error('refused'); };
+  // `ast` runs the chart's formulas without eval, which this page forbids.
+  const { view, finalize } = await window.vegaEmbed(document.createElement('div'), spec, {
+    mode: kind === 'vega' ? 'vega' : 'vega-lite', actions: false, renderer: 'svg', theme: 'dark', ast: true, loader: { load: refuse, sanitize: refuse },
+  });
+  try {
+    const svg = await view.toSVG();
+    if (outside) throw new Error(`a chart may not load ${outside}`);
+    const holder = el('div', { className: 'mermaid chart' });
+    holder.append(DOMPurify.sanitize(svg, { RETURN_DOM_FRAGMENT: true, USE_PROFILES: { svg: true, svgFilters: true } }));
+    return holder;
+  } finally { finalize(); }
+}
+
 /** A diagram as an element, or what is wrong with it. */
 export async function drawDiagram(kind, code) {
   const id = `diagram-${++diagramCount}`;
   try {
-    if (kind !== 'mermaid') throw new Error(`ATC for Windows does not draw ${kind} charts`);
+    if (kind !== 'mermaid') return await drawChart(kind, code);
     const mermaid = await loadMermaid();
     const { svg } = await mermaid.render(id, code);
     const holder = el('div', { className: 'mermaid' });
@@ -72,9 +94,9 @@ export async function renderMarkdown(article, file, text) {
   });
   fixImages(root, file);
 
-  for (const code of root.querySelectorAll('pre > code.language-mermaid')) {
-    const drawing = await drawDiagram('mermaid', code.textContent);
-    if (drawing.className === 'mermaid') code.parentElement.replaceWith(drawing);
+  for (const code of root.querySelectorAll('pre > code:is(.language-mermaid, .language-vega, .language-vega-lite, .language-vegalite)')) {
+    const drawing = await drawDiagram(/language-([\w-]+)/.exec(code.className)[1], code.textContent);
+    if (drawing.className !== 'diagram-error') code.parentElement.replaceWith(drawing);
     else code.parentElement.before(drawing);
   }
   await colorCode(root).catch(() => { /* plain code is fine */ });

@@ -23,12 +23,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The app shares the Mac's Markdown parser, editor and code colors.
+          # The app shares the Mac's Markdown parser, editor, code colors and charts.
           sparse-checkout: |
             /kunal/desktop/
             /Resources/markdown-viewer/marked.min.js
             /Resources/markdown-viewer/markdown-editor.min.js
             /Resources/markdown-viewer/highlight.min.js
+            /Resources/markdown-viewer/vega.min.js
+            /Resources/markdown-viewer/vega-lite.min.js
+            /Resources/markdown-viewer/vega-embed.min.js
             /Resources/markdown-viewer/highlight-github-dark.css
           sparse-checkout-cone-mode: false
           filter: blob:none
