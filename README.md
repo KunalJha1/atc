@@ -25,7 +25,7 @@ gh release download mac-latest -R KunalJha1/atc -p install-mac.sh -O - | zsh
 
 It downloads the latest build from [Releases](https://github.com/KunalJha1/atc/releases/tag/mac-latest), checks it, and installs ATC in your Applications folder with its settings and sidebar. More in [kunal/INSTALL-MAC.md](kunal/INSTALL-MAC.md).
 
-To build it yourself instead, you need Xcode, Rust and Go:
+To build it yourself instead, you need Xcode and Rust:
 
 ```bash
 xcodebuild -downloadComponent MetalToolchain   # once
