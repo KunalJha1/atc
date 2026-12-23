@@ -190,6 +190,16 @@ choose('B', 'Move Up');
 assert.deepEqual(ordersSent(), ['adbc']);
 set('workspaces', [field('a'), field('d', 1), field('b', 2), field('c')]);
 
+// A split row offers to end the split, keeping the workspace clicked shown.
+const items = (text) => {
+  const all = (n) => [n, ...n.children.flatMap((id) => all(nodes.get(id)))];
+  return all(menuOf(text)).map((n) => n.props.text).filter(Boolean);
+};
+assert.ok(!items('A').includes('Unsplit Workspace'), 'a lone workspace has nothing to unsplit');
+calls.length = 0;
+choose('B', 'Unsplit Workspace');
+assert.deepEqual(calls.map((call) => call.params), [{ action: 'show_only', workspace_id: 'b' }]);
+
 // Ending the split drops the link and leaves them where they are.
 calls.length = 0;
 set('workspaces', [field('a'), field('d'), field('b'), field('c')]);
@@ -217,4 +227,4 @@ assert.equal(links(), 0, 'one pane: nothing to link');
 set('workspaces', sideBySide([pane('l', 'Left', 0, true), pane('r', 'Right', 1, true)]));
 click('Right');
 assert.ok(calls.some((call) => call.method === 'surface.focus' && call.params.surface_id === 'sr'), 'a linked line still opens its terminal');
-console.log('ok - robot colors, alerts, totals, folding, copying a path, opening subagents, split numbers, split workspaces kept together, and split terminals linked');
+console.log('ok - robot colors, alerts, totals, folding, copying a path, opening subagents, split numbers, split workspaces kept together, unsplitting, and split terminals linked');
