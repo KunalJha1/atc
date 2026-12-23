@@ -1047,7 +1047,7 @@ try {
     await page.locator('#settings [aria-label="Ask before quitting"]').uncheck();
     await until('the choice to be saved', () => saved().confirmQuit === false);
     await page.screenshot({ path: path.join(out, 'settings.png') });
-    await page.locator('#settings button').click();
+    await page.locator('#settings footer button').click();
     await page.keyboard.press(`${MOD}+Shift+T`);
     await until('the chosen shell', async () => (await screen()).includes('from settings'));
     await page.keyboard.press(`${MOD}+,`);
