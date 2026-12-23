@@ -7,12 +7,21 @@ import os
 /// changes, and each rebuild parsed the whole index. Panes that share a
 /// repository now share one parse per index version. Git replaces the index
 /// file to change it, so a changed index has a new size or modification time.
+/// The dirty check and the watch plan share entries: a parse depends only on
+/// the file's bytes, and callers check the header against their own limits.
 final class GitIndexSnapshotParseCache: Sendable {
     struct Key: Hashable, Sendable {
         let path: String
         let stat: GitIndexStatSignature
-        let maximumEntryCount: Int
-        let maximumFileByteCount: Int
+
+        /// The key for the index at `path` as it is now, or nil if it can't be read.
+        /// Stats with the system reader so injected test readers see no extra calls.
+        static func current(path: String) -> Key? {
+            SystemGitFileStatusReader().status(atPath: path).map { Key(path: path, stat: $0.indexStatSignature) }
+        }
+
+        /// Whether the index at `path` still has this stat.
+        var isCurrent: Bool { Self.current(path: path) == self }
     }
 
     struct Result: Sendable {

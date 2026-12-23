@@ -55,10 +55,12 @@ extension GitMetadataService {
     ) -> GitTrackedChangesResolution {
         let indexPath = Self.joinedPath(root: repository.gitDirectory, relativePath: "index")
         let indexURL = URL(fileURLWithPath: indexPath)
-        let indexReadResult = GitIndexDataReader().read(
-            at: indexURL,
-            maximumByteCount: safetyConfiguration.directIndexByteCount
-        )
+        // The watch plan may already have parsed this index version.
+        let cacheKey = GitIndexSnapshotParseCache.Key.current(path: indexPath)
+        let cached = cacheKey.flatMap { indexSnapshotParseCache.result(for: $0) }
+        let indexReadResult = cached == nil
+            ? GitIndexDataReader().read(at: indexURL, maximumByteCount: safetyConfiguration.directIndexByteCount)
+            : GitIndexDataReader.ReadResult(exists: true, header: cached?.header, data: nil)
         if let header = indexReadResult.header {
             if header.entryCount > safetyConfiguration.directFileStatusEntryCount {
                 return gitStatusFallbackSnapshot(
@@ -87,8 +89,11 @@ extension GitMetadataService {
                 )
             }
         }
-        guard let indexData = indexReadResult.data,
-              let indexSnapshot = GitIndexSnapshotParser().parse(data: indexData) else {
+        let parsed = cached?.snapshot ?? indexReadResult.data.flatMap { GitIndexSnapshotParser().parse(data: $0) }
+        if cached == nil, let cacheKey, let header = indexReadResult.header, let parsed, cacheKey.isCurrent {
+            indexSnapshotParseCache.store(.init(header: header, snapshot: parsed), for: cacheKey)
+        }
+        guard let indexSnapshot = parsed else {
             return gitStatusFallbackSnapshot(
                 repository: repository,
                 indexSignature: indexReadResult.data.flatMap {
