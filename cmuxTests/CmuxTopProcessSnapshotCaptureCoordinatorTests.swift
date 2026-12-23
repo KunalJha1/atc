@@ -1,5 +1,6 @@
 import CmuxFoundation
 import Foundation
+import os
 import Testing
 #if canImport(cmux_DEV)
 @testable import cmux_DEV
@@ -64,8 +65,8 @@ struct CmuxTopProcessSnapshotCaptureCoordinatorTests {
         #expect(counts.enumerations == 1)
         #expect(counts.bsd == 4096 && counts.task == 4096 && counts.rusage == 4096)
         #expect(counts.paths == 4096 && counts.scope == 4096)
-        // One identity check per process, after its reads.
-        #expect(counts.identity == 4096)
+        // One identity check for the resource read, one after the details and scope reads.
+        #expect(counts.identity == 8192)
         #expect(value.processesByPID.count == 4096)
         // Keep the measured baseline records alive until after both allocator samples.
         withExtendedLifetime(baseline) {}
@@ -118,6 +119,41 @@ struct CmuxTopProcessSnapshotCaptureCoordinatorTests {
         let value = await CmuxTopProcessSnapshot.capture(includeProcessDetails: true, service: service)
         #expect(value.processesByPID.count == 100)
         #expect(reader.state.withLock { $0.mainThreadReads } == 0)
+    }
+
+    @Test func scopeMemoSkipsUnchangedProcessesAndRereadsAfterExec() throws {
+        let reader = SyntheticProcessSnapshotReader(count: 100)
+        let sampler = CmuxTopProcessSampler(reader: reader, scopeMemo: CmuxTopProcessScopeMemo())
+        let first = try sampler.enrich(sampler.capture(), fields: [.details, .scope])
+        let second = try sampler.enrich(sampler.capture(), fields: [.details, .scope])
+        #expect(first.snapshot.cmuxScopedProcesses().count == 100)
+        #expect(second.snapshot.cmuxScopedProcesses().count == 100)
+        #expect(reader.state.withLock { $0.counts.scope } == 100)
+
+        reader.state.withLock { $0.pathVersion = 1 }
+        _ = try sampler.enrich(sampler.capture(), fields: [.details, .scope])
+        #expect(reader.state.withLock { $0.counts.scope } == 200)
+    }
+
+    @Test func scopeMemoEntriesExpireSoSamePIDExecIsSeen() throws {
+        let clock = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_000))
+        let memo = CmuxTopProcessScopeMemo(now: { clock.withLock { $0 } })
+        let reader = SyntheticProcessSnapshotReader(count: 100)
+        reader.state.withLock { $0.hasScope = false }
+        let sampler = CmuxTopProcessSampler(reader: reader, scopeMemo: memo)
+        _ = try sampler.enrich(sampler.capture(), fields: [.details, .scope])
+
+        // Same program, new environment: the memo answers until it expires.
+        reader.state.withLock { $0.hasScope = true }
+        clock.withLock { $0 += CmuxTopProcessScopeMemo.lifetime - 1 }
+        let stale = try sampler.enrich(sampler.capture(), fields: [.details, .scope])
+        #expect(stale.snapshot.cmuxScopedProcesses().isEmpty)
+        #expect(reader.state.withLock { $0.counts.scope } == 100)
+
+        clock.withLock { $0 += 1 }
+        let fresh = try sampler.enrich(sampler.capture(), fields: [.details, .scope])
+        #expect(fresh.snapshot.cmuxScopedProcesses().count == 100)
+        #expect(reader.state.withLock { $0.counts.scope } == 200)
     }
 
     @Test func freshCensusReprobesAbsentScopeAfterSamePIDExec() async {

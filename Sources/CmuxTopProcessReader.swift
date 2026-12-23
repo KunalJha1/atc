@@ -12,9 +12,9 @@ struct CmuxTopProcessReader: CmuxTopProcessReading {
     }
     func processPath(pid: Int) -> String? { CmuxTopProcessSnapshot.processPath(pid: pid) }
     func scope(for pid: Int, key: CmuxTopProcessScopeCacheKey) -> CmuxTopProcessScope? {
-        // No cross-census scope cache: exec can change argv/environment without
-        // changing the PID's birth timestamp. In particular, absence cannot be
-        // cached across authoritative restore scans.
+        // The app's census keeps results for 30 s in `CmuxTopProcessScopeMemo`,
+        // keyed also by executable path. An exec of the same program with a
+        // new environment is seen once the entry expires.
         // Enrichment checks the PID's identity after this read, so the read
         // skips the probe's own identity checks.
         CmuxTopProcessSnapshot.cmuxScopeRead(for: pid)

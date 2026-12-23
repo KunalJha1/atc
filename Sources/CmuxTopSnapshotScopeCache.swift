@@ -1,5 +1,6 @@
 import CmuxCore
 import Foundation
+import os
 import Darwin
 
 // Result of probing a single process for its cmux scope. `resolved` means the
@@ -204,5 +205,42 @@ extension CmuxTopProcessArguments {
             return false
         }
         return scope.workspaceID == workspaceId && scope.surfaceID == surfaceId
+    }
+}
+
+/// Each process's scope from recent censuses, so a census reads argv and the
+/// environment only for processes it has not seen lately.
+///
+/// An entry is keyed by PID and start time, and kept only while the executable
+/// path is unchanged: an exec into another program misses it. An exec of the
+/// same program with a different environment keeps the old answer until the
+/// entry expires, so entries last ``lifetime`` and are never renewed.
+final class CmuxTopProcessScopeMemo: Sendable {
+    struct Entry: Sendable {
+        let path: String
+        let scope: CmuxTopProcessScope?
+        let storedAt: Date
+    }
+
+    static let lifetime: TimeInterval = 30
+
+    let now: @Sendable () -> Date
+    private let entries = OSAllocatedUnfairLock<[CmuxTopProcessScopeCacheKey: Entry]>(initialState: [:])
+
+    init(now: @escaping @Sendable () -> Date = { Date() }) {
+        self.now = now
+    }
+
+    /// The remembered entry, if it is for the same executable and still fresh.
+    func entry(for key: CmuxTopProcessScopeCacheKey, path: String?, now: Date) -> Entry? {
+        guard let path, let entry = entries.withLock({ $0[key] }) else { return nil }
+        let age = now.timeIntervalSince(entry.storedAt)
+        guard entry.path == path, age >= 0, age < Self.lifetime else { return nil }
+        return entry
+    }
+
+    /// Keeps exactly these entries: the processes the last census saw.
+    func replace(with newEntries: [CmuxTopProcessScopeCacheKey: Entry]) {
+        entries.withLock { $0 = newEntries }
     }
 }

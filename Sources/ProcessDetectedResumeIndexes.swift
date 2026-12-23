@@ -8,12 +8,13 @@ struct ProcessDetectedResumeIndexes: Sendable {
     static func load(
         homeDirectory: String = NSHomeDirectory(),
         fileManager: FileManager = .default,
+        maximumSnapshotAge: TimeInterval = 5,
         ttyDeviceBindings: [SurfaceResumeBindingIndex.PanelKey: Int64] = [:]
     ) async -> ProcessDetectedResumeIndexes {
         await loadOnWorker(
             homeDirectory: homeDirectory,
             fileManager: fileManager,
-            maximumSnapshotAge: 5,
+            maximumSnapshotAge: maximumSnapshotAge,
             ttyDeviceBindings: ttyDeviceBindings
         )
     }

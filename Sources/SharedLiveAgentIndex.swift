@@ -135,6 +135,9 @@ final class SharedLiveAgentIndex {
     // Floor between event-driven reloads so chatty hook stores cannot keep the
     // measured ~350ms-1.8s loader running at near-continuous duty cycle.
     private static let minEventReloadInterval: TimeInterval = 5.0
+    // Floor between reloads caused by hook-store writes. Agents write those
+    // on most events, and each reload runs a census of every process.
+    private static let hookStoreEventReloadInterval: TimeInterval = 15.0
     // An ownership-sensitive restore waits for one scan that started after its
     // request. The deadline keeps an uncooperative loader from holding a
     // restored terminal behind admission indefinitely.
@@ -2512,12 +2515,12 @@ final class SharedLiveAgentIndex {
             return
         }
         let elapsed = loadedAt.map { dateProvider().timeIntervalSince($0) } ?? .infinity
-        if elapsed >= Self.minEventReloadInterval {
+        if elapsed >= Self.hookStoreEventReloadInterval {
             startReload()
         } else if deferredReloadTimer == nil {
             // DispatchSourceTimer coalesces hook-store event bursts without Task.sleep in runtime code.
             let timer = DispatchSource.makeTimerSource(queue: watchQueue)
-            timer.schedule(deadline: .now() + (Self.minEventReloadInterval - elapsed))
+            timer.schedule(deadline: .now() + (Self.hookStoreEventReloadInterval - elapsed))
             timer.setEventHandler { [weak self] in
                 Task { @MainActor in
                     guard let self else { return }
