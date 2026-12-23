@@ -27,39 +27,23 @@ Do not commit review receipts, scratch reproductions or generated logs.
 ## Dogfood and merge
 
 For implementation handoff or merge, read [dogfood and merge](references/dogfood-and-merge.md)
-for per-change verification, first-pass completion, re-dogfood and merge receipts.
+for per-change verification, first-pass completion and when to merge.
 The main agent owns dogfood, mergeability, the merge and every pushed fix.
 A PR merges when an independent review subagent passes it and it causes no red
 of its own; base reds, flakes and pending checks don't hold it. Don't wait for a
-person. Ship risky user-visible behavior behind a setting or Debug toggle and fix
-a bad default in the next nightly. `main` is nightly: stack fixes, do not revert.
-
-## PR review receipt
-
-Post the verdict as a PR comment whose first line is the receipt, and put nothing
-before it: `Review (<reviewer>): SHIP at <full 40-character head sha>` (or `BLOCK`,
-`FIX`). Findings go below that line. A SHIP counts only for the exact head it
-names. A base merge makes a new head that needs its own review: a SHIP never
-carries to it, even when the merge was clean. The checkers
-(`scripts/ci/review_receipt.py`, next-autoland) treat a first line as a carry
-claim, and never as a receipt, when the reviewer label says carried, or when the
-line says "carried from" or "carried over". Do not use "carry", "carries",
-"carried" or "carrying" in a real review's label, or "carried from" / "carried
-over" on its first line.
+person. Ship risky user-visible behavior behind a setting or Debug toggle.
 
 ## Adversarial review
 
 For security, persistence, concurrency, data-loss risks, or a requested deep
 review, use the full protocol:
 
-- Before discovery or mutation, read [source identity and receipt requirements](references/review-receipts.md#7-persist-a-review-receipt)
-  and capture the original candidate and policy coordinates.
+- Before discovery or mutation, note the base and head commits under review.
 - [Discovery and triage](references/review-discovery.md): source identity,
   intent compliance, independent reviewers, severity and evidence provenance.
 - [Challenge, verification and repair](references/review-verification.md):
   counterevidence, executable checks and bounded repair attempts.
-- After verification, persist the [receipt and report](references/review-receipts.md)
-  with separate pre/post-repair source coordinates and evidence.
+- After verification, report the commits before and after repair, with evidence.
 
 These stages retain the advanced evidence protocol; ordinary reviews use the
 short default pass above.

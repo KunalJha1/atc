@@ -73,4 +73,4 @@ cmux vault fork --agent <agent> --session <session> --checkpoint <id> --open
 If the exact Vault identifiers are unavailable, preserve the current Git state through a normal worktree/branch workflow instead of guessing.
 
 
-Persist the evidence and report using [review receipts](review-receipts.md).
+Report the evidence with the commits before and after repair.

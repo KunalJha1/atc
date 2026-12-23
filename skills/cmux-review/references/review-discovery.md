@@ -4,8 +4,7 @@ Use for high-risk changes or an explicitly requested deep review.
 
 ## Start
 
-Read [source identity and receipt requirements](review-receipts.md#7-persist-a-review-receipt)
-before capturing the candidate below. Preserve its original tree (including dirty
+Preserve the candidate's original tree (including dirty
 and untracked content) and policy coordinates before discovery or any repair.
 
 1. Resolve the repository root with `git rev-parse --show-toplevel`.

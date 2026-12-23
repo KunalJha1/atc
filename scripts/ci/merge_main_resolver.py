@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Trusted local merge and generated-file resolution helpers.
 
-Used by scripts/merge-main.sh and the installed project-file merge driver.
+Used by the installed project-file merge driver.
 Merge attributes come from the base commit. Resolvers use trusted generators
 and refuse symlinks, submodules, and source conflicts they cannot reconcile.
 The caller owns branch selection and any subsequent push.

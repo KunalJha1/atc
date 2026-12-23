@@ -57,4 +57,4 @@ remote destination in the title. `workspace.remote.status` and the
 
 A PR that adds a method to the allowlist without this analysis is a security
 regression and is blocked in review. The review bot enforces it through
-[`.github/review-bot-rules/remote-relay-authorization.md`](../../../.github/review-bot-rules/remote-relay-authorization.md).
+`.github/review-bot-rules/remote-relay-authorization.md`.

@@ -49,7 +49,7 @@ When you click Allow / Deny / Submit (either in Feed or in the notification's in
 
 All events (actionable and telemetry) are appended to `~/.cmuxterm/workstream.jsonl` for audit. Memory holds the most recent 2000 items in a ring; older items remain available in the JSONL audit log.
 
-The reconnectable [events stream](events.md) also publishes Feed and agent-hook
+The reconnectable events stream also publishes Feed and agent-hook
 activity as it happens:
 
 ```bash

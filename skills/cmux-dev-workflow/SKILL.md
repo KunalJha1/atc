@@ -7,8 +7,8 @@ description: "Contributor workflow for native cmux setup, tagged dev builds, Xco
 
 ## Scope and routing
 
-Run repository commands only from a [trusted checkout](../../docs/contributor-verification.md#trust-boundary);
-even `verify-local.py --help` and `--list` load repository code.
+Run repository commands only from a checkout you trust: even `verify-local.py --help`
+loads repository code.
 
 [Choose verification for the change](../cmux-testing/references/local-vs-ci-validation.md)
 before preparing a native build. Fast feedback starts with
@@ -45,8 +45,7 @@ uses objectVersion 60. The Intel/macOS 14 fallback uses Xcode 16.2/Swift 6.0;
 keep app-linked code compatible as specified in
 [Swift 6.0 compatibility](../cmux-architecture/references/swift-6-0-compatibility.md).
 
-The installed pre-commit hook normalizes staged project files and registers new
-Python tests in `tests/test-execution.toml`. Preserve it and
+The installed pre-commit hook normalizes staged project files. Preserve it and
 run `python3 scripts/verify-local.py --only project` after project edits. Toolchain
 pin changes are deliberate team decisions; see [project normalization](references/xcode-project-normalization.md).
 

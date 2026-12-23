@@ -6,17 +6,12 @@ import Darwin
 /// screenshot and accessibility tree for every step that asks for one.
 ///
 /// The scenario arrives at run time, so a new tour of an already-built commit
-/// compiles nothing: `scripts/run-e2e.sh --scenario tour.json --frames`
-/// base64-encodes the file into test-e2e.yml's `dogfood_scenario` input, the
-/// e2e action forwards it as `TEST_RUNNER_CMUX_DOGFOOD_SCENARIO_B64`, and this
-/// test reads it back. Without a scenario the test skips, so ordinary UI runs
-/// never pay for it. The format is documented in
-/// skills/cmux-testing/references/dogfood-scenarios.md.
+/// compiles nothing: pass the base64-encoded file as
+/// `TEST_RUNNER_CMUX_DOGFOOD_SCENARIO_B64`. Without a scenario the test skips,
+/// so ordinary UI runs never pay for it.
 ///
 /// A failing step is recorded and the tour continues, so one bad identifier
 /// still leaves every later screenshot; the test fails at the end listing them.
-/// Cloud sidebar evidence tours: `cloud-sidebar-audit-tour` and
-/// `cloud-machine-author-tour` in `dogfood/scenarios/`.
 final class DogfoodScenarioUITests: XCTestCase {
     private var socketPath = ""
     private var lastSocketError = "no attempt"

@@ -12,10 +12,9 @@ if [[ ! -r "$PYTHON_PATH_FILE" ]] || ! IFS= read -r PYTHON3_BIN < "$PYTHON_PATH_
     echo "pre-commit: trusted Python interpreter metadata is missing or invalid; rerun scripts/install-git-hooks.sh." >&2
     exit 1
 fi
-REGISTRY_VALIDATOR="$HOOK_DIR/validate_test_execution_registry.py"
 PBX_NORMALIZER="$HOOK_DIR/normalize-pbxproj.py"
-if [[ ! -f "$REGISTRY_VALIDATOR" || ! -f "$PBX_NORMALIZER" ]]; then
-    echo "pre-commit: trusted helper copies are missing; rerun scripts/install-git-hooks.sh." >&2
+if [[ ! -f "$PBX_NORMALIZER" ]]; then
+    echo "pre-commit: the trusted helper copy is missing; rerun scripts/install-git-hooks.sh." >&2
     exit 1
 fi
 
@@ -28,18 +27,6 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 PBXPROJ="cmux.xcodeproj/project.pbxproj"
 
 cd "$REPO_ROOT"
-
-# Register new Python tests that a workflow already runs, so adding a test and
-# its ci-guards.yml step is all a commit needs. Best effort: CI still validates.
-REGISTRY="tests/test-execution.toml"
-if git diff --cached --name-only --diff-filter=ACMRT | grep -Eq '^(tests/test_[^/]+\.py|\.github/workflows/.+)$' \
-    && git diff --quiet -- "$REGISTRY"; then
-    "$PYTHON3_BIN" -I "$REGISTRY_VALIDATOR" --repo-root "$REPO_ROOT" --write >/dev/null 2>&1 || true
-    if ! git diff --quiet -- "$REGISTRY"; then
-        git add "$REGISTRY"
-        echo "pre-commit: registered new tests in $REGISTRY"
-    fi
-fi
 
 # Only normalize when the pbxproj is part of this commit.
 if ! git diff --cached --name-only --diff-filter=ACMRT | grep -Fxq "$PBXPROJ"; then
