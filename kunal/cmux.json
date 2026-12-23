@@ -23,7 +23,10 @@
   },
   "sidebar": {
     "openPullRequestLinksInCmuxBrowser": false,
-    "openPortLinksInCmuxBrowser": false
+    "openPortLinksInCmuxBrowser": false,
+    // ATC's sidebar shows neither, so don't poll GitHub or scan ports for them
+    "showPullRequests": false,
+    "showPorts": false
   },
 
   "shortcuts": {
