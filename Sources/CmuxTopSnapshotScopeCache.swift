@@ -131,13 +131,16 @@ extension CmuxTopProcessSnapshot {
         )
     }
 
+    /// The last path component of argv[0], by string alone. A census checks
+    /// every process, and `URL(fileURLWithPath:)` calls `lstat` on the path.
+    static func executableBaseName(_ path: String) -> Substring {
+        path.split(separator: "/", omittingEmptySubsequences: true).last ?? Substring(path)
+    }
+
     private static func containsSubcommandPath(_ path: [String], in arguments: [String]) -> Bool {
         let normalizedPath = path.map { $0.lowercased() }
         guard !normalizedPath.isEmpty, arguments.count >= normalizedPath.count + 1 else { return false }
-        let executableName = URL(fileURLWithPath: arguments[0])
-            .lastPathComponent
-            .lowercased()
-        guard executableName == "cmux" else { return false }
+        guard executableBaseName(arguments[0]).lowercased() == "cmux" else { return false }
         let subcommands = arguments
             .dropFirst()
             .prefix(normalizedPath.count)

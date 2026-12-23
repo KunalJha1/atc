@@ -402,6 +402,16 @@ struct CmuxTopSnapshotScopeTests {
         #expect((scope?.surfaceID) == nil)
     }
 
+    @Test func testExecutableBaseNameMatchesURLWithoutTouchingDisk() {
+        for path in ["cmux", "/usr/local/bin/cmux", "/x/cmux/", "./cmux", "a//cmux", "/", ""] {
+            #expect(
+                (CmuxTopProcessSnapshot.executableBaseName(path).lowercased() == "cmux")
+                    == (URL(fileURLWithPath: path).lastPathComponent.lowercased() == "cmux"),
+                "\(path)"
+            )
+        }
+    }
+
     @Test func testKernProcArgsTabIDFallback() {
         let tabID = UUID(uuidString: "22222222-2222-2222-2222-222222222222")!
         let bytes = kernProcArgs(environment: [
