@@ -349,12 +349,7 @@ extension GitMetadataService {
                                 nil as GitIndexSnapshot?
                             )
                         }
-                        let cacheKey = fileStatusReader.status(atPath: indexPath).map {
-                            GitIndexSnapshotParseCache.Key(
-                                path: indexPath, stat: $0.indexStatSignature,
-                                maximumEntryCount: maximumEntryCount, maximumFileByteCount: maximumFileByteCount
-                            )
-                        }
+                        let cacheKey = GitIndexSnapshotParseCache.Key.current(path: indexPath)
                         if let cacheKey, let cached = indexSnapshotParseCache.result(for: cacheKey) {
                             return (cached.header as GitIndexHeaderSummary?, cached.snapshot as GitIndexSnapshot?)
                         }
@@ -373,8 +368,7 @@ extension GitMetadataService {
                             return parser.parse(data: data, deadline: deadline)
                         }
                         // Keep a parse only if the index did not change while it was read.
-                        if let cacheKey, let header, let snapshot,
-                           fileStatusReader.status(atPath: indexPath)?.indexStatSignature == cacheKey.stat {
+                        if let cacheKey, let header, let snapshot, cacheKey.isCurrent {
                             indexSnapshotParseCache.store(.init(header: header, snapshot: snapshot), for: cacheKey)
                         }
                         return (header, snapshot)

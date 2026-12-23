@@ -106,6 +106,27 @@ private final class RecordingGitDirtyStatusReader: GitDirtyStatusReading, @unche
         #expect(rebuilt.containsRelevantChange(path: fixture.root.appendingPathComponent("Sources/Other.swift").path))
     }
 
+    @Test func dirtyCheckReusesTheWatchPlansIndexParse() async throws {
+        let fixture = try GitRepositoryFixture()
+        try fixture.writeBranch("main")
+        let entry = try fixture.writeWorkingTreeFile("Sources/App.swift", contents: "let value = 1\n")
+        try fixture.writeIndex(GitIndexFixture(version: 2, entries: [entry]))
+        let cache = GitIndexSnapshotParseCache()
+        let service = GitMetadataService(fileStatusReader: SystemGitFileStatusReader(), indexSnapshotParseCache: cache)
+
+        _ = try #require(await service.watchDescriptor(for: fixture.root.path))
+        let metadata = await service.workspaceMetadata(for: fixture.root.path, trackedPathEventGeneration: nil)
+        #expect(metadata.isRepository)
+        #expect(!metadata.isDirty)
+        #expect(cache.hitCount == 1)
+
+        try "let value = 2\n".write(
+            to: fixture.root.appendingPathComponent("Sources/App.swift"), atomically: true, encoding: .utf8
+        )
+        let edited = await service.workspaceMetadata(for: fixture.root.path, trackedPathEventGeneration: nil)
+        #expect(edited.isDirty)
+    }
+
     @Test func oversizedWatchDescriptorRetainsRateLimitedWorkTreeEvents() async throws {
         let fixture = try GitRepositoryFixture()
         try fixture.writeBranch("main")
