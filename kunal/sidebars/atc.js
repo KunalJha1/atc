@@ -716,7 +716,8 @@ function workspaceMenu(w) {
     }),
     Divider(),
     Button("Split Workspace", act("split")),
-    Button("Show Only This Workspace", act("show_only")),
+    // In a split, showing only this one is what ends the split.
+    Button(() => (w() && isSplit() ? "Unsplit Workspace" : "Show Only This Workspace"), act("show_only")),
     Divider(),
     Menu("Move", [
       Button("Move Up", () => (isSplit() ? moveSplit(w(), false) : act("move_up")())),
