@@ -12,7 +12,7 @@ public struct GitWorkspaceMetadataWatchDescriptor: Equatable, Sendable {
     /// Missing config files represented by exact creation sentinels.
     public let metadataSentinelPaths: [String]
     /// Sorted native Swift paths for tracked entries used by exact filtering.
-    public let trackedEntryPaths: [String]
+    public let trackedEntryPaths: GitTrackedPathList
     /// Work-tree roots whose descendants must be treated as relevant when an
     /// index format cannot be parsed safely.
     public let forcedWorkTreeRoots: [String]
@@ -44,7 +44,7 @@ public struct GitWorkspaceMetadataWatchDescriptor: Equatable, Sendable {
         watchedPaths: [String],
         gitMetadataPaths: [String],
         metadataSentinelPaths: [String] = [],
-        trackedEntryPaths: [String],
+        trackedEntryPaths: GitTrackedPathList,
         forcedWorkTreeRoots: [String] = [],
         acceptsAllWorkTreeEvents: Bool,
         eventCoalescingInterval: Duration,

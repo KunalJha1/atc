@@ -1,3 +1,4 @@
+import CmuxFoundation
 import Foundation
 import os
 nonisolated private let cmuxEventBusLogger = Logger(subsystem: "com.cmuxterm.app", category: "events")
@@ -37,11 +38,15 @@ final class CmuxEventSubscription: @unchecked Sendable {
     }
 
     func accepts(_ event: [String: Any]) -> Bool {
+        accepts(name: event["name"] as? String, category: event["category"] as? String)
+    }
+
+    func accepts(name: String?, category: String?) -> Bool {
         if !names.isEmpty {
-            guard let name = event["name"] as? String, names.contains(name) else { return false }
+            guard let name, names.contains(name) else { return false }
         }
         if !categories.isEmpty {
-            guard let category = event["category"] as? String, categories.contains(category) else { return false }
+            guard let category, categories.contains(category) else { return false }
         }
         return true
     }
@@ -219,8 +224,8 @@ final class CmuxEventSubscription: @unchecked Sendable {
 // Sendable safety: event state is protected by `lock`; disk appends are delegated to `CmuxEventLogWriter`.
 final class CmuxEventBus: @unchecked Sendable {
     private struct PersistedEventRestore {
-        let events: [[String: Any]]
-        let allEvents: [[String: Any]]
+        let events: CompressedRecordHistory
+        let allEvents: [CmuxRetainedEvent]
         let nextSequence: Int64
         let gap: Bool
         let needsRewrite: Bool
@@ -272,7 +277,6 @@ final class CmuxEventBus: @unchecked Sendable {
     private static let isoFormatterLock = NSLock()
 
     private let lock = NSLock()
-    private let retainedEventLimit: Int
     private let eventLogURL: URL?
     private let maxEventLogBytes: UInt64
     private let maxEventLineBytes: Int
@@ -286,7 +290,8 @@ final class CmuxEventBus: @unchecked Sendable {
     private var restoreGap = false
     private var restoreTask: Task<Void, Never>?
     private var nextSequence: Int64 = 1
-    private var retained: [[String: Any]] = []
+    /// The encoded lines of the newest events.
+    private var retained: CompressedRecordHistory
     private var subscriptions: [UUID: CmuxEventSubscription] = [:]
     private var pendingPublishes: [PendingPublish] = []
     private var pendingSubscriptions: [UUID: PendingSubscription] = [:]
@@ -300,7 +305,7 @@ final class CmuxEventBus: @unchecked Sendable {
         maxPendingEventLogLines: Int = CmuxEventBus.defaultMaxPendingEventLogLines,
         maxPendingEventsPerSubscription: Int = CmuxEventBus.defaultMaxPendingEventsPerSubscription
     ) {
-        self.retainedEventLimit = max(1, retainedEventLimit)
+        self.retained = CompressedRecordHistory(limit: retainedEventLimit)
         self.eventLogURL = eventLogURL
         self.maxEventLogBytes = max(1, maxEventLogBytes)
         self.maxEventLineBytes = max(1, maxEventLineBytes)
@@ -452,11 +457,10 @@ final class CmuxEventBus: @unchecked Sendable {
         }
 
         event = Self.eventByApplyingEncodedByteLimit(event, maxBytes: maxEventLineBytes)
-        retained.append(event)
-        if retained.count > retainedEventLimit {
-            retained.removeFirst(retained.count - retainedEventLimit)
-        }
         let encodedLine = Self.encodeLine(event)
+        if let encodedLine {
+            retained.append(sequence: sequence, Data(encodedLine.utf8))
+        }
         let liveSubscriptions = Array(subscriptions.values)
         return EventPublication(event: event, encodedLine: encodedLine, subscriptions: liveSubscriptions)
     }
@@ -520,13 +524,9 @@ final class CmuxEventBus: @unchecked Sendable {
             ]
             return CmuxEventSubscriptionSnapshot(subscription: subscription, replay: [], ack: ack)
         }
-        let oldestSequence = Self.int64(retained.first?["seq"]) ?? nextSequence
+        let oldestSequence = retained.firstSequence ?? nextSequence
         let latestSequence = nextSequence - 1
-        let replay = retained.filter { event in
-            let seq = Self.int64(event["seq"]) ?? 0
-            let after = afterSequence ?? latestSequence
-            return seq > after && subscription.accepts(event)
-        }
+        let history = retained
         let requestedAfter = afterSequence ?? latestSequence
         let gapReason: String? = afterSequence.flatMap { after in
             if !retained.isEmpty, after < oldestSequence - 1 {
@@ -541,6 +541,9 @@ final class CmuxEventBus: @unchecked Sendable {
         let hasRestoreGap = restoreGap
         subscriptions[subscription.id] = subscription
         lock.unlock()
+        // Reading the history back takes a while, and publishers, often on the
+        // main thread, wait for the lock. Events from here on arrive live.
+        let replay = Self.replay(history, after: requestedAfter, to: subscription)
 
         var resume: [String: Any] = [
             "after_seq": afterSequence.map { NSNumber(value: $0) } ?? NSNull(),
@@ -611,10 +614,11 @@ final class CmuxEventBus: @unchecked Sendable {
                 let afterSequence = pending.liveOnly
                     ? restored.nextSequence - 1
                     : (pending.afterSequence ?? restored.nextSequence - 1)
-                let replay = replayWindow.filter { event in
-                    let sequence = Self.int64(event["seq"]) ?? 0
-                    return sequence > afterSequence && pending.subscription.accepts(event)
-                }
+                let replay = Self.replay(
+                    replayWindow,
+                    after: afterSequence,
+                    to: pending.subscription
+                )
                 for event in replay where !pending.subscription.enqueueReplay(event) {
                     removeSubscriptionIfStillActive(pending.subscription)
                     break
@@ -636,6 +640,17 @@ final class CmuxEventBus: @unchecked Sendable {
             lock.unlock()
             if !hasMorePendingWork { break }
         }
+    }
+
+    /// The retained events a subscription asked for, decoded.
+    private static func replay(
+        _ events: CompressedRecordHistory,
+        after sequence: Int64,
+        to subscription: CmuxEventSubscription
+    ) -> [[String: Any]] {
+        events.records(after: sequence)
+            .compactMap(CmuxRetainedEvent.decode)
+            .filter(subscription.accepts)
     }
 
     func unsubscribe(_ subscription: CmuxEventSubscription) {
@@ -667,8 +682,9 @@ final class CmuxEventBus: @unchecked Sendable {
 
     func retainedSnapshot() -> [[String: Any]] {
         lock.lock()
-        defer { lock.unlock() }
-        return retained
+        let history = retained
+        lock.unlock()
+        return history.allRecords().compactMap(CmuxRetainedEvent.decode)
     }
 #if DEBUG
     func resetForTesting() {
@@ -723,7 +739,7 @@ final class CmuxEventBus: @unchecked Sendable {
         retainedEventLimit: Int
     ) -> PersistedEventRestore {
         let rotatedURL = eventLogURL.appendingPathExtension("1")
-        var segments: [[[String: Any]]] = []
+        var loaded: [CmuxRetainedEvent] = []
         var gap = false
         var needsRewrite = false
 
@@ -734,50 +750,43 @@ final class CmuxEventBus: @unchecked Sendable {
             guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
                   let size = attributes[.size] as? NSNumber,
                   size.uint64Value <= maxEventLogBytes,
-                  let data = try? Data(contentsOf: url),
-                  let text = String(data: data, encoding: .utf8) else {
+                  let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
                 gap = true
                 continue
             }
 
-            var segment: [[String: Any]] = []
-            for line in text.split(whereSeparator: \.isNewline) {
-                guard let lineData = String(line).data(using: .utf8),
-                      let object = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any],
-                      object["type"] as? String == "event",
-                      let sequence = int64(object["seq"]),
-                      sequence > 0 else {
+            // The log is much longer than what is kept, so hold on to slices of
+            // the mapped file rather than every decoded event.
+            for line in data.split(whereSeparator: { $0 == 0x0A || $0 == 0x0D }) {
+                guard let event = autoreleasepool(invoking: { CmuxRetainedEvent(line: line) }) else {
                     gap = true
                     needsRewrite = true
                     continue
                 }
-                segment.append(object)
+                loaded.append(event)
             }
-            segments.append(segment)
         }
 
-        var loaded = segments.flatMap { $0 }
         let sequenceStore = CmuxEventSequenceStore(eventLogURL: eventLogURL)
         let persistedHighWater = sequenceStore.current()
         var originalSequences = Set<Int64>()
         var duplicateCount = 0
         var originalMaximum: Int64 = 0
         for event in loaded {
-            guard let sequence = int64(event["seq"]) else { continue }
-            if !originalSequences.insert(sequence).inserted {
+            if !originalSequences.insert(event.sequence).inserted {
                 duplicateCount += 1
             }
-            originalMaximum = max(originalMaximum, sequence)
+            originalMaximum = max(originalMaximum, event.sequence)
         }
         let rebaseRange = duplicateCount > 0
             ? sequenceStore.reserve(count: duplicateCount, minimum: max(originalMaximum, persistedHighWater))
             : nil
-        var normalizedEvents: [[String: Any]] = []
+        var normalizedEvents: [CmuxRetainedEvent] = []
         var seenSequences = Set<Int64>()
         var highestSequence: Int64 = 0
         var nextRebaseSequence = rebaseRange?.start
         for var event in loaded {
-            guard let originalSequence = int64(event["seq"]) else { continue }
+            let originalSequence = event.sequence
             let normalizedSequence: Int64
             if seenSequences.contains(originalSequence) {
                 guard let rebaseSequence = nextRebaseSequence else {
@@ -791,9 +800,15 @@ final class CmuxEventBus: @unchecked Sendable {
                 normalizedSequence = originalSequence
             }
             if normalizedSequence != originalSequence {
-                event["legacy_seq"] = NSNumber(value: originalSequence)
-                event["seq"] = NSNumber(value: normalizedSequence)
                 needsRewrite = true
+                guard var object = event.object else { continue }
+                object["legacy_seq"] = NSNumber(value: originalSequence)
+                object["seq"] = NSNumber(value: normalizedSequence)
+                guard let line = encodeLine(object) else { continue }
+                event = CmuxRetainedEvent(
+                    sequence: normalizedSequence,
+                    line: Data(line.utf8)
+                )
             }
             normalizedEvents.append(event)
             seenSequences.insert(normalizedSequence)
@@ -801,15 +816,19 @@ final class CmuxEventBus: @unchecked Sendable {
         }
         loaded = normalizedEvents
 
-        loaded.sort { lhs, rhs in
-            (int64(lhs["seq"]) ?? 0) < (int64(rhs["seq"]) ?? 0)
-        }
+        loaded.sort { $0.sequence < $1.sequence }
 
         let nextSequence = max(highestSequence, persistedHighWater) + 1
 
+        var history = CompressedRecordHistory(limit: retainedEventLimit)
+        for event in loaded.suffix(max(1, retainedEventLimit)) {
+            // Not a slice of the mapped log, which something else could truncate.
+            history.append(sequence: event.sequence, event.detached().line)
+        }
+
         return PersistedEventRestore(
-            events: Array(loaded.suffix(max(1, retainedEventLimit))),
-            allEvents: loaded,
+            events: history,
+            allEvents: needsRewrite ? loaded.map { $0.detached() } : [],
             nextSequence: nextSequence,
             gap: gap,
             needsRewrite: needsRewrite
@@ -817,7 +836,7 @@ final class CmuxEventBus: @unchecked Sendable {
     }
 
     private static func rewritePersistedEvents(
-        _ events: [[String: Any]],
+        _ events: [CmuxRetainedEvent],
         eventLogURL: URL,
         maxEventLogBytes: UInt64
     ) {
@@ -826,7 +845,7 @@ final class CmuxEventBus: @unchecked Sendable {
         var currentSize: UInt64 = 0
 
         for event in events {
-            var persistedEvent = event
+            guard var persistedEvent = event.object else { continue }
             persistedEvent.removeValue(forKey: "legacy_seq")
             guard let line = encodeLine(persistedEvent) else { return }
             let lineBytes = UInt64(line.utf8.count) + 1

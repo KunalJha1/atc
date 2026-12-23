@@ -86,7 +86,7 @@ extension GitMetadataService {
         let includesWorkTreeRoot = acceptsAllWorkTreeEvents
             || indexSnapshot != nil
             || !indexExists
-        let trackedEntryPaths: [String]
+        let trackedEntryPaths: GitTrackedPathList
         if let indexSnapshot {
             trackedEntryPaths = sortedUniqueTrackedPaths(
                 entries: indexSnapshot.entries,
@@ -182,7 +182,7 @@ extension GitMetadataService {
     private nonisolated static func sortedUniqueTrackedPaths(
         entries: [GitIndexEntryStat],
         workTreeRoot: String
-    ) -> [String] {
+    ) -> GitTrackedPathList {
         let sortedPaths = entries.map {
             joinedPath(root: workTreeRoot, relativePath: $0.path)
         }.sorted()
@@ -191,7 +191,7 @@ extension GitMetadataService {
         for path in sortedPaths where result.last != path {
             result.append(path)
         }
-        return result
+        return GitTrackedPathList(result, root: joinedPath(root: workTreeRoot, relativePath: ""))
     }
 
     private nonisolated static func sortedUniqueNormalizedPaths(_ paths: [String]) -> [String] {
