@@ -108,6 +108,9 @@ ATC can stay open while it builds. When the build is ready, quit ATC: the new on
 | Show or hide the sidebar | `Cmd+B` | `Ctrl+Shift+B` |
 | Find in the terminal | `Cmd+F` | `Ctrl+Shift+F`, then `Enter` / `Shift+Enter`, `Esc` to close |
 | Clear the terminal | `Cmd+K` | `Ctrl+Shift+K` |
+| Search every terminal | `Cmd+Option+F` | `Ctrl+Alt+F` |
+| Copy mode: select and copy with the keyboard | `Cmd+Shift+M` | `Ctrl+Shift+M` |
+| Larger / smaller / usual text in this workspace | `Cmd+Ctrl+=` / `-` / `0` | `Ctrl+Alt+Shift+=` / `-` / `0` |
 | Clear the screen, keep the history | `Cmd+Shift+K` | `Ctrl+Alt+K` |
 | Zoom in / out / reset | `Cmd+=` / `Cmd+-` / `Cmd+0` | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` |
 | Move by word in a command | `Option+arrows` | `Alt+arrows` |
@@ -166,7 +169,7 @@ The sidebar lists every workspace with its terminals, what each agent is doing, 
 
 The `cmux` in those paths is where the app looks, so it stays.
 
-On Windows, `Ctrl+,` opens Settings: which shell new terminals run, whether Claude chats resume after a restart, and whether ATC asks before it quits. Unless you choose a shell, tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell.
+On Windows, `Ctrl+,` opens Settings: which shell new terminals run, whether Claude chats resume after a restart, whether ATC asks before it quits, and the keyboard shortcuts. Unless you choose a shell, tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell.
 
 ## Development
 

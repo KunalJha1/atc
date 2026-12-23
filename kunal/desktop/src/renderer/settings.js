@@ -1,5 +1,6 @@
 // The Settings window: how terminals start, and what ATC asks.
 import { el } from './dom.js';
+import { shortcutList } from './shortcuts.js';
 
 const { host } = window;
 
@@ -12,7 +13,7 @@ export function parseShell(line) {
 }
 
 /** Shows the settings in `dialog`. Each change is saved at once; `changed` gets them all. */
-export async function openSettings(dialog, changed) {
+export async function openSettings(dialog, changed, { commands, codeOf }) {
   if (dialog.open) return;
   const { settings, shells, file } = await host.settings();
   const save = async (change) => { changed(await host.saveSettings(change)); };
@@ -43,6 +44,7 @@ export async function openSettings(dialog, changed) {
     row('Shell', 'What new terminals run.', shell, command),
     row('Resume Claude chats', 'After a restart, a tab goes on with the chat it had.', toggle('resumeChats', 'Resume Claude chats')),
     row('Ask before quitting', 'Quitting closes what runs in the terminals.', toggle('confirmQuit', 'Ask before quitting')),
+    shortcutList(commands, settings.shortcuts, codeOf, (shortcuts) => save({ shortcuts })),
     el('footer', {}, el('small', { textContent: file, title: 'Where ATC keeps these' }), el('button', { textContent: 'Done', onclick: () => dialog.close() })),
   );
   dialog.showModal();

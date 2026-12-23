@@ -232,10 +232,10 @@ ipcMain.on('open:file', (_event, url) => {
 
 // ---------- everything else ----------
 
-const settings = () => ({ shell: state.shell, resumeChats: state.resumeChats !== false, confirmQuit: state.confirmQuit !== false });
+const settings = () => ({ shell: state.shell, resumeChats: state.resumeChats !== false, confirmQuit: state.confirmQuit !== false, shortcuts: state.shortcuts || {} });
 ipcMain.handle('settings:read', () => ({ settings: settings(), shells: terminals.knownShells(), file: stateFile() }));
 ipcMain.handle('settings:save', (event, change) => {
-  for (const name of ['shell', 'resumeChats', 'confirmQuit']) if (name in change) state[name] = change[name];
+  for (const name of ['shell', 'resumeChats', 'confirmQuit', 'shortcuts']) if (name in change) state[name] = change[name];
   writeState();
   for (const own of windows.values()) if (own !== from(event)) own.win.webContents.send('settings:changed', settings());
   return settings();

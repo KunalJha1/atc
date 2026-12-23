@@ -8,19 +8,23 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
 import './style.css';
 import { createAgentView } from './agent-view.js';
-import { el, isMac, keyName, patch, tool } from './dom.js';
+import { startCopyMode } from './copy-mode.js';
+import { el, isMac, keyName, patch, tool as toolButton } from './dom.js';
 import { icon } from './icons.js';
 import { markdownLinkProvider } from './links.js';
 import { createMarkdownView } from './markdown-view.js';
 import { openSettings } from './settings.js';
+import { bindings, keysOf } from './shortcuts.js';
 import { followTab } from './tab-drag.js';
+import { terminalSearch } from './terminal-search.js';
 
 const { host } = window;
 const $ = (id) => document.getElementById(id);
 const BASE_FONT = 13;
 const { platform, windowsBuild, home, session, live, zoom: savedZoom, settings: savedSettings } = await host.init();
 let settings = savedSettings;
-host.onSettings((next) => { settings = next; });
+const useSettings = (next) => { settings = next; drawChrome(); };
+host.onSettings(useSettings);
 document.body.classList.toggle('mac', isMac);
 $('header').prepend(icon('folder'));
 // Terminals measure their cells once, so the font has to be ready first.
@@ -109,6 +113,9 @@ async function startShell(tab, term) {
     run: run || (chat && `claude --resume ${chat.id}`) });
 }
 
+/** A workspace can make its terminals' text larger or smaller than the rest. */
+const fontOf = (tab) => Math.max(6, BASE_FONT + zoom + (locate(tab.id)?.workspace.textSize || 0));
+
 function createTerminalView(tab) {
   const element = document.createElement('div');
   element.className = 'term';
@@ -116,7 +123,7 @@ function createTerminalView(tab) {
     allowProposedApi: true,
     cursorBlink: true,
     fontFamily: '"JetBrains Mono", "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace',
-    fontSize: BASE_FONT + zoom,
+    fontSize: fontOf(tab),
     scrollback: 10000,
     overviewRuler: { width: 8 },
     theme: THEME,
@@ -163,6 +170,7 @@ function createTerminalView(tab) {
     if (data.startsWith('9;')) {
       view.prompted = true;
       view.busy = false;
+      view.prompts = [...(view.prompts || []).filter((mark) => !mark.isDisposed), term.registerMarker(0)].filter(Boolean).slice(-1000);
       setCwd(data.slice(2).replace(/^"|"$/g, ''));
     } else if (!data.startsWith('4;')) attention(tab.id, data);
     return true;
@@ -226,7 +234,7 @@ function createTerminalView(tab) {
   };
   view.hide = () => { view.webgl?.dispose(); view.webgl = null; };
   view.focus = () => term.focus();
-  view.zoom = () => { term.options.fontSize = BASE_FONT + zoom; view.fit(); };
+  view.zoom = () => { term.options.fontSize = fontOf(tab); view.fit(); };
   view.release = () => { view.hide(); term.dispose(); };
   view.dispose = () => { host.kill(tab.id); view.release(); };
   new ResizeObserver(() => view.fit()).observe(element);
@@ -668,6 +676,8 @@ function attention(tabId, body) {
 window.addEventListener('focus', () => focusPane(focusedPane().id));
 
 // ---------- drawing ----------
+
+const tool = (name, label, onclick, usual) => toolButton(name, label, onclick, usual && keys().shown(usual));
 
 function drawToolbar() {
   const unread = unreadTabs().length;
@@ -1578,8 +1588,18 @@ function setZoom(next) {
   zoom = bounded;
   applyZoom();
   host.saveZoom(zoom);
+  showSize(BASE_FONT + zoom);
+}
+/** Changes the text size in this workspace's terminals only; null goes back to the usual one. */
+function setTextSize(step) {
+  current.textSize = step === null ? undefined : Math.max(-6 - zoom, Math.min(27 - zoom, (current.textSize || 0) + step)) || undefined;
+  for (const tab of tabsOf(current)) views.get(tab.id)?.zoom();
+  save();
+  showSize(BASE_FONT + zoom + (current.textSize || 0));
+}
+function showSize(size) {
   const badge = $('zoom');
-  badge.textContent = `${Math.round(((BASE_FONT + zoom) / BASE_FONT) * 100)}%`;
+  badge.textContent = `${Math.round((size / BASE_FONT) * 100)}%`;
   badge.hidden = false;
   badge.classList.remove('fading');
   clearTimeout(zoomTimer);
@@ -1611,7 +1631,7 @@ const matches = (text, query) => {
 function drawPicker() {
   const query = $('picker-input').value;
   const exact = (item) => (item.name.toLowerCase().includes(query.toLowerCase()) ? 0 : 1);
-  choices = listed.filter((item) => item.always || matches(item.search, query))
+  choices = typeof listed === 'function' ? listed(query) : listed.filter((item) => item.always || matches(item.search, query))
     .sort((a, b) => (a.always ? 1 : 0) - (b.always ? 1 : 0) || exact(a) - exact(b));
   selected = Math.min(selected, Math.max(0, choices.length - 1));
   $('picker-list').replaceChildren(...(choices.length
@@ -1619,9 +1639,10 @@ function drawPicker() {
       el('span', { textContent: item.name }),
       ...(item.path ? [el('small', { className: 'path', textContent: item.path })] : []),
       el('small', { textContent: item.detail || (item.group && choices.find((c) => c.group === item.group) === item ? item.group : '') })))
-    : [el('p', { textContent: 'Nothing matches.' })]));
+    : [el('p', { textContent: typeof listed === 'function' && query.trim().length < 2 ? 'Type two letters or more.' : 'Nothing matches.' })]));
   $('picker-list').querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
 }
+/** `items` is the list to filter, or a function that finds the items for a query. */
 function openPicker(label, items) {
   listed = items;
   selected = 0;
@@ -1643,7 +1664,7 @@ async function showPicker() {
   const folders = await host.recent();
   openPicker('Open a recent folder', [
     ...folders.map(folderItem),
-    { name: 'Open another folder…', detail: keyName('Mod+Shift+O'), always: true, run: pickFolder },
+    { name: 'Open another folder…', detail: keyName(keys().shown('Mod+Shift+O')), always: true, run: pickFolder },
   ]);
 }
 async function showBesidePicker() {
@@ -1737,6 +1758,7 @@ function closeFind() {
   $('find').hidden = true;
   findListener?.dispose();
   findListener = null;
+  copyMode?.follow();
   for (const view of views.values()) view.search?.clearDecorations();
   focusPane(current.pane);
 }
@@ -1746,6 +1768,24 @@ $('find-input').addEventListener('keydown', (event) => {
   if (event.key === 'Enter' || event.key === 'F3') { event.preventDefault(); findStep(event.shiftKey ? -1 : 1); }
   if (event.key === 'Escape') { event.preventDefault(); closeFind(); }
 });
+/** Searches every terminal opened since ATC started. */
+function searchTerminals() {
+  const find = terminalSearch(workspaces.flatMap((w) => tabsOf(w).map((tab) => ({ term: views.get(tab.id)?.term, tab, w }))).filter(({ term }) => term));
+  openPicker('Search every terminal', (query) => find(query).map(({ term, about: { tab, w }, row, text, at, length }) => ({
+    name: text.trim(), detail: `${w.name} · ${titleOf(tab)}`, run: () => {
+      activate(tab.id);
+      term.scrollToLine(Math.max(0, row - Math.floor(term.rows / 2)));
+      term.select(at, row, length);
+    } })));
+}
+
+let copyMode = null;
+function toggleCopyMode() {
+  if (copyMode) return copyMode.end();
+  const view = focusedView();
+  if (!view?.term) return;
+  copyMode = startCopyMode(view, { copy: host.writeClipboard, search: openFind, step: findStep, ended: () => { copyMode = null; } });
+}
 $('find-prev').addEventListener('click', () => findStep(-1));
 $('find-next').addEventListener('click', () => findStep(1));
 $('find-close').addEventListener('click', closeFind);
@@ -1765,10 +1805,11 @@ function showAlerts() {
   openPicker('Go to an alert', items.sort((a, b) => b.at - a.at));
 }
 
-const showSettings = () => openSettings($('settings'), (next) => { settings = next; });
-$('settings').addEventListener('close', () => focusPane(current.pane));
+const showSettings = () => openSettings($('settings'), useSettings, { commands: COMMANDS.filter(([, keys]) => keys !== 'Alt+F4'), codeOf });
+$('settings').addEventListener('close', () => { render(); focusPane(current.pane); });
 
 const COMMANDS = [
+  ['Command Palette…', 'Mod+Shift+P', () => showCommands()],
   ['Go to Workspace or Recent Folder…', 'Mod+P', showQuickOpen],
   ['Open Recent Folder…', '', showPicker],
   ['Open Folder…', 'Mod+Shift+O', pickFolder],
@@ -1808,9 +1849,14 @@ const COMMANDS = [
   ['Zoom In', 'Mod+=', () => setZoom(zoom + 1)],
   ['Zoom Out', 'Mod+-', () => setZoom(zoom - 1)],
   ['Reset Zoom', 'Mod+0', () => setZoom(0)],
+  ['Larger Text in This Workspace', 'Mod+Alt+Shift+=', () => setTextSize(1)],
+  ['Smaller Text in This Workspace', 'Mod+Alt+Shift+-', () => setTextSize(-1)],
+  ['Usual Text Size in This Workspace', 'Mod+Alt+Shift+0', () => setTextSize(null)],
   ['Clear Terminal', isMac ? 'Mod+K' : 'Mod+Shift+K', clearTerminal],
   ['Clear Screen, Keep History', 'Mod+Alt+K', clearScreen],
   ['Find…', 'Mod+Shift+F', openFind],
+  ['Search Every Terminal…', 'Mod+Alt+F', searchTerminals],
+  ['Copy Mode', 'Mod+Shift+M', toggleCopyMode],
   ['Zoom Split', 'Mod+Shift+Enter', toggleSplitZoom],
   ['Equalize Splits', 'Mod+Alt+=', equalizeSplits],
   ['Settings…', 'Mod+,', showSettings],
@@ -1820,7 +1866,8 @@ const COMMANDS = [
   ['Close Window', isMac ? 'Mod+Ctrl+W' : 'Alt+F4', host.closeWindow],
   ['Quit ATC', '', host.quit],
 ];
-const showCommands = () => openPicker('Run a command', COMMANDS.map(([name, keys, run]) => ({ name, detail: keyName(keys), search: name, run })));
+const keys = () => bindings(COMMANDS, settings.shortcuts);
+const showCommands = () => openPicker('Run a command', COMMANDS.map(([name, usual, run]) => ({ name, detail: keyName(keys().keysFor(name, usual)), search: name, run })));
 
 // ---------- sidebar width ----------
 
@@ -1857,6 +1904,7 @@ const withShift = {
   KeyR: () => rename(current),
   KeyK: clearTerminal,
   KeyF: openFind,
+  KeyM: toggleCopyMode,
   Enter: toggleSplitZoom,
   NumpadEnter: toggleSplitZoom,
   BracketLeft: () => cycleTab(-1),
@@ -1879,6 +1927,7 @@ const withAlt = {
   KeyT: closeOthers,
   KeyU: () => toggleUnread(current),
   KeyG: foldGroup,
+  KeyF: searchTerminals,
   KeyB: goToLastPrompt,
   KeyK: clearScreen,
   Equal: equalizeSplits,
@@ -1887,6 +1936,9 @@ const withAltShift = {
   KeyT: reopenTab,
   KeyN: newPaneAutoLayout,
   KeyU: laterAndNext,
+  Equal: Object.assign(() => setTextSize(1), { repeats: true }),
+  Minus: Object.assign(() => setTextSize(-1), { repeats: true }),
+  Digit0: () => setTextSize(null),
   BracketLeft: () => moveWorkspace(current, -1),
   BracketRight: () => moveWorkspace(current, 1),
 };
@@ -1931,6 +1983,14 @@ window.addEventListener('keydown', (event) => {
     if (!event.repeat || action.repeats) action();
   };
   const repeating = (action) => Object.assign(action, { repeats: true });
+  // Any key pressed elsewhere than in its own terminal ends copy mode.
+  if (copyMode && copyMode.view !== focusedView()) copyMode.end();
+  const command = keys().find(keysOf(event, code));
+  if (command) return run(command);
+  // Copy mode takes the keys its terminal would get.
+  if (copyMode?.key(event)) { event.preventDefault(); event.stopPropagation(); return; }
+  // The usual keys of a command that was given others.
+  if (command === null) return;
   const digit = /^Digit([1-9])$/.exec(code)?.[1];
   const plainMod = mod(event) && !event.altKey && !event.shiftKey;
 

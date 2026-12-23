@@ -657,6 +657,104 @@ try {
     await page.keyboard.press(`${MOD}+Shift+W`);
   });
 
+  await step('copy mode selects and copies with the keyboard', async () => {
+    await page.keyboard.press(`${MOD}+Shift+T`);
+    await until('a prompt', async () => (await screen()).trim());
+    await type('echo "first-line"; echo "second-line"');
+    await until('output', async () => (await screen()).includes('\nsecond-line'));
+    const before = await screen();
+    const copied = () => app.evaluate(({ clipboard }) => clipboard.readText());
+    const find = async (text) => {
+      await page.keyboard.press('/');
+      await page.locator('#find-input').fill(text);
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Escape');
+    };
+    await page.keyboard.press(`${MOD}+Shift+M`);
+    await page.waitForSelector('.copy-mode');
+    await find('second-line');
+    await page.keyboard.press('0');
+    await page.keyboard.press('k');
+    await page.keyboard.press('v');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('l');
+    await page.keyboard.press('y');
+    await until('it to end', async () => (await page.locator('.copy-mode').count()) === 0);
+    assert.equal(await copied(), 'first');
+    await page.keyboard.press(`${MOD}+Shift+M`);
+    await find('second-line');
+    await page.keyboard.press('k');
+    await page.keyboard.press('2');
+    await page.keyboard.press('Shift+Y');
+    assert.equal((await copied()).replaceAll('\r', '').trim(), 'first-line\nsecond-line');
+    assert.equal(await screen(), before, 'the shell got none of these keys');
+    await page.keyboard.press(`${MOD}+Shift+M`);
+    await page.keyboard.press('q');
+    assert.equal(await page.locator('.copy-mode').count(), 0);
+  });
+
+  await step('text can be found in any terminal', async () => {
+    await page.keyboard.press(`${MOD}+1`);
+    await page.keyboard.press(`${MOD}+Alt+F`);
+    await page.locator('#picker-input').fill('SECOND-line');
+    await until('results', async () => (await page.locator('#picker-list button').count()) > 0);
+    await page.screenshot({ path: path.join(out, 'search.png') });
+    await page.keyboard.press('Enter');
+    await until('its terminal', async () => (await screen()).includes('\nsecond-line'));
+    const selected = await page.evaluate(() => window.testViews.get(document.querySelector('.pane.focused .tab.active').dataset.id).term.getSelection());
+    assert.equal(selected.toLowerCase(), 'second-line');
+    await page.keyboard.press(`${MOD}+Shift+W`);
+  });
+
+  await step('one workspace can have larger text', async () => {
+    const size = () => page.evaluate(() => window.testViews.get(document.querySelector('.pane.focused .tab.active').dataset.id).term.options.fontSize);
+    const usual = await size();
+    await page.keyboard.press(`${MOD}+Alt+Shift+Equal`);
+    await page.keyboard.press(`${MOD}+Alt+Shift+Equal`);
+    assert.equal(await size(), usual + 2);
+    await page.keyboard.press(`${MOD}+Shift+N`);
+    await until('a prompt', async () => (await screen()).trim());
+    assert.equal(await size(), usual, 'other workspaces keep theirs');
+    await page.keyboard.press(`${MOD}+Alt+W`);
+    await page.locator('.workspace', { hasText: 'my project' }).first().click();
+    assert.equal(await size(), usual + 2);
+    await page.keyboard.press(`${MOD}+Alt+Shift+0`);
+    assert.equal(await size(), usual);
+  });
+
+  await step('shortcuts can be changed', async () => {
+    const saved = () => JSON.parse(fs.readFileSync(path.join(root, 'data', 'state.json'), 'utf8')).shortcuts;
+    const keysFor = (name) => page.getByRole('button', { name: `Shortcut for ${name}`, exact: true });
+    const open = async () => {
+      await page.keyboard.press(`${MOD}+,`);
+      await page.locator('#settings summary').click();
+    };
+    await open();
+    await keysFor('New Tab').click();
+    await page.keyboard.press(`${MOD}+Shift+P`);
+    assert.match(await page.locator('.setting-list > small').textContent(), /already runs/);
+    await keysFor('New Tab').click();
+    await page.keyboard.press(`${MOD}+V`);
+    assert.match(await page.locator('.setting-list > small').textContent(), /can't be changed/);
+    await keysFor('New Tab').click();
+    await page.keyboard.press(`${MOD}+Alt+J`);
+    await until('it to be saved', () => saved()?.['New Tab'] === 'Mod+Alt+J');
+    await page.screenshot({ path: path.join(out, 'shortcuts.png') });
+    await page.keyboard.press('Escape');
+    const before = await tabs();
+    await page.keyboard.press(`${MOD}+Shift+T`);
+    assert.equal(await tabs(), before, 'the old keys do nothing');
+    await page.keyboard.press(`${MOD}+Alt+J`);
+    assert.equal(await tabs(), before + 1);
+    await page.keyboard.press(`${MOD}+Shift+W`);
+    await open();
+    await page.getByRole('button', { name: 'Reset New Tab', exact: true }).click();
+    await until('the usual keys', () => saved()?.['New Tab'] === undefined);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press(`${MOD}+Shift+T`);
+    assert.equal(await tabs(), before + 1);
+    await page.keyboard.press(`${MOD}+Shift+W`);
+  });
+
   await step('new panes with automatic layout fill equal columns, as on the Mac', async () => {
     await page.keyboard.press(`${MOD}+Shift+N`);
     const columns = async () => {

@@ -239,3 +239,13 @@ dialog::backdrop { background: #0003; }
 #settings footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 12px; border-top: 1px solid #404040; }
 #settings footer small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
 #settings footer button { flex: none; padding: 4px 16px; color: #fff; background: var(--accent); border-radius: 5px; }
+#settings { max-height: 86vh; overflow-y: auto; }
+.setting-list { padding: 11px 0; border-top: 1px solid #404040; }
+.setting-list summary { font-weight: 600; cursor: default; }
+.setting-list > small { display: block; padding: 6px 0; font-size: 12px; color: var(--muted); }
+.shortcuts { max-height: 40vh; overflow-y: auto; }
+.shortcuts > div { display: flex; align-items: center; gap: 8px; padding: 3px 8px 3px 0; }
+.shortcuts span { flex: 1; }
+.shortcuts button { padding: 2px 9px; font-size: 12px; border: 1px solid #555; border-radius: 5px; }
+.shortcuts .waiting { border-color: var(--accent); }
+.copy-mode { position: absolute; top: 6px; right: 16px; z-index: 4; padding: 2px 9px; font-size: 11px; color: #fff; background: var(--accent); border-radius: 5px; pointer-events: none; }
