@@ -287,8 +287,6 @@ configure_production
 cat <<EOF
 
 ==> Development profiles are configured in $DEV_ENV_FILE.
-    Personal dogfood: scripts/dev-setup.sh --tag <your-initials>
-    Simulator testing: scripts/dev-setup.sh --tag <test-tag> --agent
     Refresh one profile: --refresh (personal), --refresh-agent, or --refresh-production.
 
     Production verification requires a launcher configured for production and

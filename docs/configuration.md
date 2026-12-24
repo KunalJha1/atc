@@ -2,7 +2,7 @@
 
 Global app preferences live in `~/.config/cmux/cmux.json`.
 
-For themes, fonts, transparency, and other appearance settings across Ghostty config and `cmux.json`, see [Customizing cmux's look](customizing-appearance.md).
+For themes, fonts, transparency, and other appearance settings across Ghostty config and `cmux.json`, see Customizing cmux's look.
 
 ## Automation socket trust boundary
 
@@ -417,7 +417,7 @@ inserts nothing — exactly like an `scp` failure.
 
 ## `automation.workspaceAutoNaming`
 
-Opt-in AI auto-naming of workspaces and tabs from agent conversation content. When enabled, cmux summarizes supported agent sessions into short sidebar and tab names using each agent's own binary, and refreshes them as the conversation topic shifts. See [workspace-auto-naming.md](workspace-auto-naming.md) for the supported adapter list and full behavior.
+Opt-in AI auto-naming of workspaces and tabs from agent conversation content. When enabled, cmux summarizes supported agent sessions into short sidebar and tab names using each agent's own binary, and refreshes them as the conversation topic shifts. See workspace-auto-naming.md for the supported adapter list and full behavior.
 
 ```json
 {

@@ -299,7 +299,7 @@ record, or placement decision, and `cmux current` does not ingest
 
 `cmux current --json` and **Find Work** continue to read the same bounded,
 read-only projection of work already owned by CMUX, as described in
-[Current work](current-work.md). When an existing owner records its normal
+Current work. When an existing owner records its normal
 lifecycle change, that ordinary CMUX projection reflects it. The execution
 transport, machine placement, physical attempt, and recovery truth remain with
 their existing owners rather than being duplicated into a second CMUX ledger.
@@ -919,7 +919,7 @@ response frame is an `ack`; sequence resume metadata lives under `ack.resume` as
 `after_seq`, `oldest_seq`, `latest_seq`, `next_seq`, and `gap`. Event frames
 carry a process-local monotonic `seq` and a stable `id` for dedupe. Clients
 should persist `seq` after processing each event and reconnect with that value.
-See [events.md](events.md) for the full protocol and event catalog. Every emitted event is also appended to
+See events.md for the full protocol and event catalog. Every emitted event is also appended to
 `~/.cmuxterm/events.jsonl`, including model lifecycle events for window
 creation, close, focus, key-window state, workspace selection, pane focus, and
 surface selection, focus, creation, or closure. The stream is bounded: cmux keeps

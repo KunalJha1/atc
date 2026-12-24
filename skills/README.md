@@ -7,8 +7,8 @@ and flags; repository instructions own build and test rules.
 
 ## Working on the repository
 
-Run repository commands only from a [trusted checkout](../docs/contributor-verification.md#trust-boundary);
-even `verify-local.py --help` and `--list` load repository code.
+Run repository commands only from a checkout you trust: even `verify-local.py --help`
+loads repository code.
 
 For a local iteration, start with `python3 scripts/verify-local.py --help`.
 `--swift-changed` discovers current Swift edits; `--list` exposes focused checks.
