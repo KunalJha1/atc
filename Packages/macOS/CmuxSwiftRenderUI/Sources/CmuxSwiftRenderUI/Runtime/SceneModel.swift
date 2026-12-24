@@ -47,6 +47,59 @@ public enum ScenePropValue: Equatable, Sendable {
     }
 }
 
+/// The style steps a node uses, from the property names its program has sent.
+///
+/// The runtime sends every property a node can have when it creates the node,
+/// with null for one that has no value yet. So a step a node doesn't use at
+/// first never appears later, and leaving it out can't change view identity.
+struct SceneStyleSteps: OptionSet, Sendable {
+    let rawValue: UInt32
+
+    static let font = SceneStyleSteps(rawValue: 1 << 0)
+    static let textStyle = SceneStyleSteps(rawValue: 1 << 1)
+    static let color = SceneStyleSteps(rawValue: 1 << 2)
+    static let textLimits = SceneStyleSteps(rawValue: 1 << 3)
+    static let fixedSize = SceneStyleSteps(rawValue: 1 << 4)
+    static let fade = SceneStyleSteps(rawValue: 1 << 5)
+    static let rotation = SceneStyleSteps(rawValue: 1 << 6)
+    static let box = SceneStyleSteps(rawValue: 1 << 7)
+    static let frame = SceneStyleSteps(rawValue: 1 << 8)
+    static let opacity = SceneStyleSteps(rawValue: 1 << 9)
+    static let margin = SceneStyleSteps(rawValue: 1 << 10)
+    static let hover = SceneStyleSteps(rawValue: 1 << 11)
+    static let cursor = SceneStyleSteps(rawValue: 1 << 12)
+    static let layoutPriority = SceneStyleSteps(rawValue: 1 << 13)
+    static let hoverVisibility = SceneStyleSteps(rawValue: 1 << 14)
+    static let tap = SceneStyleSteps(rawValue: 1 << 15)
+    static let flexibleFrame = SceneStyleSteps(rawValue: 1 << 16)
+
+    /// Steps that children would inherit through the environment.
+    static let inheritedText: SceneStyleSteps = [.textStyle, .textLimits]
+
+    static let byProperty: [String: SceneStyleSteps] = [
+        "font": .font, "weight": .font,
+        "bold": .textStyle, "italic": .textStyle, "monospaced": .textStyle,
+        "color": .color, "secondary": .color,
+        "lineLimit": .textLimits, "truncation": .textLimits,
+        "fixedSize": .fixedSize,
+        "fade": .fade,
+        "rotation": .rotation,
+        "padding": .box, "paddingHorizontal": .box, "paddingVertical": .box,
+        "paddingTop": .box, "paddingBottom": .box, "paddingLeading": .box, "paddingTrailing": .box,
+        "background": .box, "cornerRadius": .box, "borderColor": .box, "borderWidth": .box,
+        "width": .frame, "height": .frame,
+        "minWidth": .flexibleFrame, "maxWidth": .flexibleFrame,
+        "minHeight": .flexibleFrame, "maxHeight": .flexibleFrame,
+        "opacity": .opacity, "dragSet": .opacity,
+        "marginLeading": .margin,
+        "hoverBackground": .hover,
+        "cursor": .cursor,
+        "layoutPriority": .layoutPriority,
+        "showOnHover": .hoverVisibility, "hideOnHover": .hoverVisibility,
+        "tappable": .tap, "doubleTappable": .tap,
+    ]
+}
+
 /// One retained scene node. `@Observable` so a SwiftUI view that reads this
 /// node's `props`/`children` re-renders when — and only when — this node
 /// changes. That is the fine-grained update path: a JS effect that changes one
@@ -58,11 +111,28 @@ public final class SceneNode: Identifiable {
     public let type: String
     public internal(set) var props: [String: ScenePropValue] = [:]
     public internal(set) var children: [String] = []
+    /// Not observed: a property's first value also changes `props`.
+    @ObservationIgnored private(set) var styleSteps: SceneStyleSteps = []
 
     init(id: String, type: String) {
         self.id = id
         self.type = type
     }
+
+    /// Records that the program can set `key`, even if it has no value yet.
+    func declare(_ key: String) {
+        guard let step = SceneStyleSteps.byProperty[key] else { return }
+        styleSteps.formUnion(step)
+    }
+
+    /// Whether this kind of node lays out children. Decided by type, so it
+    /// stays the same while children come and go.
+    var isContainer: Bool { !Self.leafTypes.contains(type) }
+
+    private static let leafTypes: Set<String> = [
+        "text", "image", "spacer", "divider", "circle", "capsule", "rectangle",
+        "roundedRectangle", "progress", "textfield",
+    ]
 
     func string(_ key: String) -> String? { props[key]?.stringValue }
     func double(_ key: String) -> Double? { props[key]?.doubleValue }
@@ -108,6 +178,7 @@ public final class SceneStore {
             autofocusGate.noteNodeCreated(id)
         case "update":
             guard let node = nodes[id], let key = op["key"] as? String else { return }
+            node.declare(key)
             let value = op["value"].flatMap { ScenePropValue(json: $0) }
             if node.props[key] != value {
                 if let value {

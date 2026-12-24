@@ -1,4 +1,5 @@
 import AppKit
+import CmuxFoundation
 import SwiftUI
 
 /// Sends a scene UI event (tap, move) back to the JS runtime.
@@ -25,7 +26,17 @@ private struct SceneHoveredKey: EnvironmentKey {
 
 
 
+private struct SceneInheritedTextKey: EnvironmentKey {
+    static let defaultValue: SceneStyleSteps = []
+}
+
 extension EnvironmentValues {
+    /// Text steps an ancestor container put in the environment.
+    fileprivate var sceneInheritedText: SceneStyleSteps {
+        get { self[SceneInheritedTextKey.self] }
+        set { self[SceneInheritedTextKey.self] = newValue }
+    }
+
     var sceneStore: SceneStore? {
         get { self[SceneStoreKey.self] }
         set { self[SceneStoreKey.self] = newValue }
@@ -75,9 +86,14 @@ struct SceneNodeView: View {
 
 private struct SceneNodeContent: View {
     let node: SceneNode
+    /// True inside a stack that leaves its spacing to SwiftUI, which derives
+    /// the gaps from how each child is wrapped. Such a child keeps its padding
+    /// and frame wrappers even when they do nothing, so the gaps stay put.
+    var isInDefaultSpacedStack = false
     @Environment(\.sceneStore) private var store
     @Environment(\.sceneEventSink) private var sink
-    @Environment(\.sceneHovered) private var ancestorHovered
+    @Environment(\.sceneInheritedText) private var inheritedText
+    @Environment(\.cmuxGlobalFontMagnificationPercent) private var fontPercent
     @State private var lastTapAt: Date?
 
     var body: some View {
@@ -117,7 +133,7 @@ private struct SceneNodeContent: View {
                     delay: node.double("marquee") ?? 0.5
                 )
             } else {
-                Text(node.string("text") ?? "")
+                plainText
             }
         case "image":
             Image(systemName: node.string("systemName") ?? "questionmark.square.dashed")
@@ -176,9 +192,46 @@ private struct SceneNodeContent: View {
     @ViewBuilder
     private var children: some View {
         // contextMenu children never render inline (see body).
-        ForEach(node.children.filter { store?.node($0)?.type != "contextMenu" }, id: \.self) { childId in
-            SceneNodeView(nodeId: childId)
+        ForEach(inlineChildren) { child in
+            SceneNodeContent(node: child, isInDefaultSpacedStack: leavesSpacingToSwiftUI)
         }
+    }
+
+    private var leavesSpacingToSwiftUI: Bool {
+        switch node.type {
+        case "vstack", "hstack", "lazyVStack": spacing == nil
+        case "group": isInDefaultSpacedStack
+        default: false
+        }
+    }
+
+    /// A group without children shows nothing, so it needs no view. Reading its
+    /// children here brings this node back when the group gains one.
+    private var inlineChildren: [SceneNode] {
+        node.children.compactMap { store?.node($0) }.filter { child in
+            child.type != "contextMenu" && !(child.type == "group" && child.children.isEmpty)
+        }
+    }
+
+    /// Text with its own font, style and color, which `Text` can hold itself.
+    private var plainText: Text {
+        var text = Text(node.string("text") ?? "")
+        if let spec = fontSpec {
+            text = text.font(.system(
+                size: GlobalFontMagnification.scaledSize(spec.baseSize, percent: fontPercent),
+                weight: spec.weight ?? .regular,
+                design: spec.design
+            ))
+        }
+        if node.bool("bold") { text = text.fontWeight(.bold) }
+        if node.bool("italic") { text = text.italic() }
+        if node.bool("monospaced") { text = text.monospaced() }
+        if let color = resolvedColor { text = text.foregroundStyle(color) }
+        return text
+    }
+
+    private var isPlainText: Bool {
+        node.type == "text" && node.props["marquee"] == nil
     }
 
     /// Shapes fill with `fill`/`color`, optionally stroke on top (both can be
@@ -202,31 +255,69 @@ private struct SceneNodeContent: View {
     /// Applies the node's style props in one fixed, documented order:
     /// font → color → lineLimit/truncation → fixedSize → padding →
     /// background → cornerRadius → border → frame → opacity → cursor → tap.
-    @ViewBuilder
+    ///
+    /// Only the steps the node declares are applied. Most nodes use two or
+    /// three of them, and each unused modifier would still cost SwiftUI memory
+    /// and update time on every node. The steps of a node are fixed, so the
+    /// erased type, and with it the view's identity, is too.
     private func styled(_ view: some View) -> some View {
-        // Hover-revealed children (a row's close button): present only while
-        // the hover-tracking ancestor is hovered. Opacity keeps layout stable.
-        let hoverVisible = !(node.bool("showOnHover") && !ancestorHovered)
-            && !(node.bool("hideOnHover") && ancestorHovered)
-        let base = view
-            .modifier(OptionalDSLFont(spec: fontSpec))
-            .modifier(SceneTextStyle(node: node))
-            .modifier(OptionalForeground(color: resolvedColor))
-            .modifier(SceneTextLimits(node: node))
-            .modifier(SceneFixedSize(node: node))
-            .modifier(SceneTrailingFade(node: node))
-            .modifier(SceneBoxStyle(node: node))
-            .modifier(SceneCursor(node: node))
-            // A truncating Text and a Spacer are both "flexible" to HStack
-            // layout, which would split the width between them and truncate
-            // the text at half the row. Truncating text therefore outranks
-            // spacers by default; `.layoutPriority(n)` overrides.
-            .layoutPriority(
+        let steps = node.styleSteps
+        var styled = AnyView(view)
+        // Text props belong to the node that sets them. They travel in the
+        // environment, so below a container that sets any, children reset them.
+        let text = steps.union(inheritedText)
+        if !isPlainText {
+            if steps.contains(.font) { styled = AnyView(styled.modifier(OptionalDSLFont(spec: fontSpec))) }
+            if steps.contains(.color) { styled = AnyView(styled.modifier(OptionalForeground(color: resolvedColor))) }
+        }
+        if !isPlainText && text.contains(.textStyle) || inheritedText.contains(.textStyle) {
+            styled = AnyView(
+                styled
+                    .fontWeight(node.bool("bold") ? .bold : nil)
+                    .italic(node.bool("italic"))
+                    .monospaced(node.bool("monospaced"))
+            )
+        }
+        if text.contains(.textLimits) {
+            styled = AnyView(
+                styled
+                    .lineLimit(node.double("lineLimit").map { Int($0) })
+                    .truncationMode(dslTruncationMode(node.string("truncation")))
+            )
+        }
+        if steps.contains(.fixedSize) { styled = AnyView(styled.modifier(SceneFixedSize(node: node))) }
+        if steps.contains(.fade) { styled = AnyView(styled.modifier(SceneTrailingFade(node: node))) }
+        if steps.contains(.hover) {
+            styled = AnyView(styled.modifier(SceneHoverBoxStyle(node: node, wrapsFully: isInDefaultSpacedStack)))
+        } else {
+            styled = node.boxStyled(
+                styled,
+                backgroundToken: node.string("background"),
+                wrapsFully: isInDefaultSpacedStack
+            )
+        }
+        if steps.contains(.cursor) { styled = AnyView(styled.modifier(SceneCursor(node: node))) }
+        // A truncating Text and a Spacer are both "flexible" to HStack
+        // layout, which would split the width between them and truncate
+        // the text at half the row. Truncating text therefore outranks
+        // spacers by default; `.layoutPriority(n)` overrides. Containers
+        // always set one, so a child's priority can't pass through them.
+        if steps.contains(.layoutPriority) || node.isContainer
+            || (node.type == "text" && steps.contains(.textLimits)) {
+            styled = AnyView(styled.layoutPriority(
                 node.double("layoutPriority")
                     ?? (node.type == "text" && node.props["lineLimit"] != nil ? 1 : 0)
-            )
-            .opacity(hoverVisible ? 1 : 0)
-            .allowsHitTesting(hoverVisible)
+            ))
+        }
+        if steps.contains(.hoverVisibility) { styled = AnyView(styled.modifier(SceneHoverVisibility(node: node))) }
+        if node.isContainer, !text.isDisjoint(with: .inheritedText) {
+            styled = AnyView(styled.environment(\.sceneInheritedText, text.intersection(.inheritedText)))
+        }
+        return tappable(styled)
+    }
+
+    @ViewBuilder
+    private func tappable(_ base: AnyView) -> some View {
         let doubleTappable = node.bool("doubleTappable")
         let tappable = node.bool("tappable")
         if doubleTappable || tappable {
@@ -426,29 +517,6 @@ private struct SceneTextFieldView: NSViewRepresentable {
     }
 }
 
-/// Bold/italic/monospaced toggles for text nodes.
-private struct SceneTextStyle: ViewModifier {
-    let node: SceneNode
-
-    func body(content: Content) -> some View {
-        content
-            .fontWeight(node.bool("bold") ? .bold : nil)
-            .italic(node.bool("italic"))
-            .monospaced(node.bool("monospaced"))
-    }
-}
-
-/// Line-limit and truncation for text nodes.
-private struct SceneTextLimits: ViewModifier {
-    let node: SceneNode
-
-    func body(content: Content) -> some View {
-        content
-            .lineLimit(node.double("lineLimit").map { Int($0) })
-            .truncationMode(dslTruncationMode(node.string("truncation")))
-    }
-}
-
 /// `.fixedSize()`: keeps a view at its ideal size on the chosen axes, so a
 /// button or badge beside stretching text isn't squeezed.
 private struct SceneFixedSize: ViewModifier {
@@ -478,18 +546,29 @@ func sceneMaterial(_ token: String?) -> Material? {
     }
 }
 
-/// Padding, background (with hover), corner radius, border, frame, opacity —
-/// the box styling half of the fixed modifier order.
-///
-/// All rounding uses `.continuous` corner curvature (the squircle), matching
-/// modern macOS chrome. `hoverBackground` is a host-side visual: the hover
-/// state never round-trips through the JS runtime, so it is latency-free and
-/// costs nothing when the prop is absent.
-private struct SceneBoxStyle: ViewModifier {
+/// Hover-revealed children (a row's close button): shown only while the
+/// hover-tracking ancestor is hovered. Opacity keeps layout stable.
+private struct SceneHoverVisibility: ViewModifier {
     let node: SceneNode
+    @Environment(\.sceneHovered) private var ancestorHovered
+
+    func body(content: Content) -> some View {
+        let visible = !(node.bool("showOnHover") && !ancestorHovered)
+            && !(node.bool("hideOnHover") && ancestorHovered)
+        content
+            .opacity(visible ? 1 : 0)
+            .allowsHitTesting(visible)
+    }
+}
+
+/// The box styling half of the fixed modifier order, for a node with a
+/// `hoverBackground`: a host-side visual, so the hover state never round-trips
+/// through the JS runtime and is latency-free.
+private struct SceneHoverBoxStyle: ViewModifier {
+    let node: SceneNode
+    let wrapsFully: Bool
     @State private var isHovered = false
     @Environment(\.sceneDraggedNodeId) private var draggedNodeId
-    @Environment(\.sceneStore) private var store
 
     func body(content: Content) -> some View {
         // Mid-drag, only the dragged row may show its hover wash - and the
@@ -501,58 +580,7 @@ private struct SceneBoxStyle: ViewModifier {
         let backgroundToken = (forcedHover || (isHovered && hoverAllowed))
             ? (node.string("hoverBackground") ?? node.string("background"))
             : node.string("background")
-        // Rotation applies to the raw content INSIDE the padded box (a
-        // turning chevron spins in place; its layout box never moves) and
-        // animates with the accordion's critically damped spring so a
-        // chevron turn and a group collapse read as one motion.
-        let rotation = node.double("rotation")
-        let rotated = Group {
-            if let rotation {
-                content
-                    .rotationEffect(.degrees(rotation))
-                    .animation(.spring(response: 0.26, dampingFraction: 1.0), value: rotation)
-            } else {
-                content
-            }
-        }
-        let padded = rotated.padding(paddingInsets)
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let backed = Group {
-            if let material = sceneMaterial(backgroundToken) {
-                padded.background(material, in: shape)
-            } else if let background = dslColor(backgroundToken) {
-                padded.background(background, in: shape)
-            } else if cornerRadius > 0 {
-                padded.clipShape(shape)
-            } else {
-                padded
-            }
-        }
-        let bordered = Group {
-            if let borderColor = dslColor(node.string("borderColor")) {
-                backed.overlay(
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .stroke(borderColor, lineWidth: CGFloat(node.double("borderWidth") ?? 1))
-                )
-            } else {
-                backed
-            }
-        }
-        return bordered
-            .frame(
-                minWidth: dimension("minWidth"),
-                maxWidth: dimension("maxWidth"),
-                minHeight: dimension("minHeight"),
-                maxHeight: dimension("maxHeight"),
-                alignment: .leading
-            )
-            .frame(width: dimension("width"), height: dimension("height"))
-            .opacity((node.double("opacity") ?? 1) * fellowDragDim)
-            // Outer margin: an inset OUTSIDE the background box. This is how
-            // nesting indent is expressed (the box narrows from the left,
-            // right edge fixed), as opposed to paddingLeading, which indents
-            // content INSIDE a full-width box.
-            .padding(.leading, CGFloat(node.double("marginLeading") ?? 0))
+        node.boxStyled(AnyView(content), backgroundToken: backgroundToken, wrapsFully: wrapsFully)
             .onHover { hovering in
                 guard node.props["hoverBackground"] != nil else { return }
                 withAnimation(.easeOut(duration: 0.12)) {
@@ -567,6 +595,109 @@ private struct SceneBoxStyle: ViewModifier {
                 }
             }
     }
+}
+
+/// Rotation applies to the raw content INSIDE the padded box (a turning
+/// chevron spins in place; its layout box never moves) and animates with the
+/// accordion's critically damped spring so a chevron turn and a group collapse
+/// read as one motion.
+private struct SceneRotation: ViewModifier {
+    let node: SceneNode
+
+    func body(content: Content) -> some View {
+        if let rotation = node.double("rotation") {
+            content
+                .rotationEffect(.degrees(rotation))
+                .animation(.spring(response: 0.26, dampingFraction: 1.0), value: rotation)
+        } else {
+            content
+        }
+    }
+}
+
+private extension SceneNode {
+    /// Applies rotation, padding, background, corner radius, border, frame,
+    /// opacity and outer margin, as far as the node declares them or
+    /// `wrapsFully` asks for every layout wrapper.
+    func boxStyled(_ content: AnyView, backgroundToken: String?, wrapsFully: Bool) -> AnyView {
+        var styled = content
+        if styleSteps.contains(.rotation) { styled = AnyView(styled.modifier(SceneRotation(node: self))) }
+        if wrapsFully || !styleSteps.isDisjoint(with: [.box, .hover]) {
+            styled = boxed(styled, backgroundToken: backgroundToken)
+        }
+        if wrapsFully || styleSteps.contains(.flexibleFrame) {
+            styled = AnyView(styled.frame(
+                minWidth: dimension("minWidth"),
+                maxWidth: dimension("maxWidth"),
+                minHeight: dimension("minHeight"),
+                maxHeight: dimension("maxHeight"),
+                alignment: .leading
+            ))
+        }
+        if wrapsFully || styleSteps.contains(.frame) {
+            styled = AnyView(styled.frame(width: dimension("width"), height: dimension("height")))
+        }
+        if styleSteps.contains(.opacity) { styled = AnyView(styled.modifier(SceneOpacity(node: self))) }
+        // Outer margin: an inset OUTSIDE the background box. This is how
+        // nesting indent is expressed (the box narrows from the left, right
+        // edge fixed), as opposed to paddingLeading, which indents content
+        // INSIDE a full-width box.
+        if wrapsFully || styleSteps.contains(.margin) {
+            styled = AnyView(styled.padding(.leading, CGFloat(double("marginLeading") ?? 0)))
+        }
+        return styled
+    }
+
+    /// Padding, background, corner radius and border. All rounding uses
+    /// `.continuous` corner curvature (the squircle), matching modern macOS
+    /// chrome.
+    private func boxed(_ content: AnyView, backgroundToken: String?) -> AnyView {
+        let padded = content.padding(paddingInsets)
+        let cornerRadius = CGFloat(double("cornerRadius") ?? 0)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let backed: AnyView
+        if let material = sceneMaterial(backgroundToken) {
+            backed = AnyView(padded.background(material, in: shape))
+        } else if let background = dslColor(backgroundToken) {
+            backed = AnyView(padded.background(background, in: shape))
+        } else if cornerRadius > 0 {
+            backed = AnyView(padded.clipShape(shape))
+        } else {
+            backed = AnyView(padded)
+        }
+        guard let borderColor = dslColor(string("borderColor")) else { return backed }
+        return AnyView(backed.overlay(
+            shape.stroke(borderColor, lineWidth: CGFloat(double("borderWidth") ?? 1))
+        ))
+    }
+
+    private var paddingInsets: EdgeInsets {
+        let all = double("padding") ?? 0
+        let horizontal = double("paddingHorizontal") ?? all
+        let vertical = double("paddingVertical") ?? all
+        return EdgeInsets(
+            top: double("paddingTop") ?? vertical,
+            leading: double("paddingLeading") ?? horizontal,
+            bottom: double("paddingBottom") ?? vertical,
+            trailing: double("paddingTrailing") ?? horizontal
+        )
+    }
+
+    private func dimension(_ key: String) -> CGFloat? {
+        guard let prop = props[key] else { return nil }
+        if prop.stringValue == "infinity" { return .infinity }
+        return prop.doubleValue.map { CGFloat($0) }
+    }
+}
+
+private struct SceneOpacity: ViewModifier {
+    let node: SceneNode
+    @Environment(\.sceneDraggedNodeId) private var draggedNodeId
+    @Environment(\.sceneStore) private var store
+
+    func body(content: Content) -> some View {
+        content.opacity((node.double("opacity") ?? 1) * fellowDragDim)
+    }
 
     /// Rows sharing the dragged row's `dragSet` (a multi-selection being
     /// dragged) dim to signal they move too; everything else stays put.
@@ -575,28 +706,6 @@ private struct SceneBoxStyle: ViewModifier {
               let mySet = node.string("dragSet"),
               store?.node(draggedNodeId)?.string("dragSet") == mySet else { return 1 }
         return 0.45
-    }
-
-    private var cornerRadius: CGFloat {
-        CGFloat(node.double("cornerRadius") ?? 0)
-    }
-
-    private var paddingInsets: EdgeInsets {
-        let all = node.double("padding") ?? 0
-        let horizontal = node.double("paddingHorizontal") ?? all
-        let vertical = node.double("paddingVertical") ?? all
-        return EdgeInsets(
-            top: node.double("paddingTop") ?? vertical,
-            leading: node.double("paddingLeading") ?? horizontal,
-            bottom: node.double("paddingBottom") ?? vertical,
-            trailing: node.double("paddingTrailing") ?? horizontal
-        )
-    }
-
-    private func dimension(_ key: String) -> CGFloat? {
-        guard let prop = node.props[key] else { return nil }
-        if prop.stringValue == "infinity" { return .infinity }
-        return prop.doubleValue.map { CGFloat($0) }
     }
 }
 

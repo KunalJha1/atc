@@ -73,6 +73,52 @@ struct SceneNodeViewRenderingTests {
         #expect(vertical.height > 20)
     }
 
+    private func rootNode(_ source: String) throws -> SceneNode {
+        let runtime = SidebarJSRuntime()
+        runtime.start(source: source)
+        #expect(runtime.errorMessage == nil)
+        let rootId = try #require(runtime.store.rootId)
+        return try #require(runtime.store.node(rootId))
+    }
+
+    @Test func nodeTakesOnlyTheStepsItsProgramDeclares() throws {
+        #expect(try rootNode("sidebar(() => Text(\"a\"))").styleSteps == [])
+        #expect(try rootNode("sidebar(() => Text(\"a\").font(12).padding(4))").styleSteps == [.font, .box])
+    }
+
+    /// A binding without a value yet must keep its step, or the view would
+    /// change identity (and lose hover and animation state) when it gets one.
+    @Test func unsetBindingKeepsItsStep() throws {
+        let node = try rootNode("sidebar(() => Text(\"a\").background(() => null).opacity(() => undefined))")
+        #expect(node.string("background") == nil)
+        #expect(node.styleSteps == [.box, .opacity])
+    }
+
+    @Test func lineLimitOfAContainerDoesNotReachItsChildren() throws {
+        let narrow = CGSize(width: 60, height: 400)
+        let plain = try renderedSize("sidebar(() => VStack([Text(\"\(wideLabel)\")]))", proposal: narrow)
+        let limited = try renderedSize("sidebar(() => VStack([Text(\"\(wideLabel)\")]).lineLimit(1))", proposal: narrow)
+        #expect(plain.height > 30)
+        #expect(limited == plain)
+    }
+
+    @Test func emptyGroupTakesNoSpaceInAStack() throws {
+        let size = CGSize(width: 200, height: 400)
+        let alone = try renderedSize("sidebar(() => VStack({ spacing: 20 }, [Text(\"a\")]))", proposal: size)
+        let withGroup = try renderedSize("sidebar(() => VStack({ spacing: 20 }, [Text(\"a\"), Group([])]))", proposal: size)
+        #expect(withGroup == alone)
+    }
+
+    /// Two short labels fit side by side with room to spare, so neither wraps.
+    @Test func shortLabelsBesideASpacerStayOnOneLine() throws {
+        let size = CGSize(width: 240, height: 400)
+        let one = try renderedSize("sidebar(() => HStack({ spacing: 4 }, [Text(\"This workspace\").padding(4), Spacer()]))", proposal: size)
+        let two = try renderedSize("""
+        sidebar(() => HStack({ spacing: 4 }, [Text("This workspace").padding(4), Text("All").padding(4), Spacer()]))
+        """, proposal: size)
+        #expect(two.height == one.height)
+    }
+
     /// https://github.com/manaflow-ai/cmux/issues/14662: a `Menu` inside
     /// `.contextMenu` rendered nothing, so the submenu vanished from the
     /// context menu while its sibling buttons still showed.

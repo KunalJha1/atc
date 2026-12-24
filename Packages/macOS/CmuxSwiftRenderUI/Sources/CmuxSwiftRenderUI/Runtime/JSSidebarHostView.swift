@@ -44,6 +44,13 @@ public struct JSSidebarHostView: View {
                 errorView(message)
             } else if let rootId = engine.rootId {
                 SceneNodeView(nodeId: rootId)
+                    // The program starts from plain text, whatever the app
+                    // around it sets. Nodes only reset what another node set.
+                    .lineLimit(nil)
+                    .truncationMode(.tail)
+                    .fontWeight(nil)
+                    .italic(false)
+                    .monospaced(false)
                     .environment(\.sceneStore, engine.store)
                     .environment(\.sceneEventSink, engine.eventSink)
                     .preference(
