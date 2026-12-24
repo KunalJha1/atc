@@ -1,11 +1,11 @@
-const { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, shell } = require('electron');
-const { execFile } = require('node:child_process');
+const { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, shell } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { fileURLToPath } = require('node:url');
-const pty = require('node-pty');
+const { listAgents, readAgent } = require('./agents');
+const terminals = require('./terminals');
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
@@ -14,17 +14,20 @@ const MARKDOWN = /\.(md|markdown|mdx|mkd)$/i;
 const MAX_RECENT = 60;
 
 if (process.env.ATC_DATA) app.setPath('userData', process.env.ATC_DATA);
+nativeTheme.themeSource = 'dark'; // the app has one look, whatever the system's
 app.setAppUserModelId('io.github.kunaljha1.kunal-cmux');
 if (!app.requestSingleInstanceLock()) app.quit();
 
-let win;
-const terminals = new Map();
-const watchers = new Map();
+const windows = new Map(); // webContents id -> { id, win, saved, ... }
+const owners = new Map(); // terminal id -> the window that shows it
+let quitting = false;
+const from = (event) => windows.get(event.sender.id);
+const lastFocused = () => [...windows.values()].sort((a, b) => b.focusedAt - a.focusedAt)[0];
 
 // ---------- state ----------
 
 const stateFile = () => path.join(app.getPath('userData'), 'state.json');
-let state = { recent: [], vscodeTop: null, session: null, zoom: 0, bounds: null, shell: null };
+let state = { recent: [], vscodeTop: null, windows: [], zoom: 0, shell: null };
 
 function loadState() {
   try {
@@ -33,6 +36,10 @@ function loadState() {
     // Keep an unreadable file for inspection instead of overwriting it.
     if (error.code !== 'ENOENT') fs.renameSync(stateFile(), `${stateFile()}.bad`);
   }
+  // Before 0.8 there was one window.
+  const { session, bounds, ...rest } = state;
+  state = rest;
+  if (session && !state.windows.length) state.windows = [{ session, bounds }];
 }
 
 let saveTimer;
@@ -47,9 +54,7 @@ function saveState() {
   saveTimer ??= setTimeout(writeState, 300);
 }
 
-const isDirectory = (p) => {
-  try { return fs.statSync(p).isDirectory(); } catch { return false; }
-};
+const { isDirectory } = terminals;
 const samePath = (a, b) => (isWin ? a.toLowerCase() === b.toLowerCase() : a === b);
 
 function repoRoot(dir) {
@@ -110,273 +115,60 @@ function syncVscodeRecent() {
   saveState();
 }
 
-// ---------- terminals ----------
+// ---------- terminals and agents ----------
 
-function onPath(command) {
-  return (process.env.PATH || '').split(path.delimiter).some((d) => d && fs.existsSync(path.join(d, command)));
-}
-
-// Reports the folder after every prompt, so relative paths and recents work.
-const POWERSHELL_INIT = [
-  '$global:__kunalPrompt = $function:prompt',
-  'function global:prompt {',
-  '  $out = & $global:__kunalPrompt',
-  '  if ($PWD.Provider.Name -eq "FileSystem") { $out = "$([char]27)]9;9;$($PWD.ProviderPath)$([char]7)$out" }',
-  '  $out',
-  '}',
-].join('\n');
-
-function shellCommand() {
-  if (state.shell?.file) return { file: state.shell.file, args: state.shell.args || [] };
-  if (isWin) {
-    const encoded = Buffer.from(POWERSHELL_INIT, 'utf16le').toString('base64');
-    return {
-      file: onPath('pwsh.exe') ? 'pwsh.exe' : 'powershell.exe',
-      args: ['-NoLogo', '-NoExit', '-EncodedCommand', encoded],
-    };
-  }
-  return { file: process.env.SHELL || '/bin/bash', args: ['-l'] };
-}
-
-const send = (channel, ...args) => {
-  if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
+/** Sends news of a terminal to the window that shows it. */
+const send = (channel, id, ...args) => {
+  const win = owners.get(id)?.win;
+  if (win && !win.isDestroyed()) win.webContents.send(channel, id, ...args);
 };
 
-ipcMain.handle('term:create', (_event, { id, cwd, cols, rows }) => {
-  if (terminals.has(id)) return;
-  const dir = cwd && isDirectory(cwd) ? cwd : os.homedir();
-  const { file, args } = shellCommand();
-  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'ATC' };
-  delete env.ELECTRON_RUN_AS_NODE;
-  const proc = pty.spawn(file, args, { name: 'xterm-256color', cols, rows, cwd: dir, env });
-  terminals.set(id, { proc, cwd: dir });
-  proc.onData((data) => send('term:data', id, data));
-  proc.onExit(() => {
-    if (terminals.delete(id)) send('term:exit', id);
-  });
+ipcMain.handle('term:create', (event, options) => {
+  owners.set(options.id, from(event));
+  return terminals.create(options, { shell: state.shell, send });
 });
-ipcMain.on('term:write', (_event, id, data) => terminals.get(id)?.proc.write(data));
-ipcMain.on('term:resize', (_event, id, cols, rows) => {
-  if (cols > 0 && rows > 0) terminals.get(id)?.proc.resize(cols, rows);
-});
-ipcMain.on('term:kill', (_event, id) => {
-  const terminal = terminals.get(id);
-  terminals.delete(id);
-  terminal?.proc.kill();
-});
+ipcMain.on('term:attach', (_event, id) => terminals.release(id));
+ipcMain.on('term:write', (_event, id, data) => terminals.write(id, data));
+ipcMain.on('term:drawn', (_event, id, count) => terminals.drawn(id, count));
+ipcMain.on('term:resize', (_event, id, cols, rows) => terminals.resize(id, cols, rows));
+ipcMain.on('term:kill', (_event, id) => { owners.delete(id); terminals.kill(id); });
+ipcMain.handle('term:running', (_event, id) => terminals.running(id));
 ipcMain.on('term:cwd', (_event, id, cwd) => {
-  const terminal = terminals.get(id);
-  if (!terminal || !isDirectory(cwd)) return;
-  terminal.cwd = path.resolve(cwd);
-  addRecent(terminal.cwd);
+  if (!terminals.get(id) || !isDirectory(cwd)) return;
+  terminals.setDirectory(id, path.resolve(cwd));
+  addRecent(path.resolve(cwd));
 });
-
-// Shells that do not report their folder are asked through the OS instead.
-async function currentDirectory(id) {
-  const terminal = terminals.get(id);
-  if (!terminal) return os.homedir();
-  if (process.platform === 'linux') {
-    try { terminal.cwd = fs.readlinkSync(`/proc/${terminal.proc.pid}/cwd`); } catch { /* exited */ }
-  } else if (isMac) {
-    const out = await new Promise((resolve) => {
-      execFile('/usr/sbin/lsof', ['-a', '-p', String(terminal.proc.pid), '-d', 'cwd', '-Fn'], (_e, stdout) => resolve(stdout || ''));
-    });
-    const match = out.match(/^n(.+)$/m);
-    if (match) terminal.cwd = match[1];
-  }
-  return terminal.cwd;
-}
 ipcMain.handle('term:cwd', async (_event, id) => {
-  const cwd = await currentDirectory(id);
+  const cwd = await terminals.currentDirectory(id);
   addRecent(cwd);
   return cwd;
 });
+ipcMain.handle('agents:list', (_event, titles) => listAgents(terminals.shells, titles));
+ipcMain.handle('agents:read', (_event, file, version) => readAgent(file, version));
 
-// ---------- agents ----------
-// What each Claude Code chat is doing, from the files it keeps in ~/.claude,
-// as the Mac app reads them. A chat belongs to the terminal whose shell
-// started it.
-
-const claudeDir = () => process.env.ATC_CLAUDE_DIR || path.join(os.homedir(), '.claude');
-const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
-const isAlive = (pid) => {
-  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
-};
-// A subagent that stopped writing this long ago, unfinished, has died with its chat.
-const STALE_MS = 15 * 60 * 1000;
-// A finished subagent is listed this long.
-const FINISHED_MS = 60 * 1000;
-
-let processTable = new Map(); // pid -> parent pid
-let tableAt = 0;
-let tableReading = null;
-function readProcessTable() {
-  tableReading ??= new Promise((resolve) => {
-    const done = (stdout) => {
-      const table = new Map();
-      for (const line of String(stdout || '').split(/\r?\n/)) {
-        const [pid, parent] = line.trim().split(/\s+/).map(Number);
-        if (pid) table.set(pid, parent);
-      }
-      processTable = table;
-      tableAt = Date.now();
-      tableReading = null;
-      resolve();
-    };
-    if (isWin) {
-      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        'Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }'],
-      { windowsHide: true, timeout: 15000 }, (_error, stdout) => done(stdout));
-    } else {
-      execFile('ps', ['-A', '-o', 'pid=,ppid='], { timeout: 5000 }, (_error, stdout) => done(stdout));
-    }
-  });
-  return tableReading;
-}
-const chatTerminal = new Map(); // chat pid -> terminal id, or null when it is in none of ours
-function terminalOfPid(pid) {
-  const shells = new Map([...terminals].map(([id, t]) => [t.proc.pid, id]));
-  for (let at = pid, hops = 0; at && hops < 64; at = processTable.get(at), hops++) {
-    if (shells.has(at)) return shells.get(at);
+// What each terminal showed, so it is there again after a restart.
+const historyDir = () => path.join(app.getPath('userData'), 'history');
+const historyFile = (id) => (/^[\w-]+$/.test(id) ? path.join(historyDir(), `${id}.txt`) : null);
+ipcMain.handle('history:read', (_event, id) => fs.promises.readFile(historyFile(id), 'utf8').catch(() => ''));
+const tabIds = (node) => (node.split ? [...tabIds(node.a), ...tabIds(node.b)] : node.tabs.map((tab) => tab.id));
+/** Writes the histories in `changed`, and drops those of terminals neither in `open` nor in another window. */
+async function saveHistory(own, changed, open) {
+  await fs.promises.mkdir(historyDir(), { recursive: true });
+  await Promise.all(Object.entries(changed).map(([id, text]) => historyFile(id) && fs.promises.writeFile(historyFile(id), text)));
+  const others = state.windows.filter((saved) => saved !== own.saved).flatMap(({ session }) => (session?.workspaces || []).flatMap((w) => tabIds(w.root)));
+  const keep = new Set([...open, ...others].map((id) => `${id}.txt`));
+  for (const name of await fs.promises.readdir(historyDir())) {
+    if (!keep.has(name)) await fs.promises.rm(path.join(historyDir(), name), { force: true });
   }
-  return null;
 }
-
-// Where a chat's transcript folder is, found once.
-const sessionFolders = new Map();
-function sessionFolder(sessionId) {
-  if (sessionFolders.has(sessionId)) return sessionFolders.get(sessionId);
-  const projects = path.join(claudeDir(), 'projects');
-  let found = null;
-  try {
-    for (const project of fs.readdirSync(projects)) {
-      const folder = path.join(projects, project, sessionId);
-      if (isDirectory(folder)) { found = folder; break; }
-    }
-  } catch { /* no projects yet */ }
-  if (found) sessionFolders.set(sessionId, found);
-  return found;
-}
-
-const startedAt = new Map(); // subagent record -> when its first line was written
-function firstStamp(file, fallback) {
-  if (startedAt.has(file)) return startedAt.get(file);
-  let stamp = fallback;
-  try {
-    const head = Buffer.alloc(4096);
-    const fd = fs.openSync(file, 'r');
-    const read = fs.readSync(fd, head, 0, head.length, 0);
-    fs.closeSync(fd);
-    const time = Date.parse(JSON.parse(head.subarray(0, read).toString().split('\n')[0]).timestamp);
-    if (time) stamp = time;
-  } catch { /* use the fallback */ }
-  startedAt.set(file, stamp);
-  return stamp;
-}
-
-/** The subagents a chat started, from the records Claude keeps beside its transcript. */
-function subagentsOf(sessionId, alive) {
-  const folder = sessionFolder(sessionId);
-  if (!folder) return [];
-  const dir = path.join(folder, 'subagents');
-  let names = [];
-  try { names = fs.readdirSync(dir).filter((name) => name.endsWith('.meta.json')); } catch { return []; }
-  const now = Date.now();
-  const list = [];
-  for (const name of names) {
-    const file = path.join(dir, name.slice(0, -'.meta.json'.length) + '.jsonl');
-    let changed;
-    try { changed = fs.statSync(file).mtimeMs; } catch { continue; }
-    if (now - changed > STALE_MS) continue;
-    const meta = readJson(path.join(dir, name)) || {};
-    const finished = Boolean(meta.finished);
-    if (!finished && !alive) continue;
-    if (finished && now - changed > FINISHED_MS) continue;
-    list.push({ id: name, label: meta.description || meta.name || 'Subagent', file, running: !finished,
-      started: firstStamp(file, changed), ended: finished ? changed : null });
-  }
-  return list;
-}
-
-const SIDEBAR_STATUS = { busy: 'working', shell: 'working', idle: 'idle', waiting: 'needs_input' };
-async function agents() {
-  const dir = path.join(claudeDir(), 'sessions');
-  let files = [];
-  try { files = fs.readdirSync(dir).filter((name) => name.endsWith('.json')); } catch { return {}; }
-  const chats = [];
-  for (const name of files) {
-    const entry = readJson(path.join(dir, name));
-    if (!entry || !Number.isInteger(entry.pid) || typeof entry.sessionId !== 'string' || !isAlive(entry.pid)) continue;
-    chats.push(entry);
-  }
-  // Ask the system for its processes only when a chat is new to us.
-  if (chats.some((c) => !chatTerminal.has(c.pid) || chatTerminal.get(c.pid) === null) && Date.now() - tableAt > 3000) {
-    await readProcessTable();
-    for (const c of chats) chatTerminal.set(c.pid, terminalOfPid(c.pid));
-  }
-  for (const pid of chatTerminal.keys()) if (!chats.some((c) => c.pid === pid)) chatTerminal.delete(pid);
-
-  const result = {};
-  for (const own of chats) {
-    const terminal = chatTerminal.get(own.pid);
-    if (!terminal) continue;
-    // A terminal showing a background chat reports for that chat.
-    const chat = (own.parkedJobId && chats.find((c) => c.jobId === own.parkedJobId)) || own;
-    let blocked = false;
-    let children = null;
-    if (/^[\w-]+$/.test(chat.jobId || '')) {
-      const state = readJson(path.join(claudeDir(), 'jobs', chat.jobId, 'state.json'));
-      blocked = state?.state === 'blocked';
-    }
-    children ??= subagentsOf(chat.sessionId, true);
-    const status = blocked ? 'needs_input' : SIDEBAR_STATUS[chat.status];
-    if (!status) continue;
-    const since = Number(chat.statusUpdatedAt) || null;
-    const other = result[terminal];
-    if (other && (other.since || 0) > (since || 0)) continue;
-    result[terminal] = { status, since: status === 'idle' ? null : since, name: chat.name || '', sessionId: chat.sessionId, children };
-  }
-  return result;
-}
-ipcMain.handle('agents:list', () => agents());
-
-// A subagent's record as readable lines. Only records under ~/.claude/projects are read.
-ipcMain.handle('agents:read', (_event, file) => {
-  const projects = path.join(claudeDir(), 'projects') + path.sep;
-  const resolved = path.resolve(String(file));
-  if (!resolved.startsWith(projects) || !resolved.endsWith('.jsonl')) return null;
-  let text;
-  try { text = fs.readFileSync(resolved, 'utf8'); } catch { return null; }
-  const meta = readJson(resolved.replace(/\.jsonl$/, '.meta.json')) || {};
-  const lines = [];
-  const KEYS = ['description', 'command', 'file_path', 'pattern', 'url', 'query', 'prompt', 'skill'];
-  for (const raw of text.split('\n')) {
-    let row;
-    try { row = JSON.parse(raw); } catch { continue; }
-    const content = row.message?.content;
-    const items = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
-    for (const item of items) {
-      if (item.type === 'text' && item.text?.trim()) lines.push({ kind: row.type === 'user' ? 'user' : 'text', text: item.text });
-      else if (item.type === 'tool_use') {
-        const input = item.input || {};
-        const key = KEYS.find((k) => typeof input[k] === 'string');
-        lines.push({ kind: 'tool', text: `${item.name}${key ? ` ${input[key]}` : ''}` });
-      } else if (item.type === 'tool_result') {
-        const body = typeof item.content === 'string' ? item.content
-          : Array.isArray(item.content) ? item.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n') : '';
-        lines.push({ kind: item.is_error ? 'error' : 'result', text: body });
-      }
-    }
-  }
-  return { label: meta.description || meta.name || 'Subagent', finished: Boolean(meta.finished), lines };
-});
+ipcMain.handle('history:save', (event, changed, open) => saveHistory(from(event), changed, open));
 
 // ---------- files and links ----------
 
 function resolveMarkdown(text, base) {
   let file = text;
   if (/^file:/i.test(file)) {
-    try { file = require('node:url').fileURLToPath(file); } catch { return null; }
+    try { file = fileURLToPath(file); } catch { return null; }
   }
   if (file.startsWith('~')) file = path.join(os.homedir(), file.slice(1));
   file = path.resolve(base, file);
@@ -386,21 +178,31 @@ function resolveMarkdown(text, base) {
   try { return fs.statSync(file).isFile() ? file : null; } catch { return null; }
 }
 ipcMain.handle('md:resolve', async (_event, text, from) => {
-  const base = from.terminal ? await currentDirectory(from.terminal) : path.dirname(from.file);
+  const base = from.terminal ? await terminals.currentDirectory(from.terminal) : path.dirname(from.file);
   return resolveMarkdown(text, base);
 });
 ipcMain.handle('md:read', (_event, file) => {
   if (!MARKDOWN.test(file)) throw new Error('Not a Markdown file');
   return fs.promises.readFile(file, 'utf8');
 });
-ipcMain.on('md:watch', (_event, id, file) => {
+/** Saves an edit, unless the file is no longer what the editor started from. */
+ipcMain.handle('md:write', async (_event, file, text, before) => {
+  if (!MARKDOWN.test(file)) throw new Error('Not a Markdown file');
+  const now = await fs.promises.readFile(file, 'utf8').catch(() => null);
+  if (now !== before && now !== text) return false;
+  if (now !== text) await fs.promises.writeFile(file, text);
+  return true;
+});
+ipcMain.on('md:watch', (event, id, file) => {
+  const { win, watchers } = from(event);
   const listener = (now, before) => {
-    if (now.mtimeMs !== before.mtimeMs || now.size !== before.size) send('md:changed', id);
+    if (now.mtimeMs !== before.mtimeMs || now.size !== before.size) win.webContents.send('md:changed', id);
   };
   fs.watchFile(file, { interval: 500 }, listener);
   watchers.set(id, () => fs.unwatchFile(file, listener));
 });
-ipcMain.on('md:unwatch', (_event, id) => {
+ipcMain.on('md:unwatch', (event, id) => {
+  const { watchers } = from(event);
   watchers.get(id)?.();
   watchers.delete(id);
 });
@@ -415,22 +217,48 @@ function openExternal(url) {
 }
 if (process.env.ATC_TEST) global.openedUrls = openedUrls;
 ipcMain.on('open:url', (_event, url) => openExternal(url));
+/** Opens the folder a file:// link names, or shows its file there. It is never run: any program's output can hold a link. */
+ipcMain.on('open:file', (_event, url) => {
+  let file;
+  try { file = path.resolve(fileURLToPath(url.split('#')[0])); } catch { return; }
+  // UNC paths would make Windows contact another machine.
+  if ((isWin && file.startsWith('\\\\')) || !fs.existsSync(file)) return;
+  const folder = isDirectory(file);
+  if (process.env.ATC_TEST) openedUrls.push(`${folder ? 'folder' : 'shown'}: ${file}`);
+  // On the Mac an app is a folder, and opening it would run it.
+  else if (folder && !(isMac && path.extname(file))) shell.openPath(file);
+  else shell.showItemInFolder(file);
+});
 
 // ---------- everything else ----------
 
-ipcMain.handle('app:init', () => ({
+const settings = () => ({ shell: state.shell, resumeChats: state.resumeChats !== false, confirmQuit: state.confirmQuit !== false, shortcuts: state.shortcuts || {} });
+ipcMain.handle('settings:read', () => ({ settings: settings(), shells: terminals.knownShells(), file: stateFile() }));
+ipcMain.handle('settings:save', (event, change) => {
+  for (const name of ['shell', 'resumeChats', 'confirmQuit', 'shortcuts']) if (name in change) state[name] = change[name];
+  writeState();
+  for (const own of windows.values()) if (own !== from(event)) own.win.webContents.send('settings:changed', settings());
+  return settings();
+});
+
+ipcMain.handle('app:init', (event) => ({
   platform: process.platform,
   windowsBuild: isWin ? Number(os.release().split('.')[2]) : 0,
   home: os.homedir(),
-  session: state.session,
+  session: from(event).saved.session,
+  live: from(event).live,
   zoom: state.zoom,
+  settings: settings(),
 }));
-ipcMain.on('app:session', (_event, session) => { state.session = session; saveState(); });
+ipcMain.on('app:session', (event, session) => {
+  const own = from(event);
+  if (own) { own.saved.session = session; saveState(); }
+});
 ipcMain.on('app:zoom', (_event, zoom) => { state.zoom = zoom; saveState(); });
 ipcMain.handle('recent:list', () => { syncVscodeRecent(); return state.recent.filter(isDirectory); });
 ipcMain.on('recent:add', (_event, dir) => addRecent(dir));
-ipcMain.handle('folder:pick', async () => {
-  const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
+ipcMain.handle('folder:pick', async (event) => {
+  const result = await dialog.showOpenDialog(from(event).win, { properties: ['openDirectory', 'createDirectory'] });
   return result.canceled ? null : result.filePaths[0];
 });
 /** The checked-out branch, or a short commit when detached. */
@@ -443,7 +271,7 @@ ipcMain.handle('git:branch', (_event, folder) => {
     return head.startsWith('ref: refs/heads/') ? head.slice(16) : head.slice(0, 7);
   } catch { return null; }
 });
-ipcMain.handle('menu', (_event, items) => new Promise((resolve) => {
+ipcMain.handle('menu', (event, items) => new Promise((resolve) => {
   let chosen = -1;
   // The test names the item to choose, as a path of labels, instead of clicking.
   if (process.env.ATC_TEST && global.menuChoice) {
@@ -468,7 +296,7 @@ ipcMain.handle('menu', (_event, items) => new Promise((resolve) => {
   });
   Menu.buildFromTemplate(build(items))
     // On some systems the menu reports closing before the click.
-    .popup({ window: win, callback: () => setTimeout(() => resolve(chosen), 50) });
+    .popup({ window: from(event).win, callback: () => setTimeout(() => resolve(chosen), 50) });
 }));
 // A terminal only takes text, so a copied image pastes as the path of a file.
 // Claude Code attaches an image when its path is pasted.
@@ -503,31 +331,121 @@ ipcMain.handle('clip:read', async () => {
   const file = await copiedFile().catch(() => '') || await pastedImage();
   return /\s/.test(file) ? `"${file}"` : file;
 });
-ipcMain.handle('confirm', async (_event, { message, detail, ok }) => {
+ipcMain.handle('confirm', async (event, { message, detail, ok }) => {
   // The test has no one to answer, so it takes the default answer.
-  if (process.env.ATC_TEST) return true;
-  const { response } = await dialog.showMessageBox(win, { type: 'question', message, detail, buttons: [ok, 'Cancel'], defaultId: 0, cancelId: 1 });
+  if (process.env.ATC_TEST) {
+    (global.confirmed ??= []).push(message);
+    return true;
+  }
+  const { response } = await dialog.showMessageBox(from(event).win, { type: 'question', message, detail, buttons: [ok, 'Cancel'], defaultId: 0, cancelId: 1 });
   return response === 0;
 });
 ipcMain.on('clip:write', (_event, text) => clipboard.writeText(text));
-ipcMain.on('notify', (_event, { title, body, id }) => {
-  if (!win || win.isFocused()) return;
+ipcMain.on('notify', (event, { title, body, id }) => {
+  const { win } = from(event);
+  if (win.isFocused()) return;
   win.flashFrame(true);
   if (!Notification.isSupported()) return;
   const notification = new Notification({ title, body, icon });
   notification.on('click', () => {
-    win.show();
-    win.focus();
-    send('tab:focus', id);
+    // The terminal may have moved to another window since.
+    const shown = owners.get(id)?.win ?? win;
+    if (shown.isDestroyed()) return;
+    shown.show();
+    shown.focus();
+    shown.webContents.send('tab:focus', id);
   });
   notification.show();
 });
 
-function createWindow() {
-  win = new BrowserWindow({
+// ---------- windows ----------
+
+/** Closes every window, asking once. All of them come back at the next start. */
+function quit() {
+  const first = lastFocused();
+  if (!first) return app.quit();
+  if (!answers(first)) { first.win.destroy(); return quit(); }
+  if (first.win.isMinimized()) first.win.restore();
+  first.win.focus();
+  first.win.webContents.send('app:closing', 'quit');
+}
+ipcMain.on('app:quit', quit);
+ipcMain.on('app:ready', (event) => { const own = from(event); own.started = true; own.ready(); });
+// A page that crashed, or never started, has nothing to save and can't answer.
+const answers = (own) => own.started && !own.win.webContents.isCrashed();
+// The page saved what it shows and may close. `why` is what it was asked:
+// 'quit', 'window' for one of several, or 'rest' for the others when quitting.
+ipcMain.on('app:close', (event, why) => {
+  const own = from(event);
+  if (!own) return;
+  // The last window's workspaces are kept, however it closes.
+  if (why === 'window' && windows.size > 1 && !quitting) forget(own);
+  if (why === 'quit' && !quitting) {
+    quitting = true;
+    for (const other of windows.values()) {
+      if (other === own) continue;
+      if (!answers(other)) other.win.destroy();
+      else other.win.webContents.send('app:closing', 'rest');
+    }
+  }
+  own.leaving = true;
+  own.win.close();
+});
+// A file that could not be saved keeps its window open.
+ipcMain.on('app:stay', () => { quitting = false; });
+ipcMain.on('window:close', (event) => from(event)?.win.close());
+ipcMain.on('window:new', (event) => {
+  const { x, y, width, height } = from(event).win.getNormalBounds();
+  createWindow({ session: null, bounds: { x: x + 24, y: y + 24, width, height } });
+});
+ipcMain.on('window:fullscreen', (event) => { const { win } = from(event); win.setFullScreen(!win.isFullScreen()); });
+
+/** The other windows, named by the workspace each shows. */
+ipcMain.handle('window:others', (event) => [...windows.values()].filter((w) => w !== from(event)).map(({ id, saved }) => {
+  const open = saved.session?.workspaces || [];
+  const name = open.find((w) => w.id === saved.session.current)?.name || 'ATC';
+  return { id, name: open.length > 1 ? `${name} and ${open.length - 1} more` : name };
+}));
+
+/** Holds a terminal's output while it moves to another window. */
+ipcMain.handle('term:hold', (_event, id) => terminals.hold(id));
+/**
+ * Moves workspaces to window `to`, or to a new one. `live` is what their running
+ * terminals show; those keep running and belong to that window from now on.
+ */
+ipcMain.handle('window:move', async (event, workspaces, live, to) => {
+  let target = windows.get(to);
+  if (target) {
+    // Saved at once, so the terminals' histories always belong to a window.
+    const session = target.saved.session || { groups: [] };
+    target.saved.session = { ...session, workspaces: [...(session.workspaces || []), ...workspaces] };
+    await target.isReady;
+    if (target.win.isDestroyed()) target = null;
+  }
+  if (target) {
+    for (const id of Object.keys(live)) owners.set(id, target);
+    target.win.webContents.send('window:adopt', workspaces, live);
+    if (target.win.isMinimized()) target.win.restore();
+    target.win.focus();
+  } else {
+    const { x, y, width, height } = from(event).win.getNormalBounds();
+    const opened = createWindow({ session: { current: workspaces[0].id, groups: [], workspaces }, bounds: { x: x + 24, y: y + 24, width, height } }, live);
+    for (const id of Object.keys(live)) owners.set(id, opened);
+  }
+  saveState();
+});
+
+function forget(own) {
+  state.windows = state.windows.filter((saved) => saved !== own.saved);
+}
+
+/** Opens a window on `saved`, its `{ session, bounds }` in the state file. */
+function createWindow(saved = { session: null, bounds: null }, live = {}) {
+  if (!state.windows.includes(saved)) state.windows.push(saved);
+  const win = new BrowserWindow({
     width: 1280,
     height: 820,
-    ...state.bounds,
+    ...saved.bounds,
     minWidth: 560,
     minHeight: 360,
     title: 'ATC',
@@ -543,32 +461,61 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+  const { id } = win.webContents;
+  const own = { id, win, saved, live, leaving: false, focusedAt: Date.now(), watchers: new Map() };
+  own.isReady = new Promise((resolve) => { own.ready = resolve; });
+  windows.set(id, own);
   win.once('ready-to-show', () => win.show());
-  win.on('focus', () => win.flashFrame(false));
-  win.on('close', () => { state.bounds = win.getNormalBounds(); writeState(); });
+  win.on('focus', () => { own.focusedAt = Date.now(); win.flashFrame(false); });
+  // Ask first, as the Mac does. The page answers once it has saved what the
+  // terminals show.
+  win.on('close', (event) => {
+    saved.bounds = win.getNormalBounds();
+    writeState();
+    if (own.leaving || !answers(own)) return;
+    event.preventDefault();
+    win.webContents.send('app:closing', windows.size > 1 ? 'window' : 'quit');
+  });
+  win.on('closed', () => {
+    windows.delete(id);
+    own.ready();
+    for (const stop of own.watchers.values()) stop();
+    for (const [terminal, owner] of owners) if (owner === own) { owners.delete(terminal); terminals.kill(terminal); }
+    writeState();
+  });
+  // A page that hangs can't answer; let its window close.
+  win.on('unresponsive', () => { own.leaving = true; });
+  win.on('responsive', () => { own.leaving = false; });
+  // Windows is shutting down or signing out: don't stand in its way.
+  win.on('query-session-end', () => { quitting = true; for (const each of windows.values()) each.leaving = true; });
   win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), process.env.ATC_TEST ? { query: { test: '1' } } : {});
+  return own;
 }
 
 // Every shortcut belongs to the renderer; macOS still needs an Edit menu.
 Menu.setApplicationMenu(isMac
   ? Menu.buildFromTemplate([
     { label: 'ATC', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'quit' }] },
-    { label: 'Edit', submenu: [{ role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
   ])
   : null);
 
 app.on('second-instance', () => {
+  const win = lastFocused()?.win;
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.focus();
 });
-app.whenReady().then(() => { loadState(); createWindow(); });
-app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => {
-  for (const { proc } of terminals.values()) {
-    try { proc.kill(); } catch { /* already gone */ }
-  }
-  terminals.clear();
+app.whenReady().then(() => {
+  loadState();
+  for (const saved of state.windows.length ? [...state.windows] : [undefined]) createWindow(saved);
 });
+app.on('before-quit', (event) => {
+  if (quitting || !windows.size) return;
+  event.preventDefault();
+  quit();
+});
+app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => terminals.killAll());

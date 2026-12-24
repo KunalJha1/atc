@@ -14,6 +14,12 @@ const paths = {
   code: '<path d="m5 4-4 4 4 4M11 4l4 4-4 4M9.2 2.8 6.8 13.2"/>',
   reload: '<path d="M13.2 8a5.2 5.2 0 1 1-1.6-3.8"/><path d="M13.4 1.8v3h-3"/>',
   copy: '<rect x="5.5" y="5.5" width="8.5" height="9" rx="1.6"/><path d="M10.5 5.5V3.1c0-.9-.7-1.6-1.6-1.6H3.6C2.7 1.5 2 2.2 2 3.1v6.3c0 .9.7 1.6 1.6 1.6h1.9"/>',
+  pencil: '<path d="m10.8 2.6 2.6 2.6-7.8 7.8-3.3.7.7-3.3Z"/><path d="m9.2 4.2 2.6 2.6"/>',
+  eye: '<path d="M1.5 8S4 3.6 8 3.6 14.5 8 14.5 8 12 12.4 8 12.4 1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="1.9"/>',
+  pin: '<path d="M5.3 1.5h5.4l-.8 1.2v3.5l2 2.3H4.1l2-2.3V2.7Z" fill="currentColor"/><path d="M8 8.6v5.6"/>',
+  chevron: '<path d="m6 3.5 4.5 4.5L6 12.5" stroke-width="1.8"/>',
+  branch: '<circle cx="4" cy="3.4" r="1.7"/><circle cx="4" cy="12.6" r="1.7"/><circle cx="12" cy="5" r="1.7"/><path d="M4 5.1v5.8M12 6.7c0 2.6-5 2-7.6 4.4"/>',
+  check: '<path d="m3 8.5 3.2 3.2L13 4.8" stroke-width="1.8"/>',
   folder: '<path d="M1 4.2c0-1 .7-1.7 1.7-1.7h3.1l1.5 1.6h6c1 0 1.7.7 1.7 1.7v6c0 1-.7 1.7-1.7 1.7H2.7c-1 0-1.7-.7-1.7-1.7Z" fill="#5eb5ea" stroke="none"/><path d="M1 6.2h14v5.6c0 1-.7 1.7-1.7 1.7H2.7c-1 0-1.7-.7-1.7-1.7Z" fill="#86cdf6" stroke="none"/>',
 };
 export const icon = (name) => {

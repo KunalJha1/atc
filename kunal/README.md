@@ -12,7 +12,7 @@ Work happens on the `kunal/setup` branch.
 | `cmux.json`, `ghostty.conf`, `recent.zsh` | The settings that `install.sh` copies |
 | `sidebars/` | The sidebar and its test |
 | `bin/` | `atc-recent` (recent folders) and `atc-agent` (follows a subagent) |
-| `desktop/` | The Windows app |
+| `desktop/` | The Windows app. It uses the Mac's Markdown parser and editor from `Resources/markdown-viewer/`. |
 | `icon/` | The airplane icon. `install-icons.sh` redraws it at every size. |
 | `zoom-hud/` | Shows the zoom level in stock cmux. ATC doesn't need it. |
 

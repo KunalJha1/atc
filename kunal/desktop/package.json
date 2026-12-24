@@ -1,7 +1,7 @@
 {
   "name": "atc",
   "productName": "ATC",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "Cross-platform terminal workspace for running coding agents",
   "author": "KunalJha1",
@@ -20,6 +20,7 @@
     "@fontsource/jetbrains-mono": "5.3.1",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/addon-search": "0.16.0",
+    "@xterm/addon-serialize": "0.14.0",
     "@xterm/addon-unicode11": "0.9.0",
     "@xterm/addon-web-links": "0.12.0",
     "@xterm/addon-webgl": "0.19.0",
@@ -28,7 +29,6 @@
     "electron": "45.7.0",
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
-    "marked": "18.4.1",
     "mermaid": "12.4.1",
     "playwright-core": "1.66.0"
   },
@@ -36,9 +36,11 @@
     "appId": "io.github.kunaljha1.kunal-cmux",
     "npmRebuild": false,
     "files": [
-      "src/**",
+      "src/*",
       "dist/**",
-      "!**/*.map"
+      "!**/*.map",
+      "!**/node-pty/{deps,src,third_party,scripts,typings}/**",
+      "!**/node-pty/binding.gyp"
     ],
     "asarUnpack": [
       "**/node-pty/**"
@@ -56,7 +58,11 @@
           ]
         }
       ],
-      "icon": "src/icon.png"
+      "icon": "src/icon.png",
+      "files": [
+        "!**/node-pty/prebuilds/{darwin-*,win32-arm64}/**",
+        "!**/*.pdb"
+      ]
     },
     "nsis": {
       "oneClick": true,
@@ -76,6 +82,9 @@
       ],
       "icon": "src/icon.png",
       "category": "Development"
-    }
+    },
+    "electronLanguages": [
+      "en-US"
+    ]
   }
 }

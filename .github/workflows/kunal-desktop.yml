@@ -2,7 +2,10 @@ name: Windows app
 on:
   push:
     branches: [kunal/setup]
-    paths: ['kunal/desktop/**', '.github/workflows/kunal-desktop.yml']
+    paths:
+      - 'kunal/desktop/**'
+      - 'Resources/markdown-viewer/markdown-editor.min.js'
+      - '.github/workflows/kunal-desktop.yml'
   workflow_dispatch:
 permissions:
   contents: write
@@ -20,7 +23,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: kunal/desktop
+          # The app shares the Mac's Markdown parser, editor, code colors and charts.
+          sparse-checkout: |
+            /kunal/desktop/
+            /Resources/markdown-viewer/marked.min.js
+            /Resources/markdown-viewer/markdown-editor.min.js
+            /Resources/markdown-viewer/highlight.min.js
+            /Resources/markdown-viewer/vega.min.js
+            /Resources/markdown-viewer/vega-lite.min.js
+            /Resources/markdown-viewer/vega-embed.min.js
+            /Resources/markdown-viewer/highlight-github-dark.css
+          sparse-checkout-cone-mode: false
           filter: blob:none
       - uses: actions/setup-node@v4
         with:
@@ -46,6 +59,8 @@ jobs:
           path: kunal/desktop/test/out
           if-no-files-found: ignore
       - name: Publish the installer
+        # Started by hand on another branch, this only builds and tests.
+        if: github.ref == 'refs/heads/kunal/setup'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
