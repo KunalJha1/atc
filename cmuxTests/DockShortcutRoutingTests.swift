@@ -2,7 +2,6 @@ import AppKit
 import CmuxBrowser
 import Bonsplit
 import Combine
-import CmuxSimulatorUI
 import CmuxSettings
 import CmuxTerminal
 import CmuxWorkspaces
@@ -1684,82 +1683,6 @@ struct DockShortcutRoutingTests {
         }
     }
 
-    @Test("Simulator shortcuts target the focused Dock Simulator")
-    @MainActor
-    func simulatorShortcutTargetsFocusedDock() async throws {
-        try await AppContextSerialGate.withExclusiveAppContext {
-            try await Self.withHarness { harness in
-                let flags = CmuxFeatureFlags.shared
-                let simulatorFlag = CmuxFeatureFlags.simulatorFlag
-                let previousOverride = flags.overrideValue(for: simulatorFlag)
-                flags.setOverride(true, for: simulatorFlag)
-                defer { flags.setOverride(previousOverride, for: simulatorFlag) }
-
-                let panel = try harness.dock.seedSimulatorPanel(inPane: harness.rootPane)
-                defer { panel.close() }
-                let responder = DockSimulatorResponder(
-                    owner: ObjectIdentifier(panel.coordinator)
-                )
-                harness.window.contentView = responder
-                #expect(harness.window.makeFirstResponder(responder))
-                let shortcut = Self.customShortcut(key: "y")
-                KeyboardShortcutSettings.setShortcut(shortcut, for: .simulatorHome)
-
-                #expect(Self.dispatch(shortcut, in: harness))
-            }
-        }
-    }
-
-    @Test("Simulator tool editors retain panel focus without routing Simulator shortcuts")
-    @MainActor
-    func simulatorToolEditorRetainsPanelFocus() async throws {
-        try await AppContextSerialGate.withExclusiveAppContext {
-            try await Self.withHarness { harness in
-                let flags = CmuxFeatureFlags.shared
-                let simulatorFlag = CmuxFeatureFlags.simulatorFlag
-                let previousOverride = flags.overrideValue(for: simulatorFlag)
-                flags.setOverride(true, for: simulatorFlag)
-                defer { flags.setOverride(previousOverride, for: simulatorFlag) }
-
-                let panel = try harness.dock.seedSimulatorPanel(inPane: harness.rootPane)
-                defer { panel.close() }
-                let ownershipView = NSView(frame: harness.window.contentView?.bounds ?? .zero)
-                let textField = NSTextField(
-                    frame: NSRect(x: 20, y: 20, width: 240, height: 24)
-                )
-                ownershipView.addSubview(textField)
-                harness.window.contentView = ownershipView
-                panel.setFocusOwnershipView(ownershipView)
-                defer { panel.clearFocusOwnershipView(ownershipView) }
-                #expect(harness.window.makeFirstResponder(textField))
-                let firstResponder = try #require(harness.window.firstResponder)
-                #expect(shortcutResponderAcceptsTextEditing(firstResponder))
-
-                let shortcut = Self.customShortcut(key: "y")
-                KeyboardShortcutSettings.setShortcut(shortcut, for: .simulatorHome)
-                let event = try #require(Self.event(shortcut, in: harness))
-                let focus = harness.appDelegate.shortcutEventFocusContext(event)
-                var canvasContext = focus.shortcutContext
-                canvasContext.setBool(
-                    ShortcutContextKnownKey.workspaceCanvasLayout.rawValue,
-                    true
-                )
-
-                #expect(focus.simulatorFocused)
-                #expect(focus.shortcutContext.bool(
-                    ShortcutContextKnownKey.simulatorFocus.rawValue
-                ))
-                #expect(!focus.shortcutContext.bool(
-                    ShortcutContextKnownKey.terminalFocus.rawValue
-                ))
-                #expect(!KeyboardShortcutSettings.effectiveWhenClause(
-                    for: .canvasZoomReset
-                ).evaluate(canvasContext))
-                #expect(!harness.appDelegate.debugHandleCustomShortcut(event: event))
-            }
-        }
-    }
-
     @Test("Dock panel unread toggle clears notification-derived unread")
     @MainActor
     func dockPanelUnreadToggleClearsNotificationDerivedUnread() async throws {
@@ -2299,38 +2222,4 @@ private extension DockSplitStore {
         return panel
     }
 
-    @MainActor
-    func seedSimulatorPanel(inPane pane: PaneID) throws -> SimulatorPanel {
-        let panel = SimulatorPanel()
-        panels[panel.id] = panel
-        let tabId = try #require(
-            bonsplitController.createTab(
-                title: panel.displayTitle,
-                icon: panel.displayIcon,
-                kind: SurfaceKind.simulator.rawValue,
-                isDirty: panel.isDirty,
-                inPane: pane
-            )
-        )
-        bindSurface(tabId, toPanelId: panel.id)
-        bonsplitController.focusPane(pane)
-        bonsplitController.selectTab(tabId)
-        applyDockSelection(tabId: tabId, inPane: pane)
-        return panel
-    }
-}
-
-@MainActor
-private final class DockSimulatorResponder: NSView, SimulatorInputResponder {
-    let simulatorOwnerID: ObjectIdentifier?
-
-    init(owner: ObjectIdentifier) {
-        simulatorOwnerID = owner
-        super.init(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { nil }
-
-    override var acceptsFirstResponder: Bool { true }
 }

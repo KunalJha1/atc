@@ -137,7 +137,7 @@ def switch_cases(source):
     return methods
 
 
-def capability_methods(source, simulator_source=""):
+def capability_methods(source):
     anchor = source.find("var methods: [String] = [")
     if anchor < 0:
         raise ValueError("v2 capability method list is missing")
@@ -150,7 +150,6 @@ def capability_methods(source, simulator_source=""):
     # guard would report a false gap for methods that discovery really emits.
     for appended in re.findall(r'for method in \[([^\]]+)\]', source, flags=re.DOTALL):
         methods.update(re.findall(r'"([A-Za-z0-9_.-]+)"', appended))
-    methods.update(re.findall(r'"([A-Za-z0-9_.-]+)"', simulator_source))
     return methods
 
 
@@ -161,12 +160,7 @@ def main(argv=None):
     root = pathlib.Path(args.root).resolve()
     capability_path = root / "Sources/TerminalController+Capabilities.swift"
     capability_text = capability_path.read_text(encoding="utf-8")
-    simulator_path = root / (
-        "Packages/macOS/CmuxControlSocket/Sources/CmuxControlSocket/Wire/"
-        "ControlCommandExecutionPolicy+Simulator.swift"
-    )
-    simulator_text = simulator_path.read_text(encoding="utf-8") if simulator_path.exists() else ""
-    advertised = capability_methods(capability_text, simulator_text)
+    advertised = capability_methods(capability_text)
 
     dispatched = set()
     for relative in (

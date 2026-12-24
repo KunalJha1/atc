@@ -147,26 +147,6 @@ struct PanelContentView: View {
                     )
                 }
             }
-        case .simulator:
-            if let simulatorPanel = panel as? SimulatorPanel {
-                if CmuxFeatureFlags.shared.isSimulatorEnabled,
-                   simulatorPanel.isFeatureReady {
-                    SimulatorPanelView(
-                        panel: simulatorPanel,
-                        isFocused: isFocused,
-                        isVisibleInUI: isVisibleInUI,
-                        allowsPointerInput: allowsPointerInput,
-                        pointerEntryEventFilter: pointerEntryEventFilter,
-                        appearance: appearance,
-                        onRequestPanelFocus: onRequestPanelFocus
-                    )
-                } else {
-                    SimulatorFeatureDisabledView(
-                        panel: simulatorPanel,
-                        appearance: appearance
-                    )
-                }
-            }
         case .agentSession:
             if let agentSessionPanel = panel as? AgentSessionPanel {
                 AgentSessionPanelView(
@@ -275,7 +255,7 @@ struct PanelContentView: View {
     private var shouldInstallPaneDropTarget: Bool {
         guard isVisibleInUI else { return false }
         switch panel.panelType {
-        case .markdown, .filePreview, .rightSidebarTool, .customSidebar, .simulator, .agentSession, .project, .extensionBrowser, .workspaceTodo, .coderouterGuide, .notifications, .cloudVMLoading, .mobilePairing, .accountSignIn, .cloudVPNSetup, .chief:
+        case .markdown, .filePreview, .rightSidebarTool, .customSidebar, .agentSession, .project, .extensionBrowser, .workspaceTodo, .coderouterGuide, .notifications, .cloudVMLoading, .mobilePairing, .accountSignIn, .cloudVPNSetup, .chief:
             return true
         case .terminal, .browser:
             return false

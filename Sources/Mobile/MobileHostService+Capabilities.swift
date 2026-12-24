@@ -64,15 +64,6 @@ extension MobileHostService {
         "mobile.panel.artifact.stat",
         "mobile.panel.artifact.thumbnail",
         "mobile.rpc.methods",
-        "mobile.simulator.device.select",
-        "mobile.simulator.devices.list",
-        "mobile.simulator.input.button",
-        "mobile.simulator.input.pointer",
-        "mobile.simulator.input.text",
-        "mobile.simulator.list",
-        "mobile.simulator.recover",
-        "mobile.simulator.stream.start",
-        "mobile.simulator.stream.stop",
         "mobile.sync.fetch",
         "mobile.task.attachment.upload",
         "mobile.task.models.list",
@@ -179,9 +170,6 @@ extension MobileHostService {
             includingWorkspaceChanges: CmuxFeatureFlags.offMainEffectiveValue(
                 for: CmuxFeatureFlags.mobileWorkspaceChangesFlag
             ),
-            includingSimulator: CmuxFeatureFlags.offMainEffectiveValue(
-                for: CmuxFeatureFlags.simulatorFlag
-            ),
             includingTaskComposer: CmuxFeatureFlags.offMainEffectiveValue(
                 for: CmuxFeatureFlags.mobileTaskComposerFlag
             ),
@@ -198,15 +186,8 @@ extension MobileHostService {
     /// entry point (chip, toolbar button, hint, sheet, summary polling)
     /// feature-detects itself away. The RPC dispatch applies the same flag,
     /// so a phone holding a stale capability list cannot call through.
-    /// `includingSimulator` mirrors the same pattern for the simulator
-    /// capabilities: `mobile.simulator.list`, stream start, and simulator
-    /// input all refuse with `capability_disabled` when
-    /// `simulator-enabled-release` is off, so advertising the capabilities
-    /// unconditionally would make iOS show Simulator rows whose first stream
-    /// or input call then fails.
     nonisolated static func mobileHostCapabilities(
         includingWorkspaceChanges: Bool,
-        includingSimulator: Bool = true,
         includingTaskComposer: Bool = true,
         includingBrowser: Bool = true
     ) -> [String] {
@@ -219,13 +200,6 @@ extension MobileHostService {
             // The phone's "On iPhone" browser tunnel (irx `tcpConnect` and
             // `listeningPorts` lanes, served by `MobileHostBrowserTunnel`).
             IrxTunnelCapability.current.identifier,
-            MobileSimulatorStreamCapability.current.identifier,
-            MobileSimulatorStreamCapability.current.inputIdentifier,
-            MobileSimulatorStreamCapability.current.ownershipIdentifier,
-            MobileSimulatorStreamCapability.current.keepaliveIdentifier,
-            MobileSimulatorStreamCapability.current.streamV2Identifier,
-            MobileSimulatorStreamCapability.current.devicesIdentifier,
-            MobileSimulatorStreamCapability.current.recoverIdentifier,
             "events.v1",
             // The agent workstream feed: `feed.list` + the three reply verbs,
             // with `feed.changed` revision invalidations. iOS shows the Feed
@@ -317,18 +291,6 @@ extension MobileHostService {
         }
         if !includingWorkspaceChanges {
             capabilities.removeAll { $0 == Self.workspaceChangesCapability }
-        }
-        if !includingSimulator {
-            let simulatorCapabilities: Set<String> = [
-                MobileSimulatorStreamCapability.current.identifier,
-                MobileSimulatorStreamCapability.current.inputIdentifier,
-                MobileSimulatorStreamCapability.current.ownershipIdentifier,
-                MobileSimulatorStreamCapability.current.keepaliveIdentifier,
-                MobileSimulatorStreamCapability.current.streamV2Identifier,
-                MobileSimulatorStreamCapability.current.devicesIdentifier,
-                MobileSimulatorStreamCapability.current.recoverIdentifier,
-            ]
-            capabilities.removeAll { simulatorCapabilities.contains($0) }
         }
         if !includingTaskComposer {
             let taskComposerCapabilities: Set<String> = [

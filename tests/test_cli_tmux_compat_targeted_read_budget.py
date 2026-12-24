@@ -35,7 +35,6 @@ class ProductionLimiter:
             str(sources / "Server/ControlClientRateLimiter.swift"),
             str(sources / "Wire/ControlCommandExecutionPolicy.swift"),
             str(sources / "Wire/ControlCommandExecutionPolicy+ReadPlane.swift"),
-            str(sources / "Wire/ControlCommandExecutionPolicy+Simulator.swift"),
             str(ROOT / "tests/control_client_rate_limiter_probe.swift"),
             "-o", str(executable),
         ], check=True, timeout=120)

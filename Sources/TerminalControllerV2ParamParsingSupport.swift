@@ -198,8 +198,6 @@ extension TerminalController {
             return .filePreview
         case "rightsidebartool":
             return .rightSidebarTool
-        case "simulator", "iossimulator":
-            return .simulator
         case "agentsession":
             return .agentSession
         case "chief":

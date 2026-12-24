@@ -269,28 +269,6 @@ struct PostHogAnalyticsPropertiesTests {
     }
 
     @MainActor
-    @Test("Simulator defaults enabled and accepts a remote disable")
-    func simulatorFeatureFlagKillSwitch() throws {
-        let suiteName = "cmux.feature.flags.simulator.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer {
-            defaults.removePersistentDomain(forName: suiteName)
-        }
-
-        let flags = CmuxFeatureFlags(defaults: defaults) { _ in false }
-        #expect(flags.isSimulatorEnabled)
-
-        flags.applyLoadedFlags()
-        #expect(!flags.isSimulatorEnabled)
-
-        let offlineRelaunch = CmuxFeatureFlags(defaults: defaults) { _ in nil }
-        #expect(!offlineRelaunch.isSimulatorEnabled)
-
-        offlineRelaunch.applyLoadedFlags()
-        #expect(!offlineRelaunch.isSimulatorEnabled)
-    }
-
-    @MainActor
     @Test("Mobile terminal Files chip defaults enabled and accepts a remote disable")
     func mobileTerminalFilesChipFeatureFlagKillSwitch() throws {
         let suiteName = "cmux.feature.flags.mobile-terminal-files-chip.\(UUID().uuidString)"

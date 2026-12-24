@@ -426,7 +426,6 @@ final class MobileHostService {
     /// listener starts accepting connections.
     private var auth: AuthCoordinator?
     let mobileBrowserStreamCoordinator = MobileBrowserStreamCoordinator()
-    let mobileSimulatorStreamCoordinator = MobileSimulatorStreamCoordinator()
     #if DEBUG
     private var debugAcceptedStackAuthToken: String?
     #endif
@@ -679,8 +678,6 @@ final class MobileHostService {
         switch topic {
         case MobileHostEventTopicPolicy().renderGridTopic, "terminal.bytes", DeviceTerminalGridPublisher.eventTopic:
             return payload["surface_id"] as? String
-        case MobileHostEventTopicPolicy().simulatorFrameTopic:
-            return payload["panel_id"] as? String
         case DeviceWorkspaceLayoutHost.eventTopic:
             return payload["workspace_id"] as? String
         default:
@@ -741,12 +738,6 @@ final class MobileHostService {
                 )
             }
             #endif
-            if !result.simulatorFrameShedPanelIDs.isEmpty {
-                MobileSimulatorDiagnostics.recordFrameQueueShed(
-                    panelIDStrings: result.simulatorFrameShedPanelIDs,
-                    shedByteCount: result.shedByteCount
-                )
-            }
             resyncSurfaceIDs.formUnion(result.renderGridResyncSurfaceIDs)
             // An overflow is closed by the drain, which consumes it first.
             // The hop runs once per claimed drain, not per event.
@@ -1043,15 +1034,8 @@ final class MobileHostService {
             },
             onClose: { id in
                 await MobileHostService.shared.mobileBrowserStreamCoordinator.connectionClosed(id)
-                await MobileHostService.shared.mobileSimulatorStreamCoordinator.connectionClosed(id)
                 registry.remove(id: id)
                 await MobileHostService.shared.removeConnection(id: id, registry: registry)
-            },
-            requestSimulatorFrameReplay: { connectionID, panelIDs in
-                await MobileHostService.shared.mobileSimulatorStreamCoordinator.requestFrameReplay(
-                    connectionID: connectionID,
-                    panelIDStrings: panelIDs
-                )
             }
         )
         guard await isCurrent() else {
@@ -1536,7 +1520,6 @@ actor MobileHostConnection {
     private let onUsableSession: @Sendable () async -> Bool
     private let handleRequest: @Sendable (MobileHostRPCRequest) async -> MobileHostRPCResult
     private let onClose: @Sendable (UUID) async -> Void
-    private let requestSimulatorFrameReplay: @Sendable (UUID, Set<String>) async -> Void
     private let responseWorkQuota = MobileHostRPCWorkQuota()
     /// Pre-write mailbox with synchronous admission from the event
     /// fan-out. Nonisolated so ``MobileHostService/emitEvent(topic:payload:)``
@@ -1593,8 +1576,7 @@ actor MobileHostConnection {
         onUsableSession: @escaping @Sendable () async -> Bool = { true },
         isAuthorizationCurrent: @escaping @Sendable () async -> Bool = { true },
         handleRequest: @escaping @Sendable (MobileHostRPCRequest) async -> MobileHostRPCResult,
-        onClose: @escaping @Sendable (UUID) async -> Void,
-        requestSimulatorFrameReplay: @escaping @Sendable (UUID, Set<String>) async -> Void = { _, _ in }
+        onClose: @escaping @Sendable (UUID) async -> Void
     ) {
         let transport = CmxNetworkByteTransport(acceptedConnection: connection)
         self.id = id
@@ -1608,7 +1590,6 @@ actor MobileHostConnection {
         self.onUsableSession = onUsableSession
         self.handleRequest = handleRequest
         self.onClose = onClose
-        self.requestSimulatorFrameReplay = requestSimulatorFrameReplay
         self.eventQueue = eventQueue
     }
 
@@ -1623,8 +1604,7 @@ actor MobileHostConnection {
         onUsableSession: @escaping @Sendable () async -> Bool = { true },
         isAuthorizationCurrent: @escaping @Sendable () async -> Bool = { true },
         handleRequest: @escaping @Sendable (MobileHostRPCRequest) async -> MobileHostRPCResult,
-        onClose: @escaping @Sendable (UUID) async -> Void,
-        requestSimulatorFrameReplay: @escaping @Sendable (UUID, Set<String>) async -> Void = { _, _ in }
+        onClose: @escaping @Sendable (UUID) async -> Void
     ) {
         self.id = id
         self.transport = transport
@@ -1637,7 +1617,6 @@ actor MobileHostConnection {
         self.onUsableSession = onUsableSession
         self.handleRequest = handleRequest
         self.onClose = onClose
-        self.requestSimulatorFrameReplay = requestSimulatorFrameReplay
         self.eventQueue = eventQueue
     }
 
@@ -2270,9 +2249,6 @@ actor MobileHostConnection {
             nextTopics: topics
         )
         await syncSurfaceEventLanes()
-        if currentSubscribedTopics().contains(MobileHostEventTopicPolicy().simulatorFrameTopic) {
-            await dispatchPendingSimulatorFrameReplay()
-        }
     }
 
     /// Remove a subscription by id. Returns true if it existed.
@@ -2345,12 +2321,6 @@ actor MobileHostConnection {
         if !result.renderGridResyncSurfaceIDs.isEmpty {
             MobileTerminalRenderObserver.requestRenderGridFullResync(
                 surfaceIDStrings: result.renderGridResyncSurfaceIDs
-            )
-        }
-        if !result.simulatorFrameShedPanelIDs.isEmpty {
-            MobileSimulatorDiagnostics.recordFrameQueueShed(
-                panelIDStrings: result.simulatorFrameShedPanelIDs,
-                shedByteCount: result.shedByteCount
             )
         }
         if result.overflowed {
@@ -2505,24 +2475,6 @@ actor MobileHostConnection {
                     surfaceIDStrings: resyncSurfaceIDs
                 )
             }
-            await dispatchPendingSimulatorFrameReplay()
-        }
-    }
-
-    /// Dispatches replay debt only while this connection still owns a frame
-    /// subscription. Actor reentrancy can run unsubscribe during the awaited
-    /// producer callback, so debt is restored unless ownership survives it.
-    private func dispatchPendingSimulatorFrameReplay() async {
-        let topic = MobileHostEventTopicPolicy().simulatorFrameTopic
-        let panelIDs = eventQueue.takeSimulatorFrameReplayAfterDrainRequests()
-        guard !panelIDs.isEmpty else { return }
-        guard isSubscribed(to: topic) else {
-            eventQueue.requeueSimulatorFrameReplayAfterDrainRequests(panelIDs)
-            return
-        }
-        await requestSimulatorFrameReplay(id, panelIDs)
-        if !isSubscribed(to: topic) {
-            eventQueue.requeueSimulatorFrameReplayAfterDrainRequests(panelIDs)
         }
     }
 

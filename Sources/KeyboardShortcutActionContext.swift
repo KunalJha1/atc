@@ -61,7 +61,6 @@ extension KeyboardShortcutSettings.Action {
         /// The rendered Markdown viewer, or a file editor, which is what the
         /// viewer becomes while it shows the source.
         case markdownPanelOrFileEditor
-        case simulatorPanel
         case rightSidebarFocus
         case canvasLayout
         case canvasLayoutOutsideFocusedContent
@@ -81,7 +80,6 @@ extension KeyboardShortcutSettings.Action {
         func isAvailable(
             focusedBrowserPanel: Bool,
             focusedMarkdownPanel: Bool,
-            focusedSimulatorPanel: Bool = false,
             focusedFilePreviewTextEditor: Bool = false,
             rightSidebarFocused: Bool,
             workspaceCanvasLayout: Bool = false
@@ -97,14 +95,12 @@ extension KeyboardShortcutSettings.Action {
             case .filePreviewTextEditor: return focusedFilePreviewTextEditor
             case .markdownPanel: return focusedMarkdownPanel
             case .markdownPanelOrFileEditor: return focusedMarkdownPanel || focusedFilePreviewTextEditor
-            case .simulatorPanel: return focusedSimulatorPanel
             case .rightSidebarFocus: return rightSidebarFocused
             case .canvasLayout: return workspaceCanvasLayout
             case .canvasLayoutOutsideFocusedContent:
                 return workspaceCanvasLayout
                     && !focusedBrowserPanel
                     && !focusedMarkdownPanel
-                    && !focusedSimulatorPanel
                     && !focusedFilePreviewTextEditor
             }
         }
@@ -114,7 +110,6 @@ extension KeyboardShortcutSettings.Action {
             return isAvailable(
                 focusedBrowserPanel: context.browserPanel != nil,
                 focusedMarkdownPanel: context.markdownPanel != nil,
-                focusedSimulatorPanel: context.shortcutContext.bool(ShortcutContextKnownKey.simulatorFocus.rawValue),
                 focusedFilePreviewTextEditor: self == .filePreviewTextEditor || self == .markdownPanelOrFileEditor
                     ? context.fileEditorFocused
                     : context.filePreviewTextEditorFocused,
@@ -131,7 +126,6 @@ extension KeyboardShortcutSettings.Action {
             return isAvailable(
                 focusedBrowserPanel: context.bool(CommandPaletteContextKeys.panelIsBrowser),
                 focusedMarkdownPanel: context.bool(CommandPaletteContextKeys.panelIsMarkdown),
-                focusedSimulatorPanel: context.bool(CommandPaletteContextKeys.panelIsSimulator),
                 focusedFilePreviewTextEditor: context.bool(CommandPaletteContextKeys.panelIsFilePreviewTextEditor),
                 rightSidebarFocused: false,
                 workspaceCanvasLayout: context.bool(CommandPaletteContextKeys.workspaceCanvasLayout)
@@ -154,7 +148,6 @@ extension KeyboardShortcutSettings.Action {
             case .markdownPanel: return .atom(.markdownFocus)
             case .markdownPanelOrFileEditor:
                 return .or(.atom(.markdownFocus), .atom(.filePreviewTextEditorFocus))
-            case .simulatorPanel: return .atom(.simulatorFocus)
             case .rightSidebarFocus: return .atom(.sidebarFocus)
             case .canvasLayout: return .key(ShortcutContextKnownKey.workspaceCanvasLayout.rawValue)
             case .canvasLayoutOutsideFocusedContent:
@@ -164,10 +157,7 @@ extension KeyboardShortcutSettings.Action {
                         .not(.atom(.browserFocus)),
                         .and(
                             .not(.atom(.markdownFocus)),
-                            .and(
-                                .not(.atom(.filePreviewTextEditorFocus)),
-                                .not(.atom(.simulatorFocus))
-                            )
+                            .not(.atom(.filePreviewTextEditorFocus))
                         )
                     )
                 )
@@ -233,10 +223,6 @@ extension KeyboardShortcutSettings.Action {
                     && self != .viewerPanel
                     && other != .viewerPanel
             }
-            if self == .simulatorPanel || other == .simulatorPanel {
-                let paired = self == .simulatorPanel ? other : self
-                return paired == .nonBrowserPanel || paired == .canvasLayout
-            }
             return false
         }
     }
@@ -246,8 +232,6 @@ extension KeyboardShortcutSettings.Action {
         case .switchRightSidebarToFiles, .switchRightSidebarToFind,
              .switchRightSidebarToSessions, .switchRightSidebarToFeed, .switchRightSidebarToDock,
              .switchRightSidebarToMachines,
-             .simulatorHome, .simulatorRotateLeft, .simulatorRotateRight,
-             .simulatorToggleAppearance, .simulatorToggleSoftwareKeyboard,
              .commandPaletteNext, .commandPalettePrevious:
             return true
         default:
@@ -288,9 +272,6 @@ extension KeyboardShortcutSettings.Action {
             return .markdownPanel
         case .toggleMarkdownSource:
             return .markdownPanelOrFileEditor
-        case .simulatorHome, .simulatorRotateLeft, .simulatorRotateRight,
-             .simulatorToggleAppearance, .simulatorToggleSoftwareKeyboard:
-            return .simulatorPanel
         case .canvasZoomIn, .canvasZoomOut, .canvasZoomReset:
             return .canvasLayoutOutsideFocusedContent
         case .canvasRevealFocusedPane, .canvasOverview,

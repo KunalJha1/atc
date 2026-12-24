@@ -58,7 +58,6 @@ struct CommandPaletteCloudCapabilityPolicyTests {
         let localOnly = [
             "palette.newBrowserWorkspace",
             "palette.newAgentChat",
-            "palette.newSimulatorPane",
             "palette.openFolder",
             "palette.openFolderInVSCodeInline",
             "palette.openWorkspacePullRequests",

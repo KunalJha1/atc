@@ -199,21 +199,5 @@ struct SplitSpaceTests {
             initialDividerPosition: 0.9
         ) == nil)
 
-        let flags = CmuxFeatureFlags.shared
-        let simulatorFlag = CmuxFeatureFlags.simulatorFlag
-        let previousSimulatorOverride = flags.overrideValue(for: simulatorFlag)
-        flags.setOverride(true, for: simulatorFlag)
-        defer { flags.setOverride(previousSimulatorOverride, for: simulatorFlag) }
-        let simulatorWorkspace = Workspace()
-        defer { simulatorWorkspace.teardownAllPanels() }
-        simulatorWorkspace.bonsplitController.setContainerFrame(
-            CGRect(x: 0, y: 0, width: 1000, height: 860)
-        )
-        let simulatorSource = try #require(simulatorWorkspace.focusedPanelId)
-        #expect(simulatorWorkspace.newSimulatorSplit(
-            from: simulatorSource,
-            orientation: .horizontal,
-            initialDividerPosition: 0.9
-        ) == nil)
     }
 }

@@ -35,7 +35,6 @@ struct CloudNightlyOverrideTests {
         )
         #expect(capability.allowsCloudOverride == allowed)
         #expect(capability.policy(for: cloud) == (allowed ? .localFirst : .disabled))
-        #expect(capability.policy(for: CmuxFeatureFlags.simulatorFlag) == .remoteFirst)
     }
 
     @Test

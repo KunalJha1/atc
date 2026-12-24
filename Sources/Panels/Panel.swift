@@ -11,7 +11,6 @@ public enum PanelType: String, Codable, CaseIterable, Sendable {
     case filePreview = "filepreview"
     case rightSidebarTool
     case customSidebar
-    case simulator
     case agentSession
     case project
     case extensionBrowser
@@ -77,6 +76,11 @@ public enum PanelType: String, Codable, CaseIterable, Sendable {
         }
         if rawValue.lowercased() == Self.chief.rawValue.lowercased() {
             self = .chief
+            return
+        }
+        // ATC has no Simulator panes; one saved by an older build reopens as a terminal.
+        if rawValue == "simulator" {
+            self = .terminal
             return
         }
         throw DecodingError.dataCorruptedError(

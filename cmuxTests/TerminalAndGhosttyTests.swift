@@ -1549,7 +1549,6 @@ final class TerminalOffscreenStartupTests: XCTestCase {
         XCTAssertTrue(methods.contains("workspace.list"))
         XCTAssertTrue(methods.contains("terminal.input"))
         XCTAssertTrue(methods.contains("mobile.browser.stream.start"))
-        XCTAssertTrue(methods.contains("mobile.simulator.stream.start"))
         XCTAssertTrue(methods.contains("mobile.chat.sessions"))
         XCTAssertTrue(Set(methods).isSuperset(of: [
             "chief.open",
