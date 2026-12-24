@@ -30,7 +30,7 @@ struct CloudFeatureFlagTests {
         #expect(definition.defaultWhenUnavailable == false)
     }
 
-    @Test("Cloud availability no longer depends on the remote rollout flag")
+    @Test("Cloud stays off whatever the rollout flag or setting says")
     func cloudAvailabilityIsLocal() throws {
         let suite = "cmux.cloud.flag.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -46,8 +46,8 @@ struct CloudFeatureFlagTests {
         #expect(!requestedKeys.contains(definition.key))
         let policy = ManagedDevicePolicy(defaults: defaults, releaseDomainDefaults: nil, forcedObject: { _, _ in nil })
         defaults.set(true, forKey: RightSidebarBetaFeatureSettings.cloudMachinesEnabledKey)
-        #expect(CloudMachinesFeature.isAvailable(policy: policy))
-        #expect(CloudMachinesFeature.isEnabled(defaults: defaults, policy: policy))
+        #expect(!CloudMachinesFeature.isAvailable(policy: policy))
+        #expect(!CloudMachinesFeature.isEnabled(defaults: defaults, policy: policy))
     }
 
     @Test("Retired rollout values are neither requested nor exposed in flag controls", arguments: [false, true])
@@ -76,10 +76,10 @@ struct CloudFeatureFlagTests {
             #expect(!CmuxFeatureFlags.allFlags.contains { $0.key == key })
         }
         let policy = ManagedDevicePolicy(defaults: defaults, releaseDomainDefaults: nil, forcedObject: { _, _ in nil })
-        #expect(CloudMachinesFeature.isAvailable(policy: policy))
+        #expect(!CloudMachinesFeature.isAvailable(policy: policy))
         #expect(!CloudMachinesFeature.isEnabled(defaults: defaults, policy: policy))
         defaults.set(true, forKey: CloudActivationCoordinator.activationKey)
-        #expect(CloudMachinesFeature.isEnabled(defaults: defaults, policy: policy))
+        #expect(!CloudMachinesFeature.isEnabled(defaults: defaults, policy: policy))
         let managedOff = ManagedDevicePolicy(defaults: defaults, releaseDomainDefaults: nil) { _, key in
             key == ManagedDevicePolicyKey.disableCloud.rawValue ? true : nil
         }
@@ -184,14 +184,14 @@ struct CloudFeatureFlagTests {
         #expect(transitions == [false, true, false])
     }
 
-    @Test("Cloud tab availability does not depend on the activation marker")
+    @Test("The Cloud tab is not offered")
     func tabAvailabilityBeforeActivation() throws {
         let suite = "cmux.cloud.availability.beforeActivation.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(false, forKey: CloudActivationCoordinator.activationKey)
         let policy = ManagedDevicePolicy(defaults: defaults, releaseDomainDefaults: nil, forcedObject: { _, _ in nil })
-        #expect(CloudMachinesFeature.isAvailable(policy: policy))
+        #expect(!CloudMachinesFeature.isAvailable(policy: policy))
         #expect(!CloudMachinesFeature.isEnabled(defaults: defaults, policy: policy))
     }
 

@@ -7,18 +7,14 @@
 # With --package FILE.zip, installs nothing: it writes the app, its settings and
 # the installer to that zip, for release-mac.sh.
 #
-# Needs Xcode with the Metal toolchain (xcodebuild -downloadComponent MetalToolchain),
-# Rust and Go.
+# Needs Rust and Xcode with the Metal toolchain
+# (xcodebuild -downloadComponent MetalToolchain).
 set -euo pipefail
 cd "${0:A:h}/.."
 
 git submodule update --init --depth 1 ghostty vendor/bonsplit
 ./scripts/ensure-ghosttykit.sh
 
-# mise's go shim fails when no version is selected.
-if ! go version >/dev/null 2>&1 && command -v mise >/dev/null; then
-  export MISE_GO_VERSION="$(mise ls --installed go 2>/dev/null | awk 'END{print $2}')"
-fi
 export CMUX_GHOSTTYKIT_PREPROVISIONED=1 CMUX_SKIP_ZIG_BUILD=1
 
 if [[ "${1:-}" == --dev ]]; then
