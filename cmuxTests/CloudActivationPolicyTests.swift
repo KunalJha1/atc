@@ -285,7 +285,7 @@ struct CloudActivationPolicyTests {
         #expect(cache.hasAnyMachine == nil)
     }
 
-    @Test("Cloud requires activation and never bypasses managed DisableCloud")
+    @Test("Cloud stays off even when a setting turns it on")
     func cloudMachinesGateRequiresActivation() throws {
         let suiteName = "cmux.cloud.feature.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
@@ -300,7 +300,7 @@ struct CloudActivationPolicyTests {
         #expect(!CloudMachinesFeature.isEnabled(defaults: defaults, policy: unmanaged))
 
         defaults.set(true, forKey: RightSidebarBetaFeatureSettings.cloudMachinesEnabledKey)
-        #expect(CloudMachinesFeature.isEnabled(defaults: defaults, policy: unmanaged))
+        #expect(!CloudMachinesFeature.isEnabled(defaults: defaults, policy: unmanaged))
         #expect(!CloudMachinesFeature.isEnabled(defaults: defaults, policy: managedOff))
 
         defaults.set(false, forKey: RightSidebarBetaFeatureSettings.cloudMachinesEnabledKey)

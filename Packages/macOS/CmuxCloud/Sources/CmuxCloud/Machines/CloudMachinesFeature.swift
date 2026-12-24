@@ -1,11 +1,8 @@
 import CmuxSettings
 import Foundation
 
-/// The one application-side Cloud activation decision. Cloud is available to
-/// every user unless a managed profile disables it; the persisted first-use
-/// activation marker controls whether Cloud work may run. The right-sidebar
-/// discoverability check intentionally omits the activation marker so the
-/// Cloud tab can own first-use enablement.
+/// The one application-side Cloud decision. ATC has no cloud, so it is never
+/// available: the Cloud tab, menus, settings and first-use prompts all ask here.
 /// lint:allow namespace-type: moved unchanged from the app target, where it was an internal static namespace; reshaping it is a separate change from this package move.
 public enum CloudMachinesFeature: Sendable {
     public nonisolated static var disabledMessage: String {
@@ -13,9 +10,9 @@ public enum CloudMachinesFeature: Sendable {
         return String(localized: "cloud.feature.disabled", defaultValue: "Cloud Machines are temporarily unavailable.")
     }
 
-    /// Whether Cloud can be discovered on this Mac.
+    /// Whether Cloud can be discovered on this Mac. Never, in ATC.
     public nonisolated static func isAvailable(policy: ManagedDevicePolicy) -> Bool {
-        !policy.isEnforced(.disableCloud)
+        false
     }
 
     /// Whether Cloud work is enabled after local first-use activation.
