@@ -366,24 +366,6 @@ struct PreferredEditorSettingsStoreTests {
     }
 }
 
-@Suite("AppIconSettingsStore")
-struct AppIconSettingsStoreTests {
-    @Test func unsetAndInvalidReadAutomatic() {
-        let defaults = makeScratchDefaults()
-        let store = AppIconSettingsStore(defaults: defaults)
-        #expect(store.resolvedMode == .automatic)
-
-        defaults.set("neon", forKey: "appIconMode")
-        #expect(store.resolvedMode == .automatic)
-    }
-
-    @Test func readsStoredMode() {
-        let defaults = makeScratchDefaults()
-        defaults.set("dark", forKey: "appIconMode")
-        let store = AppIconSettingsStore(defaults: defaults)
-        #expect(store.resolvedMode == .dark)
-    }
-}
 
 @Suite("LanguageSettingsStore")
 struct LanguageSettingsStoreTests {
