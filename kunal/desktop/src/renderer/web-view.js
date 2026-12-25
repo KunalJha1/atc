@@ -1,10 +1,11 @@
 // A web page in a tab. The page is drawn in a layer above the panes, over the
 // space its tab leaves for it: moving a <webview> in the document reloads it.
+import { askText } from './ask-text.js';
 import { el, tool } from './dom.js';
+import { DEFAULT, known, profileName, remember, visited, watchProfiles } from './profiles.js';
 
 const { host } = window;
 const BLANK = 'about:blank';
-const MAX_VISITED = 300;
 const layer = document.getElementById('webs');
 const pages = new Map(); // web contents id -> the view that shows it
 
@@ -17,12 +18,6 @@ export function addressOf(text) {
   if (!isHost) return `https://www.google.com/search?q=${encodeURIComponent(typed)}`;
   const here = /^(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|[\w-]+:\d)/i.test(typed);
   return `${here ? 'http' : 'https'}://${typed}`;
-}
-
-const visited = () => { try { return JSON.parse(localStorage.visited || '[]'); } catch { return []; } };
-function remember(url, title) {
-  if (!/^https?:/.test(url)) return;
-  localStorage.visited = JSON.stringify([{ url, title }, ...visited().filter((each) => each.url !== url)].slice(0, MAX_VISITED));
 }
 
 /** `rect` without what `covers` take, as separate rectangles. */
@@ -56,10 +51,11 @@ for (const end of ['pointerup', 'pointercancel', 'blur']) window.addEventListene
  * `changed` is called when the page's title or address does, `entered` when it
  * is clicked, and `opened` with an address it opens in a new tab.
  */
-export function createWebView(tab, { changed, entered, opened, commandKeys }) {
+export function createWebView(tab, { changed, entered, opened, commandKeys, pickProfile }) {
   const page = document.createElement('webview');
-  Object.assign(page, { partition: 'persist:browser' });
-  page.setAttribute('partition', 'persist:browser');
+  const profile = known(tab.web.profile);
+  if (profile === DEFAULT) delete tab.web.profile;
+  page.setAttribute('partition', profile === DEFAULT ? 'persist:browser' : `persist:browser-${profile}`);
   page.setAttribute('allowpopups', '');
   const slot = el('div', { className: 'web-slot', tabIndex: -1 });
   const note = el('p', { className: 'web-note', hidden: true });
@@ -76,7 +72,15 @@ export function createWebView(tab, { changed, entered, opened, commandKeys }) {
   const address = el('input', { type: 'text', className: 'address', value: tab.web.url === BLANK ? '' : tab.web.url, placeholder: 'Search or enter an address', spellcheck: false, ariaLabel: 'Address' });
   const choices = el('datalist', { id: `visited-${tab.id}` });
   address.setAttribute('list', choices.id);
-  const bar = el('div', { className: 'viewer-bar web-bar' }, back, forward, reload, address, choices,
+  const person = tool('person', 'Browser profile', pickProfile);
+  const drawProfile = () => {
+    person.title = `Browser Profile: ${profileName(profile)}`;
+    person.querySelector('span')?.remove();
+    if (profile !== DEFAULT) person.append(el('span', { textContent: profileName(profile) }));
+  };
+  drawProfile();
+  const unwatch = watchProfiles(drawProfile);
+  const bar = el('div', { className: 'viewer-bar web-bar' }, back, forward, reload, address, choices, person,
     tool('outside', 'Open in the default browser', () => host.openUrl(page.getURL())),
     tool('code', 'Developer tools', () => tools(), 'Mod+Alt+I'));
   const element = el('div', { className: 'viewer' }, bar, slot);
@@ -118,7 +122,7 @@ export function createWebView(tab, { changed, entered, opened, commandKeys }) {
   page.addEventListener('did-stop-loading', () => { element.classList.remove('loading'); update(); });
   page.addEventListener('did-navigate', moved);
   page.addEventListener('did-navigate-in-page', moved);
-  page.addEventListener('page-title-updated', ({ title }) => { tab.title = title; remember(page.getURL(), title); changed(); });
+  page.addEventListener('page-title-updated', ({ title }) => { tab.title = title; const url = page.getURL(); if (/^https?:/.test(url)) remember(profile, [{ url, title }]); changed(); });
   page.addEventListener('did-fail-load', ({ errorCode, errorDescription, validatedURL, isMainFrame }) => {
     if (!isMainFrame || errorCode === -3) return; // stopped, or became a download
     note.textContent = `Could not open ${validatedURL} (${errorDescription}).`;
@@ -132,7 +136,7 @@ export function createWebView(tab, { changed, entered, opened, commandKeys }) {
   page.addEventListener('found-in-page', ({ result }) => count?.(result.activeMatchOrdinal, result.matches));
 
   address.addEventListener('focus', () => {
-    choices.replaceChildren(...visited().map(({ url, title }) => el('option', { value: url, textContent: title || '' })));
+    choices.replaceChildren(...visited(profile).map(({ url, title }) => el('option', { value: url, textContent: title || '' })));
     setTimeout(() => address.select());
   });
   address.addEventListener('keydown', (event) => {
@@ -210,6 +214,7 @@ export function createWebView(tab, { changed, entered, opened, commandKeys }) {
       'Mod+=': () => setZoom(1), 'Mod+Shift+=': () => setZoom(1), 'Mod+-': () => setZoom(-1), 'Mod+0': () => setZoom(null),
     })[keys],
     dispose() {
+      unwatch();
       watcher.unobserve(slot);
       for (const [id, other] of pages) if (other === view) pages.delete(id);
       page.remove();
@@ -220,4 +225,5 @@ export function createWebView(tab, { changed, entered, opened, commandKeys }) {
 /** Keys the app keeps while a page has the keyboard, on top of its commands'. */
 export const PAGE_KEYS = ['Mod+L', 'Mod+R', 'F5', 'Mod+Shift+R', 'Mod+F5', 'Mod+[', 'Alt+Left', 'Mod+]', 'Alt+Right', 'Mod+F', 'Mod+Alt+I', 'F12', 'Mod+=', 'Mod+Shift+=', 'Mod+-', 'Mod+0'];
 
+host.onWebPrompt(async (number, question) => host.answerPrompt(number, await askText(question)));
 host.onWebOpen((id, url, behind) => pages.get(id)?.opened(url, behind));

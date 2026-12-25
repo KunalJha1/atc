@@ -17,19 +17,21 @@ const byAgent = (page) => Date.now() - stateOf(page).used < AGENT_MS;
 
 // ---------- questions ----------
 
+/** Has the agent that uses the page answer `question`, or you. */
+function hold(page, question, answer, askYou) {
+  if (!byAgent(page)) return askYou();
+  const state = stateOf(page);
+  const done = (run) => { clearTimeout(timer); state.dialog = null; run(); };
+  const timer = setTimeout(() => done(askYou), HOLD_MS);
+  state.dialog = { ...question, answer: (yes, text) => done(() => answer(yes, text)) };
+  for (const tell of state.asked.splice(0)) tell(state.dialog);
+}
 /** Holds an alert or a confirm for the agent that uses the page. After a while, or without one, you are asked as usual. */
 function holdDialogs(page) {
   const usual = page.listeners('-run-dialog');
   page.removeAllListeners('-run-dialog');
-  page.on('-run-dialog', (info, answer) => {
-    const askYou = () => { for (const each of usual) each.call(page, info, answer); };
-    if (!byAgent(page)) return askYou();
-    const state = stateOf(page);
-    const done = (run) => { clearTimeout(timer); state.dialog = null; run(); };
-    const timer = setTimeout(() => done(askYou), HOLD_MS);
-    state.dialog = { type: info.dialogType, message: info.messageText, answer: (yes, text) => done(() => answer(yes, text)) };
-    for (const tell of state.asked.splice(0)) tell(state.dialog);
-  });
+  page.on('-run-dialog', (info, answer) => hold(page, { type: info.dialogType, message: info.messageText },
+    (yes, text) => answer(yes, text || ''), () => { for (const each of usual) each.call(page, info, answer); }));
   // The page went away, and its question with it.
   page.on('-cancel-dialogs', () => { stateOf(page).dialog = null; });
 }
@@ -123,4 +125,4 @@ function follow(page) {
 }
 const used = (page) => { stateOf(page).used = Date.now(); };
 
-module.exports = { follow, followDownloads, used, stateOf, untilAsked, downloadsOf, takeDownload, setViewport, cropped, setPlace, setOffline, isLocated, setFiles, frameOf };
+module.exports = { hold, follow, followDownloads, used, stateOf, untilAsked, downloadsOf, takeDownload, setViewport, cropped, setPlace, setOffline, isLocated, setFiles, frameOf };

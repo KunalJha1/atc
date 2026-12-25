@@ -42,6 +42,12 @@ function readParents() {
   });
 }
 
+/** The terminal whose shell started the process `pid`, itself or through others. */
+function terminalIn(parents, pid, shells) {
+  for (let at = pid, hops = 0; at && hops < 64; at = parents.get(at), hops++) if (shells().has(at)) return shells().get(at);
+  return null;
+}
+
 // Chat pid -> terminal id, or null for a chat outside this app. A process keeps
 // its parent, so one answer lasts as long as the chat does.
 const chatTerminal = new Map();
@@ -54,12 +60,15 @@ function placeChats(chats, shells) {
     for (const { pid } of fresh) {
       // Not listed: the list could not be read, so ask again later.
       if (!parents.has(pid)) { failedAt = Date.now(); continue; }
-      let found = null;
-      for (let at = pid, hops = 0; at && hops < 64 && !found; at = parents.get(at), hops++) found = shells().get(at) ?? null;
-      chatTerminal.set(pid, found);
+      chatTerminal.set(pid, terminalIn(parents, pid, shells));
     }
   }).finally(() => { placing = null; });
   return placing;
+}
+
+/** The terminal the process `pid` runs in, or null. */
+async function terminalOf(pid, shells) {
+  return terminalIn(await readParents(), pid, shells);
 }
 
 // ---------- subagents ----------
@@ -221,4 +230,4 @@ async function readAgent(file, version) {
   return { version: at, label: meta.description || meta.name || 'Subagent', finished: Boolean(meta.finished), lines };
 }
 
-module.exports = { listAgents, readAgent };
+module.exports = { listAgents, readAgent, terminalOf };

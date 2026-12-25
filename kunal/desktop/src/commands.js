@@ -37,7 +37,10 @@ Show and tell
   notify [--title <title>] [--subtitle <text>] --body <text>
   open <file, folder or url> | markdown open <file> [--direction <direction>]
   diff [--source unstaged|staged|branch|last-turn] [--cwd <folder>]
-  browser <command>                       see cmux browser --help`;
+  browser <command>                       see cmux browser --help
+
+Other agents
+  hooks setup [agent] | hooks uninstall [agent]   Shows what Cursor, Gemini, Copilot, OpenCode and others do`;
 
 class Fail extends Error {}
 const fail = (message) => { throw new Fail(message); };
@@ -168,7 +171,7 @@ function createCommands({ ask, windows, version, openPath }) {
     const side = direction === null || direction === 'beside' ? direction : oneOf(direction || rest[0] || opts.direction || 'right', ['left', 'right', 'up', 'down'], 'The direction');
     only(name, rest, direction === undefined ? 1 : 0);
     const folder = opts.cwd || opts['working-directory'];
-    return made(spot, await act('create', { type, url: opts.url && browser.addressOf(opts.url), command: opts.command?.trim() || undefined, direction: side, focus: truth(opts.focus), cwd: folder && folderOf(request.cwd, folder) }));
+    return made(spot, await act('create', { type, url: opts.url && browser.addressOf(opts.url), profile: opts.profile, command: opts.command?.trim() || undefined, direction: side, focus: truth(opts.focus), cwd: folder && folderOf(request.cwd, folder) }));
   }
 
   const workspaceLines = (window) => window.workspaces.filter(({ dock }) => !dock).map((w) => `${w.selected ? '* ' : '  '}${refOf('workspace', w.id)}  ${w.name}${w.selected ? '  [selected]' : ''}`);
@@ -405,7 +408,8 @@ function createCommands({ ask, windows, version, openPath }) {
       const { spot, act } = await target(request, opts);
       return made(spot, await act('openDiff', { source: source === 'last-turn' ? 'turn' : source, cwd: folderOf(request.cwd, opts.cwd || '.'), focus: truth(opts.focus) }));
     },
-    browser: async (request, args) => browser.run(args, { parse, fail, oneOf, folderOf: (text) => folderOf(request.cwd, text), create: (rest) => create('browser open', request, ['--type', 'browser', ...rest], 'beside'),
+    browser: async (request, args) => browser.run(args, { parse, fail, oneOf, folderOf: (text) => folderOf(request.cwd, text), create: (rest) => create('browser open', request, ['--type', 'browser', ...rest], 'beside', ['profile']),
+      look: () => look(request), tellWindow: async (method, params) => ask((await look(request)).front.id, method, params),
       target: (opts) => target(request, opts), place, where, named }),
   };
 

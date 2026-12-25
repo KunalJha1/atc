@@ -18,7 +18,9 @@ import { createFileView } from './file-view.js';
 import { icon } from './icons.js';
 import { markdownLinkProvider } from './links.js';
 import { createMarkdownView } from './markdown-view.js';
+import { DEFAULT as DEFAULT_PROFILE, profileItems } from './profiles.js';
 import { createRightSidebar, MODES } from './right-sidebar.js';
+import AGENTS from '../bin/hook-agents.js';
 import { openSettings } from './settings.js';
 import { bindings, keysOf, nameOf } from './shortcuts.js';
 import { followTab } from './tab-drag.js';
@@ -132,7 +134,15 @@ async function startShell(tab, term) {
     run: run || (chat && resumeCommand(chat)) });
 }
 /** What goes on with a chat, or with a copy of it. */
-const resumeCommand = ({ id, agent }, copy) => (agent === 'Codex' ? `codex ${copy ? 'fork' : 'resume'} ${id}` : `claude --resume ${id}${copy ? ' --fork-session' : ''}`);
+function resumeCommand({ id, agent }, copy) {
+  if (agent === 'Codex') return `codex ${copy ? 'fork' : 'resume'} ${id}`;
+  if (!agent) return `claude --resume ${id}${copy ? ' --fork-session' : ''}`;
+  const other = agentNamed(agent);
+  return (copy ? other?.fork : other?.resume)?.(id);
+}
+const agentNamed = (name) => Object.values(AGENTS).find((each) => each.name === name);
+/** Not every agent can go on with a copy of a chat. */
+const canFork = ({ agent }) => !agent || agent === 'Codex' || Boolean(agentNamed(agent)?.fork);
 
 /** A workspace can make its terminals' text larger or smaller than the rest. */
 const fontOf = (tab) => Math.max(6, BASE_FONT + zoom + (locate(tab.id)?.workspace.textSize || 0));
@@ -191,6 +201,7 @@ function createTerminalView(tab) {
     if (data.startsWith('9;')) {
       view.prompted = true;
       view.busy = false;
+      host.agentOver(tab.id);
       view.prompts = [...(view.prompts || []).filter((mark) => !mark.isDisposed), term.registerMarker(0)].filter(Boolean).slice(-1000);
       setCwd(data.slice(2).replace(/^"|"$/g, ''));
     } else if (!data.startsWith('4;')) attention(tab.id, data);
@@ -342,16 +353,25 @@ function openMarkdown(file, fromTab) {
 
 // ---------- web pages and changes ----------
 
-const newWebTab = (url = 'about:blank') => ({ id: uid(), title: '', web: { url } });
+const newWebTab = (url = 'about:blank', profile) => ({ id: uid(), title: '', web: { url, ...(profile && profile !== DEFAULT_PROFILE && { profile }) } });
 /** Opens a page in a tab beside `fromTab`; `behind` leaves the current one in front. */
 function openWeb(url, { fromTab, behind = false } = {}) {
-  const tab = newWebTab(url);
   const found = locate(fromTab) || { pane: focusedPane(), tab: activeTab(focusedPane()) };
+  const tab = newWebTab(url, found.tab.web?.profile);
   found.pane.tabs.splice(found.pane.tabs.indexOf(found.tab) + 1, 0, tab);
   pinnedFirst(found.pane);
   if (!behind) return activate(tab.id);
   drawChrome();
   save();
+}
+/** Opens a page again in another profile: a page can't change its own. */
+function useProfile(tab, profile) {
+  const old = views.get(tab.id);
+  tab.web = { ...tab.web, profile: profile === DEFAULT_PROFILE ? undefined : profile };
+  old?.dispose();
+  old?.element.remove();
+  views.delete(tab.id);
+  render();
 }
 function splitWeb(direction) {
   const tab = newWebTab();
@@ -648,7 +668,7 @@ function tabMenu(tabId) {
       ...(others.length ? [null, ...others.map((w) => [w.name, () => moveTabToWorkspace(tabId, w)])] : []),
     ] },
     ['New Terminal Tab to Right', () => openTabBeside(tabId, newTerminalTab(workspace.folder === home && tab.cwd ? tab.cwd : workspace.folder))],
-    ...(tab.chat && agents.has(tabId) ? [{ label: 'Fork Conversation To', submenu: [
+    ...(tab.chat && agents.has(tabId) && canFork(tab.chat) ? [{ label: 'Fork Conversation To', submenu: [
       ['Right Split', () => forkChat(tabId, 'right')], ['Left Split', () => forkChat(tabId, 'left')],
       ['Top Split', () => forkChat(tabId, 'up')], ['Bottom Split', () => forkChat(tabId, 'down')],
       ['New Tab', () => forkChat(tabId, 'tab')], ['New Workspace', () => forkChat(tabId, 'workspace')],
@@ -1689,6 +1709,7 @@ function viewOf(tab) {
     entered: () => { const pane = locate(tab.id)?.pane; if (pane && pane.id !== here().pane) focusPane(pane.id); },
     opened: (url, behind) => openWeb(url, { fromTab: tab.id, behind }),
     commandKeys: { find: () => openFind() },
+    pickProfile: async () => menu(await profileItems(tab.web.profile, (id) => useProfile(tab, id))),
   })
     : tab.diff ? createDiffView(tab, { openFile, send: (text) => sendReview(tab, text), changed: save })
     : tab.file && !MARKDOWN.test(tab.file) ? createFileView(tab, { label: tilde(tab.file) })
@@ -2308,7 +2329,7 @@ function codeOf(event) {
 }
 window.addEventListener('mousedown', () => { picked = null; }, true);
 window.addEventListener('keydown', (event) => {
-  if ($('picker').open || $('settings').open || event.target.closest?.('#workspaces input, .tab input, #find, #checklist')) return;
+  if ($('picker').open || $('settings').open || event.target.closest?.('#workspaces input, .tab input, #find, #checklist, .ask-text')) return;
   // AltGr reports itself as Ctrl+Alt, but writes a letter such as € or ą.
   if (event.getModifierState?.('AltGraph')) return;
   const code = codeOf(event);

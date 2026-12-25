@@ -1,6 +1,7 @@
 // What a `cmux` command has this window do. Nothing here moves your keyboard
 // unless the command asks for it.
 import { addItem, editItem, inferred, moveItem, removeItem, setItem, setItems, setStatus, statusOf, nextStatus, todoOf } from './checklist.js';
+import { forget, rememberOlder } from './profiles.js';
 
 const { host } = window;
 
@@ -44,17 +45,19 @@ export function answerCommands(app) {
 
   const methods = {
     tree: () => ({ workspaces: places().map((w) => ({ id: w.id, name: w.name, folder: w.folder, dock: w.id === 'dock', selected: w === app.current(), pinned: Boolean(w.pinned), status: statusOf(w, states(w)) || inferred(states(w)),
-      panes: panesOf(w.root).map((pane) => ({ id: pane.id, focused: pane.id === w.pane, surfaces: pane.tabs.map((tab) => ({ id: tab.id, type: typeOf(tab), title: app.titleOf(tab), url: tab.web?.url, file: tab.file, selected: tab.id === (pane.active || pane.tabs[0].id) })) })) })) }),
+      panes: panesOf(w.root).map((pane) => ({ id: pane.id, focused: pane.id === w.pane, surfaces: pane.tabs.map((tab) => ({ id: tab.id, type: typeOf(tab), title: app.titleOf(tab), url: tab.web?.url, profile: tab.web?.profile, file: tab.file, selected: tab.id === (pane.active || pane.tabs[0].id) })) })) })) }),
     async create(params) {
-      const { type, url, command, direction, focus, cwd } = params;
+      const { type, url, profile, command, direction, focus, cwd } = params;
       const found = tabOf(params);
       const folder = cwd || found.tab.cwd || found.workspace.folder;
-      const tab = type === 'browser' ? app.newWebTab(url) : app.newTerminalTab(folder);
+      const tab = type === 'browser' ? app.newWebTab(url, profile || found.tab.web?.profile) : app.newTerminalTab(folder);
       if (command) tab.run = command;
       const spot = put(found, tab, direction, focus);
       await start(tab);
       return spot;
     },
+    visited: ({ profile, pages }) => rememberOlder(profile, pages),
+    forget: ({ profile }) => forget(profile),
     async createWorkspace({ name, folder, command, focus }) {
       const workspace = quietly(focus, () => { const added = app.addWorkspace(folder); if (name) added.name = name; if (command) added.root.tabs[0].run = command; if (focus) app.goTo(added.root.active); return added; });
       const [tab] = tabsOf(workspace);

@@ -20,6 +20,7 @@ const paths = {
   chevron: '<path d="m6 3.5 4.5 4.5L6 12.5" stroke-width="1.8"/>',
   branch: '<circle cx="4" cy="3.4" r="1.7"/><circle cx="4" cy="12.6" r="1.7"/><circle cx="12" cy="5" r="1.7"/><path d="M4 5.1v5.8M12 6.7c0 2.6-5 2-7.6 4.4"/>',
   check: '<path d="m3 8.5 3.2 3.2L13 4.8" stroke-width="1.8"/>',
+  person: '<circle cx="8" cy="5.2" r="2.7"/><path d="M2.8 13.6c.5-2.9 2.6-4.3 5.2-4.3s4.7 1.4 5.2 4.3"/>',
   globe: '<circle cx="8" cy="8" r="6.3"/><path d="M1.7 8h12.6M8 1.7c3.6 3.6 3.6 9 0 12.6M8 1.7c-3.6 3.6-3.6 9 0 12.6"/>',
   files: '<path d="M1.6 4.3c0-.9.6-1.5 1.5-1.5h2.8l1.4 1.5h5.6c.9 0 1.5.6 1.5 1.5v5.9c0 .9-.6 1.5-1.5 1.5H3.1c-.9 0-1.5-.6-1.5-1.5Z"/>',
   find: '<circle cx="7" cy="7" r="4.6"/><path d="m10.5 10.5 3.6 3.6"/>',

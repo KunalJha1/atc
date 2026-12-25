@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
 
 export async function testCommands(t) {
   const { MOD, isWin, out, root, step, until, type, screen } = t;
@@ -19,12 +22,19 @@ export async function testCommands(t) {
   const server = http.createServer((request, response) => {
     if (request.url === '/atc-test-file.txt') { response.setHeader('content-disposition', 'attachment'); return response.end('a file'); }
     response.setHeader('content-type', 'text/html');
-    if (request.url === '/tools') return response.end(`<title>Tools</title><button id="ask" onclick="document.querySelector('p').textContent = 'answer ' + confirm('Sure?')">Ask</button><p></p><input type="file" id="file"><a id="get" href="/atc-test-file.txt">Get</a><iframe srcdoc="<b id=inside>In the frame</b>"></iframe>`);
+    if (request.url === '/tools') return response.end(`<title>Tools</title><button id="ask" onclick="document.querySelector('p').textContent = 'answer ' + confirm('Sure?')">Ask</button><button id="name" onclick="document.querySelector('p').textContent = 'name ' + prompt('Your name?', 'nobody')">Name</button><p></p><input type="file" id="file"><a id="get" href="/atc-test-file.txt">Get</a><iframe srcdoc="<b id=inside>In the frame</b>"></iframe>`);
     response.end(request.url.startsWith('/done') ? `<title>Done</title><h1>Hello ${new URL(request.url, 'http://x').searchParams.get('name')}</h1>`
       : '<title>Form</title><form action="/done"><label>Your name <input name="name"></label><label><input type="checkbox" id="terms"> Terms</label><button>Go on</button></form><script>console.log("page is up")</script>');
   });
   await new Promise((done) => { server.listen(0, '127.0.0.1', done); });
   const site = `http://127.0.0.1:${server.address().port}`;
+
+  const browsers = path.join(root, 'browsers');
+  const database = (file, ...statements) => { fs.mkdirSync(path.dirname(file), { recursive: true }); const db = new DatabaseSync(file); for (const each of statements) db.exec(each); db.close(); };
+  database(path.join(browsers, 'Google/Chrome/User Data/Default/History'), 'create table urls (url text, title text, hidden integer, last_visit_time integer)', "insert into urls values ('https://chrome.example/', 'From Chrome', 0, 13400000000000000)");
+  database(path.join(browsers, 'Mozilla/Firefox/Profiles/a.default/places.sqlite'), 'create table moz_places (url text, title text, hidden integer, last_visit_date integer)', "insert into moz_places values ('https://signed.example/', 'Signed in', 0, 1700000000000000)");
+  database(path.join(browsers, 'Mozilla/Firefox/Profiles/a.default/cookies.sqlite'), 'create table moz_cookies (name text, value text, host text, path text, expiry integer, isSecure integer, isHttpOnly integer, sameSite integer, originAttributes text)',
+    `insert into moz_cookies values ('token', 'fox', '.signed.example', '/', ${Date.now() + 1e9}, 1, 1, 1, ''), ('old', 'gone', 'signed.example', '/', 1000, 1, 0, 0, '')`);
 
   let env;
   /** Runs `cmux`, as a program in the project's terminal would. */
@@ -130,6 +140,15 @@ export async function testCommands(t) {
       assert.match(await web('click', '#ask'), /Sure/);
       await web('dialog', 'dismiss');
       await web('wait', '--text', 'answer false');
+      assert.match(await web('click', '#name'), /The page asks \(prompt\): Your name\?[\s\S]*accept <text>/);
+      await web('dialog', 'accept', 'Ada Lovelace');
+      await web('wait', '--text', 'name Ada Lovelace');
+      await web('click', '#name');
+      await web('dialog', 'accept');
+      await web('wait', '--text', 'name nobody');
+      await web('click', '#name');
+      await web('dialog', 'dismiss');
+      await web('wait', '--text', 'name null');
       await web('set-input-files', '--selector', '#file', '--file', 'plan.md');
       assert.equal(await web('eval', 'document.querySelector("#file").files[0].name'), 'plan.md');
       await web('set-input-files', '--selector', '#file', '--clear');
@@ -169,6 +188,58 @@ export async function testCommands(t) {
       fs.rmSync(kept);
       await cmux('close-surface', '--surface', surface);
       t.page.context().off('dialog', leave);
+    });
+
+    await step('browser profiles keep their sign-ins apart', async () => {
+      const made = (await json('browser', 'profiles', 'add', 'Work')).profile;
+      await assert.rejects(cmux('browser', 'profiles', 'add', 'work'), /already/);
+      const { surface_ref: plain } = await json('browser', 'open', `${site}/tools`);
+      const { surface_ref: work } = await json('browser', 'open', `${site}/tools`, '--profile', 'work');
+      for (const each of [plain, work]) await cmux('browser', each, 'wait', '--load-state', 'complete', '--selector', '#ask');
+      await cmux('browser', work, 'cookies', 'set', '--name', 'who', '--value', 'worker');
+      await cmux('browser', work, 'storage', 'local', 'set', 'where', 'work');
+      assert.match(await cmux('browser', work, 'cookies', 'get'), /who=worker/);
+      assert.doesNotMatch(await cmux('browser', plain, 'cookies', 'get'), /worker/);
+      assert.equal(await cmux('browser', plain, 'storage', 'local', 'get', 'where'), 'null');
+      assert.equal(await t.page.locator('.web-bar [aria-label="Browser profile"]', { hasText: 'Work' }).count(), 1);
+      await t.page.screenshot({ path: path.join(out, 'profile.png') });
+      await cmux('browser', 'profiles', 'rename', 'Work', 'Client');
+      await until('its new name', () => t.page.locator('.web-bar [aria-label="Browser profile"]', { hasText: 'Client' }).count());
+      await assert.rejects(cmux('browser', 'profiles', 'delete', 'Client'), /in use by 1 page/);
+      await assert.rejects(cmux('browser', 'profiles', 'delete', 'Default'), /can not be deleted/);
+      await cmux('close-surface', '--surface', work);
+      await cmux('browser', 'profiles', 'clear', 'Client');
+      const again = await json('browser', 'open', `${site}/tools`, '--profile', made.id);
+      await cmux('browser', again.surface_ref, 'wait', '--load-state', 'complete', '--selector', '#ask');
+      assert.equal(await cmux('browser', again.surface_ref, 'cookies', 'get'), 'No cookies.');
+      await cmux('close-surface', '--surface', again.surface_ref);
+      await cmux('browser', 'profiles', 'delete', 'Client');
+      assert.doesNotMatch(await cmux('browser', 'profiles'), /Client/);
+      // What other browsers have. Only Firefox lets others read its sign-ins.
+      assert.match(await cmux('browser', 'import'), /chrome[\s\S]*firefox/);
+      assert.match(await cmux('browser', 'import', '--from', 'firefox'), /1 visited pages and 1 cookies from Firefox/);
+      const { surface_ref: import_ } = await json('browser', 'open', site);
+      await cmux('browser', import_, 'wait', '--load-state', 'complete');
+      assert.match(await cmux('browser', import_, 'cookies', 'get', '--url', 'https://signed.example/'), /token=fox/);
+      assert.match(await cmux('browser', 'import', '--from', 'chrome'), /1 visited pages and 0 cookies from Chrome/);
+      assert.deepEqual(await t.page.evaluate(() => JSON.parse(localStorage.visited).filter(({ url }) => url.includes('.example')).map(({ title }) => title)), ['Signed in', 'From Chrome']);
+      await cmux('close-surface', '--surface', import_);
+      await cmux('close-surface', '--surface', plain);
+    });
+
+    await step('you answer a page\'s prompt', async () => {
+      const { surface_ref: surface } = await json('browser', 'open', site);
+      // As if you clicked: no agent has used this page.
+      await until('the page', () => t.app.evaluate(({ webContents }, address) => webContents.getAllWebContents().find((each) => each.getType() === 'webview' && each.getURL().startsWith(address) && !each.isLoading())
+        ?.executeJavaScript("setTimeout(() => { document.title = 'got ' + prompt('Which one?', 'first'); }, 200); 1"), site));
+      const dialog = t.page.locator('dialog.ask-text');
+      await dialog.waitFor();
+      assert.equal(await dialog.locator('p').textContent(), 'Which one?');
+      await t.page.screenshot({ path: path.join(out, 'prompt.png') });
+      await dialog.locator('input').fill('second');
+      await t.page.keyboard.press('Enter');
+      await until('the answer', async () => (await cmux('browser', surface, 'get', 'title')) === 'got second');
+      await cmux('close-surface', '--surface', surface);
     });
 
     await step('an agent keeps the checklist, and you hear when it is done', async () => {
@@ -289,6 +360,118 @@ setInterval(() => { if (!fs.existsSync(told)) return; const step = fs.readFileSy
       tell('prompt'); await shows('Working');
       tell('quit');
       await until('Codex to be gone again', async () => (await t.page.locator('.line.agent').count()) === 0);
+    });
+
+    await step('other agents show what they do, once their hooks are set up', async () => {
+      const home = path.join(root, 'agent home');
+      const at = (...parts) => path.join(home, ...parts);
+      const put = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+      const theirs = { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }] }, theme: 'dark' };
+      put(at('.factory/settings.json'), JSON.stringify(theirs));
+      put(at('.cursor/hooks.json'), 'not json');
+      put(at('.kimi-code/config.toml'), 'model = "k2"\n');
+      put(at('.rovodev/config.yml'), 'eventHooks:\n  events:\n  - name: on_complete\n    commands:\n    - command: mine\nagent: x\n');
+      put(at('.hermes/config.yaml'), 'model: big\nhooks: {}\n');
+      const own = Object.fromEntries(Object.entries(env).filter(([name]) => !/^(XDG_CONFIG_HOME|\w+_(HOME|DIR))$/.test(name)));
+      const setup = (...args) => execFileSync(env.ATC_APP, [env.ATC_CLI, 'hooks', ...args], { env: { ...own, HOME: home, USERPROFILE: home, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+      const agents = ['gemini', 'factory', 'copilot', 'codebuddy', 'qoder', 'kiro', 'kimi', 'rovodev', 'hermes', 'grok', 'antigravity', 'muse', 'opencode', 'pi', 'omp', 'campfire', 'amp'];
+      const files = () => fs.readdirSync(home, { recursive: true }).map((name) => path.join(home, name)).filter((name) => fs.statSync(name).isFile()).sort().map((name) => [path.relative(home, name), fs.readFileSync(name, 'utf8')]);
+      const before = files();
+      for (const each of agents) assert.match(setup('setup', each), /hooks are in/, each);
+      assert.throws(() => setup('setup', 'cursor'), /not plain JSON/);
+      assert.throws(() => setup('setup', 'nobody'), /no agent nobody/);
+      const factory = JSON.parse(fs.readFileSync(at('.factory/settings.json'), 'utf8'));
+      assert.equal(factory.hooks.Stop.length, 2);
+      assert.equal(factory.theme, 'dark');
+      const after = files().filter(([name]) => !name.includes('allowlist'));
+      for (const each of agents) setup('setup', each);
+      assert.deepEqual(files().filter(([name]) => !name.includes('allowlist')), after, 'a second time changes nothing');
+      // The hook means the same in every shell an agent may use.
+      const [{ hooks: [{ command }] }] = JSON.parse(fs.readFileSync(at('.gemini/settings.json'), 'utf8')).hooks.BeforeAgent;
+      const input = JSON.stringify({ session_id: 'g-1', cwd: project, prompt: 'Draw the map' });
+      const shells = isWin ? [['cmd.exe', ['/d', '/s', '/c', `"${command}"`], { windowsVerbatimArguments: true }], ['powershell.exe', ['-NoProfile', '-Command', command]], ['C:\\Program Files\\Git\\bin\\bash.exe', ['-c', command]]] : [['/bin/sh', ['-c', command]]];
+      const run = (text, more = {}) => shells.map(([shell, args, options]) => execFileSync(shell, args.map((arg) => arg.replace(command, text)), { input, env, ...options, ...more }).toString().trim());
+      const line = (...texts) => until(texts.join(' '), async () => (await t.page.locator('.line.agent').allTextContents()).some((each) => texts.every((text) => each.includes(text))));
+      for (const answer of run(command)) assert.equal(answer, '{}');
+      await line('Draw the map', 'Working');
+      await t.page.screenshot({ path: path.join(out, 'gemini.png') });
+      run(command.replace('gemini prompt', 'gemini stop'));
+      await line('Draw the map', 'Done');
+      run(command.replace('gemini prompt', 'gemini end'));
+      await until('Gemini to be gone', async () => (await t.page.locator('.line.agent').count()) === 0);
+      // Outside this app it does nothing, also from a folder with a space.
+      const bare = Object.fromEntries(Object.entries(env).filter(([name]) => !/^(ATC|CMUX)_/.test(name)));
+      const elsewhere = path.join(root, 'some where');
+      const { hookCommand } = createRequire(import.meta.url)('../src/bin/hook-setup.js');
+      fs.mkdirSync(elsewhere, { recursive: true });
+      const program = isWin ? 'atc-hook.cmd' : 'atc-hook';
+      fs.copyFileSync(path.join(t.data(), program), path.join(elsewhere, program));
+      for (const answer of run(hookCommand(elsewhere, 'gemini', 'prompt'), { env: bare })) assert.equal(answer, '{}');
+      for (const answer of run(hookCommand(elsewhere, 'gemini', 'prompt'))) assert.equal(answer, '{}');
+      await line('Draw the map', 'Working');
+      run(command.replace('gemini prompt', 'gemini end'));
+
+      // An agent that hides the terminal's variables from its hooks is found by what started it.
+      const bin = path.join(root, 'grok bin');
+      const { hooks: grok } = JSON.parse(fs.readFileSync(at('.grok/hooks/cmux-session.json'), 'utf8'));
+      put(path.join(bin, 'fake.mjs'), `
+import { execSync } from 'node:child_process';
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ATC|CMUX)_/.test(name)));
+const hook = (command, prompt) => execSync(command, { env, input: JSON.stringify({ sessionId: 'grok-1', cwd: process.cwd(), prompt }) });
+hook(${JSON.stringify(grok.UserPromptSubmit[0].hooks[0].command)}, 'Find the bug');
+console.log('grok-is-up');
+setTimeout(() => {}, 8000);
+`);
+      await t.page.locator('.pane.focused .body').click();
+      await type(`node "${path.join(bin, 'fake.mjs')}"`);
+      await line('Find the bug', 'Working');
+      if (isWin) {
+        // Its prompt is back: the agent is gone, though it did not say so.
+        await until('Grok to be gone', async () => (await t.page.locator('.line.agent').count()) === 0);
+      } else run(command.replace('gemini prompt', 'grok end'));
+
+      // The plugins, as their agents load them.
+      const told = [];
+      const listener = http.createServer((request, response) => { let body = ''; request.on('data', (part) => { body += part; }).on('end', () => { told.push([request.url, JSON.parse(body)]); response.end(); }); });
+      await new Promise((done) => { listener.listen(0, '127.0.0.1', done); });
+      const load = async (file, script) => { put(at('load.mjs'), script(pathToFileURL(file).href)); await new Promise((done, failed) => { execFile('node', ['--experimental-strip-types', at('load.mjs')], { env: { ...env, ATC_URL: `http://127.0.0.1:${listener.address().port}` } }, (error) => (error ? failed(error) : done())); }); return told.splice(0).map(([url, { event, input }]) => `${url.slice(6)} ${event} ${input.session_id} ${input.prompt || ''}`.trim()); };
+      const openCode = await load(at('.config/opencode/plugins/cmux-session.js'), (url) => `
+const { AtcSession } = await import(${JSON.stringify(url)});
+const { event } = await AtcSession({ directory: '/x' });
+const say = (type, properties) => event({ event: { type, properties } });
+await say('session.created', { info: { id: 's1' } });
+await say('message.updated', { info: { id: 'm1', role: 'user', sessionID: 's1' } });
+await say('message.part.updated', { part: { type: 'text', text: 'Write it', messageID: 'm1', sessionID: 's1' } });
+await say('session.status', { sessionID: 's1', status: { type: 'busy' } });
+await say('session.created', { info: { id: 's2', parentID: 's1' } });
+await say('session.status', { sessionID: 's2', status: { type: 'busy' } });
+await say('session.idle', { sessionID: 's2' });
+await say('permission.asked', { sessionID: 's1' });
+await say('permission.replied', { sessionID: 's1' });
+await say('session.idle', { sessionID: 's1' });
+await say('session.status', { sessionID: 's1', status: { type: 'idle' } });`);
+      assert.deepEqual(openCode, ['opencode start s1', 'opencode prompt s1 Write it', 'opencode permission s1', 'opencode working s1', 'opencode stop s1']);
+      const pi = await load(at('.omp/agent/extensions/cmux-omp-session.ts'), (url) => `
+const { default: plugin } = await import(${JSON.stringify(url)});
+const on = {}; plugin({ on: (name, run) => { on[name] = run; } });
+const ctx = (id) => ({ cwd: '/x', sessionManager: { getSessionId: () => id } });
+on.session_start({}, ctx('p1')); on.session_start({}, ctx('sub'));
+on.before_agent_start({ prompt: 'Do it' }, ctx('p1')); on.agent_end({}, ctx('sub')); on.agent_end({}, ctx('p1'));
+await on.session_shutdown({}, ctx('p1'));`);
+      assert.deepEqual(pi, ['omp start p1', 'omp prompt p1 Do it', 'omp stop p1']);
+      const amp = await load(at('.config/amp/plugins/cmux-session.ts'), (url) => `
+const { default: plugin } = await import(${JSON.stringify(url)});
+const on = {}; plugin({ on: (name, run) => { on[name] = run; } });
+await on['session.start']({ thread: { id: 'T-1' } }); await on['agent.start']({ thread: { id: 'T-1' }, message: 'Go' }); await on['agent.end']({}, { thread: { id: 'T-1' } });`);
+      assert.deepEqual(amp, ['amp start T-1', 'amp prompt T-1 Go', 'amp stop T-1']);
+      listener.close();
+      fs.rmSync(at('load.mjs'));
+
+      fs.rmSync(at('.cursor/hooks.json'));
+      setup('uninstall');
+      const left = Object.fromEntries(files());
+      for (const [name, text] of before) if (!name.startsWith('.cursor')) assert.equal(name.endsWith('.json') ? JSON.stringify(JSON.parse(left[name])) : left[name], text, name);
+      for (const [name, text] of Object.entries(left)) assert.doesNotMatch(text, /atc/, name);
     });
 
     if (isWin) {

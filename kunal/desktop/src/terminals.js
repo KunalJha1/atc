@@ -67,7 +67,7 @@ function shellCommand(custom) {
     // PowerShell as Settings names it reports its folder too.
     const plain = isWin && /^(pwsh|powershell)\.exe$/i.test(custom.file) && args.join() === '-NoLogo';
     // As in PowerShell. The Command Prompt takes this as one piece of text.
-    if (isWin && /^cmd\.exe$/i.test(custom.file) && !args.length) return { file: custom.file, args: `/k doskey claude=claude --settings "${control.hooksFile()}" $* & doskey codex=atc-codex $*` };
+    if (isWin && /^cmd\.exe$/i.test(custom.file) && !args.length) return { file: custom.file, args: `/k doskey claude=claude --settings "${control.hooksFile()}" $* & doskey codex=atc-codex $* & prompt $e]9;9;$P$e\\$P$G` };
     return { file: custom.file, args: plain ? reporting : args };
   }
   if (isWin) {

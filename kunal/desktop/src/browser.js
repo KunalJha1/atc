@@ -3,12 +3,16 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { session, webContents } = require('electron');
+const { webContents } = require('electron');
 const extra = require('./browser-page');
+const { profileCommand, importCommand } = require('./browser-profiles');
+const profiles = require('./profiles');
 
 const HELP = `Usage: cmux browser [--surface <surface> | <surface>] <command> [arguments]
 
-  open|open-split|new [url] [--focus true]      Opens a page beside this terminal
+  open|open-split|new [url] [--focus true] [--profile <name>]   Opens a page beside this terminal
+  profiles <list | add <name> | rename <profile> <name> | clear <profile|--all> [--force] | delete <profile>>
+  import [--from <chrome|edge|brave|firefox>] [--profile <name>]
   goto <url> | back | forward | reload | url | tab <list|new [url]|switch|close>
   snapshot [--interactive]                      The page as a list; e1, e2 name its parts
   click|dblclick|hover|focus|check|uncheck|scroll-into-view|highlight <e1 or css>
@@ -23,7 +27,7 @@ const HELP = `Usage: cmux browser [--surface <surface> | <surface>] <command> [a
   cookies <get|set|clear> [--name <name>] [--value <value>] [--url <url>] [--all]
   storage <local|session> <get|set|clear> [key] [value]
   state <save|load> <file>                      Cookies and storage of the page's site
-  dialog <accept|dismiss>                       Answers an alert or a confirm
+  dialog <accept [text]|dismiss>                Answers an alert, a confirm or a prompt
   download list [--limit <n>] | download [wait] [--path <file>] [--timeout-ms <ms>]
   set-input-files --selector <css> <--file <path> ... | --clear>
   frame <css or e1 | main>                      Where the commands after it act
@@ -180,11 +184,14 @@ async function run(args, tools) {
   name = { navigate: 'goto', 'get-url': 'url', key: 'press', keydown: 'press', geo: 'geolocation', addinitscript: 'addscript', 'scrollintoview': 'scroll-into-view', 'open-split': 'open', new: 'open' }[name] || name;
 
   if (name === 'open') {
-    const { opts, rest } = parse('browser open', args, ['workspace', 'window', 'surface', 'pane', 'focus', 'url']);
+    const { opts, rest } = parse('browser open', args, ['workspace', 'window', 'surface', 'pane', 'focus', 'url', 'profile']);
+    if (opts.profile) opts.profile = (profiles.find(opts.profile) || fail(`There is no browser profile ${opts.profile}`)).id;
     const url = opts.url || rest[0];
     delete opts.url;
     return create([...(url ? ['--url', url] : []), ...Object.entries(opts).flatMap(([key, value]) => [`--${key}`, value])]);
   }
+  if (name === 'profile' || name === 'profiles') return profileCommand(args, tools);
+  if (name === 'import') return importCommand(args, tools);
   // `--file` can be given more than once.
   const files = [];
   if (name === 'set-input-files') for (let at; (at = args.findIndex((arg) => /^--file(=|$)/.test(arg))) >= 0;) { const [arg] = args.splice(at, 1); files.push(arg.includes('=') ? arg.slice(7) : args.splice(at, 1)[0] || fail('browser set-input-files: --file requires a value')); }
@@ -211,7 +218,7 @@ async function run(args, tools) {
 
   const contents = webContents.fromId(await act('page')) || fail('The page is not there any more.');
   extra.used(contents);
-  const waitsFor = ({ type, message }) => `The page asks (${type}): ${message}\nAnswer it with: cmux browser dialog accept, or dismiss`;
+  const waitsFor = ({ type, message }) => `The page asks (${type}): ${message}\nAnswer it with: cmux browser dialog accept${type === 'prompt' ? ' <text>' : ''}, or dismiss`;
   /** What `work` gives. A page that asks something does nothing else until it is answered. */
   const answered = async (work) => { const { value, dialog } = await extra.untilAsked(contents, work); return dialog ? fail(waitsFor(dialog)) : value; };
   const runScript = (script) => answered((extra.frameOf(contents) || contents).executeJavaScript(script, true));
@@ -314,7 +321,7 @@ async function run(args, tools) {
   }
   if (name === 'storage') { const [what] = rest; const value = await page('storage', { what: oneOf(byName, ['local', 'session'], 'storage'), name: what || 'get', key: rest[1], text: rest.slice(2).join(' ') }); return what === 'set' || what === 'clear' ? where(spot) : show(value); }
   if (name === 'cookies') {
-    const jar = session.fromPartition('persist:browser').cookies;
+    const jar = contents.session.cookies;
     const url = opts.url || contents.getURL();
     const filter = opts.all ? {} : { ...(opts.domain ? { domain: opts.domain } : { url }), ...(opts.name && { name: opts.name }) };
     if (byName === 'set') { await jar.set({ url, name: opts.name || rest[0] || fail('cookies set requires --name'), value: opts.value ?? rest[1] ?? '', domain: opts.domain, path: opts.path, secure: opts.secure, httpOnly: opts['http-only'], expirationDate: opts.expires && Number(opts.expires) }).catch((error) => fail(error.message)); return where(spot); }
@@ -326,7 +333,7 @@ async function run(args, tools) {
     const yes = oneOf(rest[0], ['accept', 'dismiss'], 'dialog') === 'accept';
     const { dialog } = extra.stateOf(contents);
     if (!dialog) fail('The page asks nothing.');
-    dialog.answer(yes, rest.slice(1).join(' '));
+    dialog.answer(yes, rest.length > 1 ? rest.slice(1).join(' ') : undefined);
     return where(spot);
   }
   if (name === 'download') {
@@ -382,7 +389,7 @@ async function run(args, tools) {
   if (name === 'state') {
     const what = oneOf(rest[0], ['save', 'load'], 'state');
     const file = folderOf(rest[1] || fail(`Usage: cmux browser state ${what} <file>`));
-    const jar = session.fromPartition('persist:browser').cookies;
+    const jar = contents.session.cookies;
     if (what === 'save') {
       const [local, own] = [await page('storage', { what: 'local', name: 'get' }), await page('storage', { what: 'session', name: 'get' })];
       // It holds sign-ins, so only you may read it.
