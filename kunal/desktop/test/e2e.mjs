@@ -43,7 +43,7 @@ vscodeOpened(older);
 const executablePath = process.argv[2];
 // Stands in for ~/.claude, where Claude Code says what each chat is doing.
 const claude = path.join(root, 'claude');
-const env = { ...process.env, ATC_DATA: path.join(root, 'data'), ATC_TEST: '1', ATC_VSCODE_DB: vscodeDb, ATC_CLAUDE_DIR: claude };
+const env = { ...process.env, ATC_DATA: path.join(root, 'data'), ATC_TEST: '1', ATC_VSCODE_DB: vscodeDb, ATC_CLAUDE_DIR: claude, ATC_BROWSERS_DIR: path.join(root, 'browsers') };
 let app; let page;
 async function launch() {
   app = await electron.launch({ ...(executablePath ? { executablePath } : { args: ['.'] }), env, colorScheme: null });

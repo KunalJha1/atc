@@ -4,17 +4,19 @@ const os = require('node:os');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { fileURLToPath } = require('node:url');
-const { listAgents, readAgent } = require('./agents');
-const { listCodex, report: reportCodex } = require('./codex');
+const { listAgents, readAgent, terminalOf } = require('./agents');
+const browserImport = require('./browser-import');
 const { listChats } = require('./chats');
 const { createCommands } = require('./commands');
 const control = require('./control');
 const folder = require('./folder');
 const git = require('./git');
+const hooked = require('./hooked');
+const profiles = require('./profiles');
 const requests = require('./requests');
 const terminals = require('./terminals');
 const turns = require('./turns');
-const { PARTITION, hostPages } = require('./web');
+const { hostPages } = require('./web');
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
@@ -155,7 +157,7 @@ ipcMain.handle('term:cwd', async (_event, id) => {
 });
 const working = new Map(); // terminal id -> when its agent was first seen at work, or its prompt came
 ipcMain.handle('agents:list', async (_event, titles) => {
-  const agents = { ...await listCodex((id) => Boolean(terminals.get(id))), ...await listAgents(terminals.shells, titles) };
+  const agents = { ...await hooked.listHooked((id) => Boolean(terminals.get(id))), ...await listAgents(terminals.shells, titles) };
   for (const [id, { status, cwd }] of Object.entries(agents)) {
     if (status === 'idle') { if (Date.now() - (working.get(id) || 0) > 5000) working.delete(id); continue; }
     // Claude says so itself where the app starts it; elsewhere this is how a turn shows.
@@ -163,6 +165,8 @@ ipcMain.handle('agents:list', async (_event, titles) => {
   }
   return agents;
 });
+// Its prompt is back, so what ran in the terminal is over.
+ipcMain.on('agents:over', (_event, id) => hooked.report('', 'end', id));
 ipcMain.handle('agents:read', (_event, file, version) => readAgent(file, version));
 ipcMain.handle('chats:list', listChats);
 
@@ -395,6 +399,21 @@ ipcMain.on('notify', (event, { title, body, id }) => {
   notification.show();
 });
 
+// ---------- browser profiles ----------
+
+profiles.open({ read: () => state.profiles || [], write(list) {
+  state.profiles = list;
+  writeState();
+  for (const { win } of windows.values()) if (!win.isDestroyed()) win.webContents.send('profiles:changed', profiles.list());
+} });
+/** What `work` gives, or what went wrong as words to show. */
+const told = async (work) => { try { return { value: await work() }; } catch (error) { return { error: error.message }; } };
+ipcMain.handle('profiles:list', () => profiles.list());
+ipcMain.handle('profiles:change', (_event, what, ...args) => told(() => ({ add: profiles.add, rename: profiles.rename })[what](...args)));
+ipcMain.handle('browsers:list', () => browserImport.sources().map(({ id, name }) => ({ id, name })));
+ipcMain.handle('browsers:import', (_event, id, profile) => told(() => browserImport.importFrom(id, profile)));
+ipcMain.on('notice', (event, message) => { if (!process.env.ATC_TEST) dialog.showMessageBox(from(event).win, { type: 'info', message }); });
+
 // ---------- the cmux command, and Claude's hooks ----------
 
 const asked = new Map(); // number -> { resolve, reject, timer }
@@ -419,12 +438,15 @@ ipcMain.on('control:answer', (_event, number, { value, error }) => {
 const command = createCommands({ ask, version: app.getVersion(),
   windows: () => { const front = lastFocused(); return [...windows.values()].filter((own) => own.started).map((own) => ({ id: own.id, focused: own === front })); },
   openPath: (file) => (isWin && file.startsWith('\\\\') ? 'none' : isDirectory(file) ? 'folder' : fs.existsSync(file) ? 'file' : 'none') });
-function hook(name, surface, input, response) {
+async function hook(name, surface, input, response, pid) {
   if (name === 'permission' && owners.has(surface)) return requests.add(surface, input, response);
+  const isAgent = name === 'codex' || Object.hasOwn(hooked.AGENTS, name);
+  // The hook has to run until its terminal is found.
+  if (isAgent && !surface && pid && input.input) surface = await hooked.placeOf(name, input.input, input.event, () => terminalOf(pid, terminals.shells));
   response.end('{}');
-  if (name === 'codex') {
-    if (!terminals.get(surface) || !input.input || !reportCodex(input.event, surface, input.input) || input.event !== 'prompt') return;
-    [name, input] = ['prompt', input.input];
+  if (isAgent) {
+    if (!terminals.get(surface) || !input.input || !hooked.report(name, input.event, surface, input.input) || input.event !== 'prompt') return;
+    [name, input] = ['prompt', { ...input.input, cwd: input.input.cwd || terminals.get(surface).cwd }];
   }
   if (name !== 'prompt' || !terminals.get(surface) || !input.cwd) return;
   working.set(surface, Date.now());
@@ -603,9 +625,10 @@ app.on('window-all-closed', () => app.quit());
 app.on('will-quit', async (event) => {
   requests.closeAll();
   terminals.killAll();
+  control.stop();
   if (!isWin || !app.isReady()) return;
   event.preventDefault();
-  const stores = [session.defaultSession, session.fromPartition(PARTITION)];
+  const stores = [session.defaultSession, ...profiles.sessions()];
   for (const store of stores) store.flushStorageData();
   await Promise.race([Promise.allSettled(stores.map((store) => store.cookies.flushStore())), new Promise((done) => { setTimeout(done, 1000); })]);
   // The storage process writes on its own; there is nothing to wait for but time.

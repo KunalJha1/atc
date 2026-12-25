@@ -253,3 +253,13 @@ dialog::backdrop { background: #0003; }
 .shortcuts button { padding: 2px 9px; font-size: 12px; border: 1px solid #555; border-radius: 5px; }
 .shortcuts .waiting { border-color: var(--accent); }
 .copy-mode { position: absolute; top: 6px; right: 16px; z-index: 4; padding: 2px 9px; font-size: 11px; color: #fff; background: var(--accent); border-radius: 5px; pointer-events: none; }
+.web-bar .tool:has(> span) { display: flex; width: auto; gap: 4px; padding: 0 5px; }
+.web-bar .tool > span { flex: none; max-width: 110px; }
+.ask-text { width: min(380px, 90vw); }
+.ask-text form { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
+.ask-text p { margin: 0; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+.ask-text input { padding: 7px 9px; font: inherit; color: inherit; background: #1e1e1e; border: 1px solid #4a4a4a; border-radius: 6px; outline: 0; }
+.ask-text input:focus { border-color: var(--accent); }
+.ask-text form > div { display: flex; justify-content: flex-end; gap: 8px; }
+.ask-text button { padding: 5px 14px; background: #3a3a3a; border-radius: 6px; }
+.ask-text button.primary { background: var(--accent); }

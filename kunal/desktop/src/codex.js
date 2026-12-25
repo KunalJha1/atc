@@ -11,39 +11,12 @@ const ARGS = ['--enable', 'hooks', '--dangerously-bypass-hook-trust',
 const OTHER = ['agents', 'exec', 'e', 'review', 'login', 'logout', 'mcp', 'plugin', 'mcp-server', 'app-server', 'remote-control', 'app', 'completion', 'update', 'doctor',
   'sandbox', 'debug', 'apply', 'a', 'queue', 'archive', 'delete', 'migrate-rollouts', 'unarchive', 'cloud', 'exec-server', 'features', 'help', '--help', '-h', '--version', '-V'];
 
-const chats = new Map(); // terminal id -> its chat
 const MAX_READ = 4 * 1024 * 1024;
 // A record is written a moment after its hook ran.
 const LAG_MS = 700;
 
-function set(chat, status, at) {
-  if (chat.status === status) return;
-  chat.status = status;
-  chat.at = at;
-}
-
-/** Codex in `terminal` reports `event`. */
-function report(event, terminal, input) {
-  if (event === 'end') return chats.delete(terminal);
-  if (!input.session_id || !Object.values(EVENTS).includes(event)) return false;
-  let chat = chats.get(terminal);
-  if (chat?.id !== input.session_id) {
-    chat = { id: input.session_id, status: 'idle', at: Date.now(), name: '', prompted: false, read: null };
-    chats.set(terminal, chat);
-  }
-  if (input.cwd) chat.cwd = input.cwd;
-  if (input.transcript_path) chat.file = input.transcript_path;
-  if (event === 'prompt') {
-    chat.prompted = true;
-    chat.name = String(input.prompt || '').trim().split('\n')[0].slice(0, 120);
-  }
-  chat.asked = event === 'permission' ? Date.now() : 0;
-  if (event !== 'start') set(chat, { prompt: 'working', permission: 'needs_input', stop: 'idle' }[event], Date.now());
-  return true;
-}
-
 /** Takes in what the record says since it was last read. */
-async function follow(chat) {
+async function follow(chat, set) {
   if (!chat.file) return;
   const { size } = await fs.promises.stat(chat.file);
   // What came before the first hook is over.
@@ -71,16 +44,4 @@ async function follow(chat) {
   }
 }
 
-/** Terminal id -> what the chat in it is doing, as `listAgents` gives it. `isOpen` tells whether a terminal still runs. */
-async function listCodex(isOpen) {
-  const result = {};
-  await Promise.all([...chats].map(async ([terminal, chat]) => {
-    if (!isOpen(terminal)) { chats.delete(terminal); return; }
-    await follow(chat).catch(() => { /* not written yet */ });
-    result[terminal] = { status: chat.status, at: chat.at, since: chat.status === 'idle' ? null : chat.at, name: chat.name, children: [],
-      agent: 'Codex', sessionId: chat.prompted ? chat.id : null, cwd: chat.cwd || null };
-  }));
-  return result;
-}
-
-module.exports = { ARGS, OTHER, report, listCodex };
+module.exports = { ARGS, OTHER, follow };

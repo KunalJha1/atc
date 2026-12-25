@@ -1,12 +1,13 @@
 // Web pages in panes. A page runs in its own sandboxed process, keeps its
 // sign-ins apart from the app, and can reach nothing of it.
-const { Menu, app, clipboard, session } = require('electron');
+const { Menu, app, clipboard, ipcMain, session } = require('electron');
+const path = require('node:path');
 const { follow } = require('./browser');
-const { followDownloads, isLocated } = require('./browser-page');
+const { followDownloads, hold, isLocated } = require('./browser-page');
 const { keysHeld } = require('./keys');
+const { isKnown } = require('./profiles');
 
 const isMac = process.platform === 'darwin';
-const PARTITION = 'persist:browser';
 // What a page may do without asking. The rest, such as the camera, is refused.
 const ALLOWED = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock']);
 const PAGE = { nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true, sandbox: true, webSecurity: true };
@@ -15,11 +16,12 @@ const isPage = (url) => {
   try { return ['http:', 'https:'].includes(new URL(url).protocol) || url === 'about:blank'; } catch { return false; }
 };
 
-let ready = false;
-function prepareSession() {
-  if (ready) return;
-  ready = true;
-  const pages = session.fromPartition(PARTITION);
+const ready = new Set();
+function prepareSession(partition) {
+  if (ready.has(partition)) return;
+  ready.add(partition);
+  const pages = session.fromPartition(partition);
+  pages.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'page-preload.js') });
   pages.setPermissionRequestHandler((page, permission, answer) => answer(ALLOWED.has(permission) || (permission === 'geolocation' && isLocated(page))));
   pages.setPermissionCheckHandler((page, permission) => ALLOWED.has(permission) || (permission === 'geolocation' && isLocated(page)));
   followDownloads(pages);
@@ -27,30 +29,52 @@ function prepareSession() {
   pages.setUserAgent(pages.getUserAgent().replace(new RegExp(` (${app.getName()}|atc|Electron)/\\S+`, 'gi'), ''));
 }
 
+// ---------- prompt() ----------
+
+const askers = new WeakMap(); // web page -> how its window is told something
+const prompts = new Map(); // number -> what is done with your answer
+let last = 0;
+ipcMain.on('page:prompt', (event, message, value) => {
+  const page = event.sender;
+  const tell = askers.get(page);
+  if (!tell) { event.returnValue = null; return; }
+  const answer = (text) => { if (!page.isDestroyed()) event.returnValue = text; };
+  hold(page, { type: 'prompt', message }, (yes, text) => answer(yes ? text ?? value : null), () => {
+    const number = ++last;
+    prompts.set(number, { page, answer });
+    let site = 'This page';
+    try { site = new URL(page.getURL()).host || site; } catch { /* no address yet */ }
+    tell('web:prompt', number, { title: `${site} asks`, message: message.slice(0, 2000), value });
+  });
+});
+ipcMain.on('web:prompted', (_event, number, text) => { prompts.get(number)?.answer(text); prompts.delete(number); });
+
 /** Sets the rules for the web pages `win` shows. `openExternal` opens an address in the default browser. */
 function hostPages(win, { openExternal, keys }) {
-  prepareSession();
   const tell = (channel, ...args) => { if (!win.isDestroyed()) win.webContents.send(channel, ...args); };
   win.webContents.on('will-attach-webview', (event, preferences, { partition, src }) => {
     delete preferences.preload;
     Object.assign(preferences, PAGE);
-    if (partition !== PARTITION || !isPage(src)) event.preventDefault();
+    if (!isKnown(partition) || !isPage(src)) return event.preventDefault();
+    prepareSession(partition);
   });
   win.webContents.on('did-attach-webview', (_event, page) => {
     const { id } = page;
     follow(page);
+    askers.set(page, tell);
     guard(page, openExternal);
     page.setWindowOpenHandler(({ url, disposition }) => {
       if (!isPage(url)) { openExternal(url); return { action: 'deny' }; }
       // A sign-in window talks to the page that opened it, so it has to be a window.
       if (disposition === 'new-window') {
-        return { action: 'allow', overrideBrowserWindowOptions: { parent: win, autoHideMenuBar: true, webPreferences: { ...PAGE, partition: PARTITION } } };
+        return { action: 'allow', overrideBrowserWindowOptions: { parent: win, autoHideMenuBar: true, webPreferences: { ...PAGE, session: page.session } } };
       }
       tell('web:open', id, url, disposition === 'background-tab');
       return { action: 'deny' };
     });
     page.on('did-create-window', (child) => {
       guard(child.webContents, openExternal);
+      askers.set(child.webContents, tell);
       child.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
     });
     // The app's own shortcuts work while the page has the keyboard.
@@ -87,4 +111,4 @@ function guard(page, openExternal) {
   });
 }
 
-module.exports = { PARTITION, hostPages };
+module.exports = { hostPages };
