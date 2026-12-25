@@ -17,7 +17,9 @@ export async function testCommands(t) {
   fs.writeFileSync(path.join(project, '.gitignore'), 'env.json\n');
   git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'Start');
   const server = http.createServer((request, response) => {
+    if (request.url === '/atc-test-file.txt') { response.setHeader('content-disposition', 'attachment'); return response.end('a file'); }
     response.setHeader('content-type', 'text/html');
+    if (request.url === '/tools') return response.end(`<title>Tools</title><button id="ask" onclick="document.querySelector('p').textContent = 'answer ' + confirm('Sure?')">Ask</button><p></p><input type="file" id="file"><a id="get" href="/atc-test-file.txt">Get</a><iframe srcdoc="<b id=inside>In the frame</b>"></iframe>`);
     response.end(request.url.startsWith('/done') ? `<title>Done</title><h1>Hello ${new URL(request.url, 'http://x').searchParams.get('name')}</h1>`
       : '<title>Form</title><form action="/done"><label>Your name <input name="name"></label><label><input type="checkbox" id="terms"> Terms</label><button>Go on</button></form><script>console.log("page is up")</script>');
   });
@@ -113,6 +115,60 @@ export async function testCommands(t) {
       assert.ok(fs.statSync(path.join(out, 'agent-hidden.png')).size > 1000);
       await cmux('close-surface', '--surface', hidden.surface_ref);
       assert.deepEqual(await here(), before);
+    });
+
+    await step('an agent answers a page, uploads, downloads and sets its size', async () => {
+      // Playwright dismisses what a page asks unless someone listens.
+      const leave = () => {};
+      t.page.context().on('dialog', leave);
+      const { surface_ref: surface } = await json('browser', 'open', `${site}/tools`);
+      const web = async (...args) => { try { return await cmux('browser', surface, ...args); } catch (error) { throw new Error(`${args.join(' ')}: ${error.message}`); } };
+      await web('wait', '--load-state', 'complete', '--selector', '#ask');
+      assert.match(await web('click', '#ask'), /The page asks \(confirm\): Sure\?/);
+      await web('dialog', 'accept');
+      await web('wait', '--text', 'answer true');
+      assert.match(await web('click', '#ask'), /Sure/);
+      await web('dialog', 'dismiss');
+      await web('wait', '--text', 'answer false');
+      await web('set-input-files', '--selector', '#file', '--file', 'plan.md');
+      assert.equal(await web('eval', 'document.querySelector("#file").files[0].name'), 'plan.md');
+      await web('set-input-files', '--selector', '#file', '--clear');
+      assert.equal(await web('eval', 'document.querySelector("#file").files.length'), '0');
+      await web('frame', 'iframe');
+      assert.equal(await web('get', 'text', '#inside'), 'In the frame');
+      await web('frame', 'main');
+      await web('viewport', '1280', '640');
+      assert.equal(await web('eval', 'innerWidth + "x" + innerHeight'), '1280x640');
+      const picture = path.join(out, 'agent-viewport.png');
+      await web('screenshot', '--out', picture);
+      const png = fs.readFileSync(picture);
+      assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1280, 640]);
+      await web('viewport', 'reset');
+      assert.notEqual(await web('eval', 'innerWidth'), '1280');
+      await web('geolocation', '43.47', '-80.54');
+      assert.match(await web('eval', 'new Promise((done) => navigator.geolocation.getCurrentPosition((p) => done(p.coords.latitude + " " + p.coords.longitude), (e) => done(e.message)))'), /43\.47 -80\.54/);
+      await web('offline', 'true');
+      assert.equal(await web('eval', 'navigator.onLine'), 'false');
+      await web('offline', 'false');
+      await web('storage', 'local', 'set', 'kept', 'yes');
+      await web('cookies', 'set', '--name', 'who', '--value', 'ada');
+      const saved = path.join(root, 'page-state.json');
+      await web('state', 'save', saved);
+      await web('storage', 'local', 'clear');
+      await web('cookies', 'clear', '--all');
+      await web('state', 'load', saved);
+      await web('wait', '--load-state', 'complete', '--selector', '#ask');
+      assert.equal(await web('storage', 'local', 'get', 'kept'), 'yes');
+      assert.match(await web('cookies', 'get'), /who=ada/);
+      const fetched = path.join(root, 'fetched.txt');
+      await web('click', '#get');
+      await web('download', 'wait', '--path', fetched);
+      assert.equal(fs.readFileSync(fetched, 'utf8'), 'a file');
+      const [{ status, path: kept }] = (await json('browser', surface, 'download', 'list')).downloads;
+      assert.equal(status, 'saved');
+      fs.rmSync(kept);
+      await cmux('close-surface', '--surface', surface);
+      t.page.context().off('dialog', leave);
     });
 
     await step('an agent keeps the checklist, and you hear when it is done', async () => {

@@ -2,6 +2,7 @@
 // sign-ins apart from the app, and can reach nothing of it.
 const { Menu, app, clipboard, session } = require('electron');
 const { follow } = require('./browser');
+const { followDownloads, isLocated } = require('./browser-page');
 const { keysHeld } = require('./keys');
 
 const isMac = process.platform === 'darwin';
@@ -19,8 +20,9 @@ function prepareSession() {
   if (ready) return;
   ready = true;
   const pages = session.fromPartition(PARTITION);
-  pages.setPermissionRequestHandler((_page, permission, answer) => answer(ALLOWED.has(permission)));
-  pages.setPermissionCheckHandler((_page, permission) => ALLOWED.has(permission));
+  pages.setPermissionRequestHandler((page, permission, answer) => answer(ALLOWED.has(permission) || (permission === 'geolocation' && isLocated(page))));
+  pages.setPermissionCheckHandler((page, permission) => ALLOWED.has(permission) || (permission === 'geolocation' && isLocated(page)));
+  followDownloads(pages);
   // Some sites turn away anything that doesn't name itself a plain Chrome.
   pages.setUserAgent(pages.getUserAgent().replace(new RegExp(` (${app.getName()}|atc|Electron)/\\S+`, 'gi'), ''));
 }

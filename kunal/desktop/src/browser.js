@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { session, webContents } = require('electron');
+const extra = require('./browser-page');
 
 const HELP = `Usage: cmux browser [--surface <surface> | <surface>] <command> [arguments]
 
@@ -21,6 +22,14 @@ const HELP = `Usage: cmux browser [--surface <surface> | <surface>] <command> [a
   screenshot [--out <file>] | console <list|clear> | errors <list|clear>
   cookies <get|set|clear> [--name <name>] [--value <value>] [--url <url>] [--all]
   storage <local|session> <get|set|clear> [key] [value]
+  state <save|load> <file>                      Cookies and storage of the page's site
+  dialog <accept|dismiss>                       Answers an alert or a confirm
+  download list [--limit <n>] | download [wait] [--path <file>] [--timeout-ms <ms>]
+  set-input-files --selector <css> <--file <path> ... | --clear>
+  frame <css or e1 | main>                      Where the commands after it act
+  viewport <width> <height> | viewport reset
+  geolocation <latitude> <longitude> | geolocation clear | offline <true|false>
+  focus-webview | is-webview-focused
 
 Commands that change the page take --snapshot-after.`;
 
@@ -33,6 +42,7 @@ const logs = new WeakMap(); // web contents -> { console, errors }
 function follow(page) {
   const log = { console: [], errors: [] };
   logs.set(page, log);
+  extra.follow(page);
   page.on('console-message', ({ level, message, lineNumber, sourceId }) => {
     const list = level === 'error' ? log.errors : log.console;
     list.push({ level, text: String(message).slice(0, 4000), source: sourceId ? `${sourceId}:${lineNumber}` : '' });
@@ -147,6 +157,9 @@ function inPage(action, given) {
       if (given.name === 'clear') { if (given.key) store.removeItem(given.key); else store.clear(); return null; }
       return given.key ? store.getItem(given.key) : Object.fromEntries(Object.entries(store));
     },
+    frame: () => { const e = find(selector); const index = e.contentWindow ? Array.from({ length: window.length }, (_, i) => window[i]).indexOf(e.contentWindow) : -1; if (index < 0) throw new Error(`${selector} is not a frame`); return index; },
+    file: () => { const e = find(selector); if (e.type !== 'file') throw new Error(`${selector} is not a file field`); if (given.count > 1 && !e.multiple) throw new Error('This field takes one file'); if (!given.count) { e.value = ''; send(e, ['input', 'change'], Event); return; } e.setAttribute(given.mark, ''); },
+    unmark: () => { document.querySelector(`[${given.mark}]`)?.removeAttribute(given.mark); },
     addstyle: () => { document.head.append(Object.assign(document.createElement('style'), { textContent: text })); },
   };
   return actions[action]();
@@ -164,7 +177,7 @@ async function run(args, tools) {
   else if (args[0]?.startsWith('--surface=')) given = args.shift().slice(10);
   else if (handle.test(args[0] || '')) given = args.shift();
   let name = args.shift() || fail('browser requires a command. See cmux browser --help.');
-  name = { navigate: 'goto', 'get-url': 'url', key: 'press', addinitscript: 'addscript', 'scrollintoview': 'scroll-into-view', 'open-split': 'open', new: 'open' }[name] || name;
+  name = { navigate: 'goto', 'get-url': 'url', key: 'press', keydown: 'press', geo: 'geolocation', addinitscript: 'addscript', 'scrollintoview': 'scroll-into-view', 'open-split': 'open', new: 'open' }[name] || name;
 
   if (name === 'open') {
     const { opts, rest } = parse('browser open', args, ['workspace', 'window', 'surface', 'pane', 'focus', 'url']);
@@ -172,8 +185,11 @@ async function run(args, tools) {
     delete opts.url;
     return create([...(url ? ['--url', url] : []), ...Object.entries(opts).flatMap(([key, value]) => [`--${key}`, value])]);
   }
+  // `--file` can be given more than once.
+  const files = [];
+  if (name === 'set-input-files') for (let at; (at = args.findIndex((arg) => /^--file(=|$)/.test(arg))) >= 0;) { const [arg] = args.splice(at, 1); files.push(arg.includes('=') ? arg.slice(7) : args.splice(at, 1)[0] || fail('browser set-input-files: --file requires a value')); }
   const { opts, rest } = parse(`browser ${name}`, args, ['surface', 'workspace', 'window', 'selector', 'text', 'url', 'url-contains', 'load-state', 'function', 'timeout-ms', 'timeout', 'attr', 'property', 'script', 'css', 'value', 'key', 'dx', 'dy', 'out', 'name', 'index', 'domain', 'path', 'expires', 'max-depth', 'limit'],
-    ['snapshot-after', 'interactive', 'compact', 'cursor', 'exact', 'all', 'secure', 'http-only', 'i']);
+    ['snapshot-after', 'interactive', 'compact', 'cursor', 'exact', 'all', 'secure', 'http-only', 'i', 'clear']);
   if (rest[0] === '-i') { opts.interactive = true; rest.shift(); }
   const surface = given || opts.surface;
   const { spot, act } = await target({ workspace: opts.workspace, window: opts.window, ...(surface && { surface }) });
@@ -194,10 +210,16 @@ async function run(args, tools) {
   }
 
   const contents = webContents.fromId(await act('page')) || fail('The page is not there any more.');
+  extra.used(contents);
+  const waitsFor = ({ type, message }) => `The page asks (${type}): ${message}\nAnswer it with: cmux browser dialog accept, or dismiss`;
+  /** What `work` gives. A page that asks something does nothing else until it is answered. */
+  const answered = async (work) => { const { value, dialog } = await extra.untilAsked(contents, work); return dialog ? fail(waitsFor(dialog)) : value; };
+  const runScript = (script) => answered((extra.frameOf(contents) || contents).executeJavaScript(script, true));
   const page = async (action, values = {}) => {
     // An error can't leave the page's world whole, so its text comes back instead.
     const code = `(() => { try { return { value: (${inPage})(${JSON.stringify(action)}, ${JSON.stringify(values)}) }; } catch (error) { return { error: error.message }; } })()`;
-    const { value, error } = await contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code }], true);
+    const frame = action === 'frame' ? null : extra.frameOf(contents);
+    const { value, error } = await answered(frame ? frame.executeJavaScript(code, true) : contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code }], true));
     return error ? fail(error) : value;
   };
   const byName = ['get', 'is', 'find', 'storage', 'cookies', 'console', 'errors'].includes(name) ? rest.shift() : null;
@@ -228,9 +250,9 @@ async function run(args, tools) {
   if (name === 'snapshot') { const result = await settle(() => page('snapshot', { interactive: opts.interactive, selector: opts.selector })); return { payload: { ...named('surface', spot.surface.id), ...result }, text: result.snapshot }; }
   if (name === 'eval') {
     const script = opts.script || rest.join(' ') || fail('Usage: cmux browser eval <js>');
-    return show(await contents.executeJavaScript(script, true).catch((error) => fail(error.message)));
+    return show(await runScript(script).catch((error) => fail(error.message)));
   }
-  if (name === 'addscript') { await contents.executeJavaScript(`${opts.script || rest.join(' ')}\n;null`, true).catch((error) => fail(error.message)); return where(spot); }
+  if (name === 'addscript') { await runScript(`${opts.script || rest.join(' ')}\n;null`).catch((error) => fail(error.message)); return where(spot); }
   if (name === 'addstyle') { await contents.insertCSS(opts.css || rest.join(' ')); return where(spot); }
   if (name === 'wait') {
     const limit = Number(opts['timeout-ms'] || Number(opts.timeout || 10) * 1000);
@@ -239,7 +261,7 @@ async function run(args, tools) {
       opts.selector || rest[0] ? () => page('waited', { kind: 'selector', selector: opts.selector || rest[0] }) : null,
       opts.text ? () => page('waited', { kind: 'text', text: opts.text }) : null,
       opts['load-state'] ? () => !contents.isWaitingForResponse() && page('waited', { kind: 'state', text: oneOf(opts['load-state'], ['interactive', 'complete'], '--load-state') }) : null,
-      opts.function ? () => contents.executeJavaScript(`Boolean(${opts.function})`, true) : null,
+      opts.function ? () => runScript(`Boolean(${opts.function})`) : null,
     ].filter(Boolean);
     if (!tests.length) fail('browser wait requires what to wait for. See cmux browser --help.');
     let trouble = '';
@@ -254,8 +276,10 @@ async function run(args, tools) {
     if (name === 'press') { const key = opts.key || rest.join(' ') || fail('browser press requires a key'); values.text = KEY[key.toLowerCase()] || key; } else if (name === 'scroll') Object.assign(values, { selector: opts.selector, dx: Number(opts.dx || 0), dy: Number(opts.dy ?? rest[0] ?? 400) });
     else values.selector = pick();
     if (['fill', 'type', 'select'].includes(name)) values.text = opts.text ?? opts.value ?? rest.join(' ');
-    await page(name, values);
-    return done();
+    // A click can make the page ask something: that is its result, not a failure.
+    const { dialog } = await extra.untilAsked(contents, page(name, values).catch((error) => { if (!extra.stateOf(contents).dialog) throw error; }));
+    const asks = dialog || extra.stateOf(contents).dialog;
+    return asks ? { payload: { ...named('surface', spot.surface.id), dialog: { type: asks.type, message: asks.message } }, text: waitsFor(asks) } : done();
   }
   if (name === 'get') {
     oneOf(byName, ['text', 'html', 'value', 'attr', 'count', 'box', 'styles'], 'get');
@@ -278,7 +302,7 @@ async function run(args, tools) {
       let image;
       for (let i = 0; i < 30 && !(image && !image.isEmpty()); i++) { image = await contents.capturePage(undefined, { stayHidden: false }).catch(() => null); if (!image || image.isEmpty()) await pause(100); }
       if (!image || image.isEmpty()) fail('Could not take a picture of the page.');
-      data = image.toPNG();
+      data = extra.cropped(contents, image).toPNG();
     } finally { await act('uncover', { on: false }); }
     await fs.promises.writeFile(file, data);
     return { payload: { ...named('surface', spot.surface.id), path: file }, text: file };
@@ -297,6 +321,83 @@ async function run(args, tools) {
     const found = await jar.get(filter);
     if (byName === 'clear') { await Promise.all(found.map((each) => jar.remove(`${each.secure ? 'https' : 'http'}://${each.domain.replace(/^\./, '')}${each.path}`, each.name))); return where(spot); }
     return { payload: { cookies: found }, text: found.map((each) => `${each.name}=${each.value}  (${each.domain})`).join('\n') || 'No cookies.' };
+  }
+  if (name === 'dialog') {
+    const yes = oneOf(rest[0], ['accept', 'dismiss'], 'dialog') === 'accept';
+    const { dialog } = extra.stateOf(contents);
+    if (!dialog) fail('The page asks nothing.');
+    dialog.answer(yes, rest.slice(1).join(' '));
+    return where(spot);
+  }
+  if (name === 'download') {
+    if (rest[0] === 'list') {
+      const list = extra.downloadsOf(contents, Math.max(1, Math.min(25, Number(opts.limit) || 25)));
+      return { payload: { downloads: list }, text: list.map((each) => `${each.download_id}  ${each.status}  ${each.path || each.filename}`).join('\n') || 'No downloads.' };
+    }
+    if (rest[0] === 'wait') rest.shift();
+    const wanted = opts.path || opts.out || rest[0];
+    const limit = Number(opts['timeout-ms'] || Number(opts.timeout || 10) * 1000);
+    for (const end = Date.now() + limit; Date.now() < end; await pause(100)) {
+      const entry = extra.takeDownload(contents);
+      if (!entry) continue;
+      if (entry.status === 'failed') fail(`${entry.filename} could not be downloaded`);
+      if (wanted) { const file = folderOf(wanted); await fs.promises.copyFile(entry.path, file).catch((error) => fail(error.message)); return { payload: { ...entry, path: file }, text: file }; }
+      return { payload: entry, text: entry.path };
+    }
+    return fail(`No download finished in ${limit} ms`);
+  }
+  if (name === 'set-input-files') {
+    const selector = pick();
+    if (!files.length === !opts.clear) fail('set-input-files requires --selector <css> and either --file <path> (repeatable) or --clear');
+    const full = files.map(folderOf);
+    for (const file of full) if (!(await fs.promises.stat(file).catch(() => null))?.isFile()) fail(`There is no file ${file}`);
+    if (extra.frameOf(contents)) fail('set-input-files works in the page itself only. Use cmux browser frame main first.');
+    const mark = `data-atc-file-${Date.now()}`;
+    await page('file', { selector, mark, count: full.length });
+    if (full.length) try { await extra.setFiles(contents, mark, full).catch((error) => fail(error.message)); } finally { await page('unmark', { mark }); }
+    return done();
+  }
+  if (name === 'frame') {
+    const state = extra.stateOf(contents);
+    const selector = pick();
+    state.frame = selector === 'main' ? null : contents.mainFrame.frames[await page('frame', { selector })] || fail('The frame is not loaded yet.');
+    return where(spot);
+  }
+  if (name === 'viewport') {
+    const [width, height] = rest.map(Number);
+    if (rest[0] !== 'reset' && ![width, height].every((side) => Number.isInteger(side) && side >= 1 && side <= 4096)) fail('Usage: cmux browser viewport <width> <height>, from 1 to 4096, or viewport reset');
+    await extra.setViewport(contents, rest[0] === 'reset' ? null : { width, height }).catch((error) => fail(error.message));
+    return where(spot);
+  }
+  if (name === 'geolocation') {
+    const [latitude, longitude] = rest.map(Number);
+    const right = Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
+    if (rest[0] !== 'clear' && !right) fail('browser geolocation requires: <latitude> <longitude>');
+    await extra.setPlace(contents, right ? { latitude, longitude } : null).catch((error) => fail(error.message));
+    return where(spot);
+  }
+  if (name === 'offline') { await extra.setOffline(contents, oneOf(rest[0], ['true', 'false'], 'offline') === 'true').catch((error) => fail(error.message)); return where(spot); }
+  if (name === 'focus-webview') { await act('focus', { surface: spot.surface.id, front: true }); return where(spot); }
+  if (name === 'is-webview-focused') return show(contents.isFocused(), 'focused');
+  if (name === 'state') {
+    const what = oneOf(rest[0], ['save', 'load'], 'state');
+    const file = folderOf(rest[1] || fail(`Usage: cmux browser state ${what} <file>`));
+    const jar = session.fromPartition('persist:browser').cookies;
+    if (what === 'save') {
+      const [local, own] = [await page('storage', { what: 'local', name: 'get' }), await page('storage', { what: 'session', name: 'get' })];
+      // It holds sign-ins, so only you may read it.
+      await fs.promises.writeFile(file, JSON.stringify({ url: contents.getURL(), cookies: await jar.get({ url: contents.getURL() }), storage: { local, session: own } }, null, 2), { mode: 0o600 }).catch((error) => fail(error.message));
+      return { payload: { ...named('surface', spot.surface.id), path: file }, text: file };
+    }
+    let saved;
+    try { saved = JSON.parse(await fs.promises.readFile(file, 'utf8')); } catch (error) { fail(error.message); }
+    const urlOf = (each) => `${each.secure ? 'https' : 'http'}://${each.domain.replace(/^\./, '')}${each.path || '/'}`;
+    for (const { hostOnly, session: _short, domain, ...each } of saved.cookies || []) await jar.set({ ...each, url: urlOf({ ...each, domain }), ...(!hostOnly && { domain }) }).catch((error) => fail(`${each.name}: ${error.message}`));
+    if (saved.url) await load(addressOf(saved.url));
+    for (const [what, values] of Object.entries(saved.storage || {})) for (const [key, text] of Object.entries(values || {})) await page('storage', { what, name: 'set', key, text });
+    contents.reload();
+    await pause(100);
+    return done();
   }
   return fail(`cmux browser has no command ${name} here. See cmux browser --help.`);
 }
