@@ -119,6 +119,30 @@ ATC can stay open while it builds. When the build is ready, quit ATC: the new on
 | Switch a `.md` file between rendered and source | `Cmd+Shift+V` | `Ctrl+Shift+V` |
 | Open a link in the browser | `Cmd`-click or `Ctrl`-click | `Ctrl`-click |
 
+### Web pages, files and changes
+
+| Action | Mac | Windows |
+| :--- | :--- | :--- |
+| Open a web page in a tab | `Cmd+Shift+L` | `Ctrl+Shift+L` |
+| Web page in a split, right / down | `Cmd+Option+D` / `Cmd+Option+Shift+D` | `Ctrl+Alt+D` / `Ctrl+Alt+Shift+D` |
+| Show or hide the right sidebar | `Cmd+Option+B` | `Ctrl+Alt+E` |
+| Go to the right sidebar | `Cmd+Shift+E` | `Ctrl+Alt+Shift+E` |
+| Find in files | `Cmd+Shift+F` | `Ctrl+Alt+Shift+F` |
+| View the changes in the folder's Git repository | `Cmd+Ctrl+Shift+D` | `Ctrl+Alt+V` |
+| Text box: write a longer prompt, attach a file | `Cmd+Shift+A`, `Cmd+Option+Shift+A` | `Ctrl+Shift+A`, `Ctrl+Alt+Shift+A` |
+
+### Workspace layout and status
+
+| Action | Mac | Windows |
+| :--- | :--- | :--- |
+| Canvas: panes lie freely on a plane, and back to splits | `Cmd+Ctrl+C` | `Ctrl+Alt+C` |
+| Canvas: see every pane / tidy them | `Cmd+Ctrl+O` / `Cmd+Ctrl+T` | `Ctrl+Alt+O` / `Ctrl+Alt+Y` |
+| Checklist | Command palette > **Add Checklist Item** | `Ctrl+Alt+L` |
+| Mark the workspace done / next status | `Cmd+;` / `Cmd+Shift+;` | `Ctrl+;` / `Ctrl+Shift+;` |
+| Save the layout as a template | `Cmd+Ctrl+S` | `Ctrl+Alt+S` |
+
+On Windows the command palette opens, and deletes, the templates you saved.
+
 ## Sidebar
 
 The sidebar lists every workspace with its terminals, what each agent is doing, and its subagents.
@@ -157,6 +181,9 @@ The sidebar lists every workspace with its terminals, what each agent is doing, 
 - **ATC asks first** before it quits, and before it closes a terminal that something runs in.
 - **Recent folders.** `recent` in a shell on the Mac lists the same folders as `Cmd+P`. Folders opened in VS Code are included; its list is read, never changed.
 - **Links.** Web, pull request and port links open in your default browser. A click also opens `file://` links to other files and folders (Windows shows a file in Explorer), and dragging across a path still selects it.
+- **Web pages on Windows.** Settings can open links in an ATC tab instead. Pages keep their own sign-ins, apart from your browser's.
+- **The right sidebar** has the folder's files, a search through them, past Claude and Codex chats to go on with, what your agents wait for, and a dock for terminals and pages that stay in view in every workspace.
+- **Windows has no `cmux` command.** There, agents can't open pages or edit checklists themselves, and you answer their questions in their own terminal.
 - **Images on Windows.** `Ctrl+V` pastes a copied image, or an image file copied in Explorer, as a file path, which Claude Code attaches.
 
 ## Settings
@@ -169,7 +196,7 @@ The sidebar lists every workspace with its terminals, what each agent is doing, 
 
 The `cmux` in those paths is where the app looks, so it stays.
 
-On Windows, `Ctrl+,` opens Settings: which shell new terminals run, whether Claude chats resume after a restart, whether ATC asks before it quits, and the keyboard shortcuts. Unless you choose a shell, tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell.
+On Windows, `Ctrl+,` opens Settings: which shell new terminals run, whether Claude chats resume after a restart, whether ATC asks before it quits, where web links open, the text box, and the keyboard shortcuts. Unless you choose a shell, tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell.
 
 ## Development
 

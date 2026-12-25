@@ -7,7 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 
 export async function testPanels(t) {
-  const { MOD, isWin, out, root, step, until, type, screen, tabs } = t;
+  const { MOD, isWin, out, root, until, type, screen, tabs } = t;
   const project = path.join(root, 'side project');
   const git = (...args) => execFileSync('git', ['-C', project, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'core.autocrlf=false', ...args]);
   const lines = Array.from({ length: 120 }, (_, i) => `const line${i + 1} = ${i + 1};`);
@@ -32,7 +32,26 @@ export async function testPanels(t) {
   const site = `127.0.0.1:${server.address().port}`;
 
   const shot = (name) => t.page.screenshot({ path: path.join(out, `${name}.png`) });
-  const press = (keys) => t.page.keyboard.press(keys);
+  /** Presses keys where the keyboard is: Playwright's own go past a web page that has it. */
+  const press = async (keys) => {
+    const guest = await t.page.evaluate(() => (document.activeElement?.tagName === 'WEBVIEW' ? document.activeElement.getWebContentsId() : null));
+    if (guest === null) return t.page.keyboard.press(keys);
+    const parts = keys.split('+');
+    await t.app.evaluate(({ webContents }, [id, keyCode, modifiers]) => {
+      for (const type of ['keyDown', 'keyUp']) webContents.fromId(id).sendInputEvent({ type, keyCode, modifiers });
+    }, [guest, parts.at(-1), parts.slice(0, -1).map((name) => name.toLowerCase())]);
+    await t.page.waitForTimeout(250);
+  };
+  // One run reports every step that fails, not only the first.
+  const failed = [];
+  const step = async (name, run) => {
+    try { await t.step(name, run); } catch (error) {
+      failed.push(name);
+      console.error(`FAILED - ${name}\n${error.stack}`);
+      await shot(`failed-${failed.length}`).catch(() => {});
+      await t.page.keyboard.press('Escape');
+    }
+  };
   const command = async (name) => { await press(`${MOD}+Shift+P`); await t.page.keyboard.type(name); await press('Enter'); };
   const activeTitle = () => t.page.locator('.pane.focused .tab.active span').first().textContent();
   /** Runs code in the web page whose address ends in `end`. */
@@ -40,11 +59,6 @@ export async function testPanels(t) {
     const page = webContents.getAllWebContents().find((each) => each.getType() === 'webview' && each.getURL().endsWith(wanted));
     return page ? page.executeJavaScript(script, true) : null;
   }, [end, code]);
-  const pressInPage = (end, keyCode, modifiers) => t.app.evaluate(({ webContents }, [wanted, key, held]) => {
-    const page = webContents.getAllWebContents().find((each) => each.getType() === 'webview' && each.getURL().endsWith(wanted));
-    page.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers: held });
-    page.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers: held });
-  }, [end, keyCode, modifiers]);
   const open = async () => {
     await t.page.evaluate((folder) => window.host.addRecent(folder), project);
     await press(`${MOD}+P`);
@@ -84,17 +98,28 @@ export async function testPanels(t) {
       await inPage('/', 'document.querySelector("a").click()');
       await until('the link to open in a tab', async () => (await activeTitle()) === 'Second page');
       const count = await tabs();
-      await pressInPage('/second', 'W', isWin ? ['control', 'shift'] : ['meta', 'shift']);
+      await press(`${MOD}+Shift+W`);
       await until('its tab to close', async () => (await tabs()) === count - 1);
       await t.page.locator('.pane.focused .tab', { hasText: 'First page' }).click();
-      await pressInPage('/', 'F', [isWin ? 'control' : 'meta']);
+      await t.page.evaluate(() => document.querySelector('#webs webview').focus());
+      await press(`${MOD}+F`);
       await until('the find bar', () => t.page.locator('#find').isVisible());
       await t.page.locator('#find-input').fill('pear');
       await until('the matches', async () => (await t.page.locator('#find-count').textContent()) === '1 of 2');
       await press('Enter');
       await until('the next match', async () => (await t.page.locator('#find-count').textContent()) === '2 of 2');
       await press('Escape');
-      await press(`${MOD}+Shift+W`);
+      if (isWin) {
+        // As a physical keyboard sends them, with the page in front.
+        const hwnd = await t.app.evaluate(({ BrowserWindow }) => {
+          const win = BrowserWindow.getAllWindows()[0];
+          win.setAlwaysOnTop(true); win.show(); win.focus();
+          return win.getNativeWindowHandle().readBigUInt64LE(0).toString();
+        });
+        await t.page.evaluate(() => document.querySelector('#webs webview').focus());
+        execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', path.resolve('test/press-keys.ps1'), hwnd, 'ctrl+shift+w', ''], { stdio: 'pipe' });
+        await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setAlwaysOnTop(false));
+      } else await press(`${MOD}+Shift+W`);
       await until('the page to be gone', () => t.page.evaluate(() => !document.querySelector('#webs webview')));
     });
 
@@ -306,5 +331,6 @@ export async function testPanels(t) {
       await press('Enter');
       await until('the text to be found in it', () => t.page.evaluate(() => [...window.testViews.values()].some((v) => v.term?.getSelection() === 'from-last-42')));
     });
+    assert.deepEqual(failed, []);
   } finally { server.close(); }
 }
