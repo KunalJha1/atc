@@ -475,6 +475,15 @@ await on['session.start']({ thread: { id: 'T-1' } }); await on['agent.start']({ 
     });
 
     if (isWin) {
+      await step('the Command Prompt tells its folder', async () => {
+        const { settings: { shell } } = await t.page.evaluate(() => window.host.settings());
+        await t.page.evaluate(() => window.host.saveSettings({ shell: { file: 'cmd.exe', args: [] } }));
+        const { surface_ref: surface, surface_id: id } = await json('--id-format', 'both', 'new-surface', '--command', 'cd /d C:\\Windows');
+        await until('its folder', async () => (await t.page.evaluate((tab) => window.host.cwd(tab), id)).toLowerCase() === 'c:\\windows');
+        await until('its prompt', async () => /C:\\Windows>/i.test(await cmux('read-screen', '--surface', surface)));
+        await cmux('close-surface', '--surface', surface);
+        await t.page.evaluate((before) => window.host.saveSettings({ shell: before }), shell);
+      });
       await step('claude starts with the app\'s hooks', async () => {
         const bin = path.join(root, 'claude bin');
         fs.mkdirSync(bin, { recursive: true });
