@@ -8,6 +8,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import { testPanels } from './panels.mjs';
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
@@ -1072,6 +1073,10 @@ try {
     }));
     assert.deepEqual(shown.map((list) => list.includes('my project')).sort(), [false, true]);
   });
+  await app.close();
+  env.ATC_DATA = path.join(root, 'data 2');
+  await launch();
+  await testPanels({ MOD, isWin, out, root, claude, step, until, type, screen, tabs, locateText, clickText, launch, get app() { return app; }, get page() { return page; } });
   console.log('all passed');
 } finally {
   await app?.close().catch(() => {});
