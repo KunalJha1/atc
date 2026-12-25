@@ -3,7 +3,8 @@
 // Mac (CLI/CMUXCLI+AgentHookCatalog.swift). Claude Code and Codex need no setup.
 //
 // Each event of the agent becomes one of: start, prompt, working, notice (it
-// says something, perhaps that it waits for you), permission, stop, end.
+// says something, perhaps that it waits for you), permission, stop, end. With
+// `ask` the agent waits for your answer in the feed before it uses a tool.
 const claudeLike = { SessionStart: 'start', UserPromptSubmit: 'prompt', Stop: 'stop', SessionEnd: 'end' };
 
 module.exports = {
@@ -20,7 +21,7 @@ module.exports = {
   cursor: { name: 'Cursor', program: 'cursor-agent', resume: (id) => `cursor-agent --resume ${id}`, dir: '.cursor', file: 'hooks.json', format: 'flat',
     events: { beforeSubmitPrompt: 'prompt', stop: 'stop', afterAgentResponse: 'stop', beforeShellExecution: 'working', afterShellExecution: 'working' } },
   gemini: { name: 'Gemini', program: 'gemini', resume: (id) => `gemini --resume ${id}`, dir: '.gemini', file: 'settings.json', format: 'nested', timeout: 10000,
-    events: { SessionStart: 'start', BeforeAgent: 'prompt', AfterAgent: 'stop', SessionEnd: 'end' } },
+    events: { SessionStart: 'start', BeforeAgent: 'prompt', Notification: 'notice', AfterTool: 'working', AfterAgent: 'stop', SessionEnd: 'end' } },
   copilot: { name: 'Copilot', program: 'copilot', resume: (id) => `copilot --resume ${id}`, dir: '.copilot', env: 'COPILOT_HOME', file: 'hooks/cmux.json', format: 'copilot', whole: true,
     events: { sessionStart: 'start', userPromptSubmitted: 'prompt', agentStop: 'stop', notification: 'notice', sessionEnd: 'end' } },
   codebuddy: { name: 'CodeBuddy', program: 'codebuddy', resume: (id) => `codebuddy --resume ${id}`, dir: '.codebuddy', env: 'CODEBUDDY_CONFIG_DIR', file: 'settings.json', format: 'nested', timeout: 5000,
@@ -29,7 +30,7 @@ module.exports = {
     events: { ...claudeLike, Notification: 'notice' } },
   qoder: { name: 'Qoder', program: 'qodercli', resume: (id) => `qodercli --resume ${id}`, dir: '.qoder', env: 'QODER_CONFIG_DIR', file: 'settings.json', format: 'nested', timeout: 5000, events: claudeLike },
   kiro: { name: 'Kiro', program: 'kiro-cli', resume: (id) => `kiro-cli chat --resume-id ${id}`, dir: '.kiro/agents', env: 'KIRO_HOME', sub: 'agents', file: 'cmux.json', format: 'kiro',
-    events: { agentSpawn: 'start', userPromptSubmit: 'prompt', stop: 'stop' },
+    events: { agentSpawn: 'start', userPromptSubmit: 'prompt', preToolUse: 'ask', stop: 'stop' },
     note: 'Kiro uses these hooks only as the cmux agent: kiro-cli chat --agent cmux, or for every chat: kiro-cli settings chat.defaultAgent cmux' },
   kimi: { name: 'Kimi Code', program: 'kimi', resume: (id) => `kimi --resume ${id}`, dir: '.kimi-code', env: 'KIMI_CODE_HOME', older: { dir: '.kimi', env: 'KIMI_SHARE_DIR' }, file: 'config.toml', format: 'toml', timeout: 10,
     events: { SessionStart: 'start', UserPromptSubmit: 'prompt', Notification: 'notice', Stop: 'stop', StopFailure: 'stop', SessionEnd: 'end' } },

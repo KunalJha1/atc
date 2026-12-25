@@ -1,6 +1,7 @@
 // A web page in a tab. The page is drawn in a layer above the panes, over the
 // space its tab leaves for it: moving a <webview> in the document reloads it.
 import { askText } from './ask-text.js';
+import { createDesignBar } from './design-bar.js';
 import { el, tool } from './dom.js';
 import { DEFAULT, known, profileName, remember, visited, watchProfiles } from './profiles.js';
 
@@ -51,7 +52,7 @@ for (const end of ['pointerup', 'pointercancel', 'blur']) window.addEventListene
  * `changed` is called when the page's title or address does, `entered` when it
  * is clicked, and `opened` with an address it opens in a new tab.
  */
-export function createWebView(tab, { changed, entered, opened, commandKeys, pickProfile }) {
+export function createWebView(tab, { changed, entered, opened, commandKeys, pickProfile, grabbed }) {
   const page = document.createElement('webview');
   const profile = known(tab.web.profile);
   if (profile === DEFAULT) delete tab.web.profile;
@@ -80,7 +81,16 @@ export function createWebView(tab, { changed, entered, opened, commandKeys, pick
   };
   drawProfile();
   const unwatch = watchProfiles(drawProfile);
-  const bar = el('div', { className: 'viewer-bar web-bar' }, back, forward, reload, address, choices, person,
+  /** Has the page do something for design mode ('design'), React Grab ('grab') or focus mode ('focus'). */
+  const act = async (kind, what, value) => {
+    const result = await host.pageAct(await view.pageId(), kind, what, value);
+    if (result.error && what !== 'copy') host.notice(result.error);
+    return result;
+  };
+  const designButton = tool('design', 'Design mode', () => act('design', 'toggle'), 'Mod+Alt+M');
+  const designBar = createDesignBar((what, value) => act('design', what, value), () => focusPage());
+  const focusNote = el('button', { className: 'web-focus', textContent: 'Focus mode', title: 'The page gets every key. Press Escape twice to leave.', hidden: true, onclick: () => act('focus') });
+  const bar = el('div', { className: 'viewer-bar web-bar' }, back, forward, reload, address, choices, focusNote, person, designButton,
     tool('outside', 'Open in the default browser', () => host.openUrl(page.getURL())),
     tool('code', 'Developer tools', () => tools(), 'Mod+Alt+I'));
   const element = el('div', { className: 'viewer' }, bar, slot);
@@ -103,8 +113,9 @@ export function createWebView(tab, { changed, entered, opened, commandKeys, pick
     changed();
   };
   const tools = () => { if (ready) { if (page.isDevToolsOpened()) page.closeDevTools(); else page.openDevTools(); } };
-  const setZoom = (level) => {
-    tab.web.zoom = level === null ? undefined : Math.max(-7, Math.min(7, (tab.web.zoom || 0) + level)) || undefined;
+  const setZoom = (level) => zoomTo(level === null ? 0 : (tab.web.zoom || 0) + level);
+  const zoomTo = (level) => {
+    tab.web.zoom = Math.max(-7, Math.min(7, level)) || undefined;
     if (ready) page.setZoomLevel(tab.web.zoom || 0);
     changed();
   };
@@ -197,6 +208,21 @@ export function createWebView(tab, { changed, entered, opened, commandKeys, pick
     zoom() {},
     focus() { if (tab.web.url === BLANK) focusAddress(); else focusPage(); },
     focusAddress,
+    /** News from the page: of design mode, React Grab or focus mode. */
+    heard({ design, grab, focusMode }) {
+      if (design) {
+        designButton.classList.toggle('on', design.on);
+        if (design.on) { designBar.draw(design); if (!designBar.element.isConnected) slot.before(designBar.element); } else designBar.element.remove();
+        view.place();
+      }
+      if (grab?.returnTo) grabbed(grab.returnTo, grab.content);
+      if (focusMode !== undefined) focusNote.hidden = !focusMode;
+    },
+    designMode: () => act('design', 'toggle'),
+    reactGrab: (returnTo) => act('grab', '', returnTo),
+    focusMode: () => { focusPage(); act('focus'); },
+    /** Zooms by steps, back to 0, or to a factor. Gives the factor it has then. */
+    zoomPage({ step, factor }) { if (factor) zoomTo(Math.log(factor) / Math.log(1.2)); else setZoom(step || null); return 1.2 ** (tab.web.zoom || 0); },
     web: {
       find(query, forward) { if (!ready) return; page.findInPage(query, { forward, findNext: query !== finding }); finding = query; },
       clear() { finding = ''; if (ready) page.stopFindInPage('keepSelection'); },
@@ -226,4 +252,5 @@ export function createWebView(tab, { changed, entered, opened, commandKeys, pick
 export const PAGE_KEYS = ['Mod+L', 'Mod+R', 'F5', 'Mod+Shift+R', 'Mod+F5', 'Mod+[', 'Alt+Left', 'Mod+]', 'Alt+Right', 'Mod+F', 'Mod+Alt+I', 'F12', 'Mod+=', 'Mod+Shift+=', 'Mod+-', 'Mod+0'];
 
 host.onWebPrompt(async (number, question) => host.answerPrompt(number, await askText(question)));
+host.onWebState((id, state) => pages.get(id)?.heard(state));
 host.onWebOpen((id, url, behind) => pages.get(id)?.opened(url, behind));

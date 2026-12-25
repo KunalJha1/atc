@@ -5,8 +5,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { webContents } = require('electron');
 const extra = require('./browser-page');
+const design = require('./design');
 const { profileCommand, importCommand } = require('./browser-profiles');
 const profiles = require('./profiles');
+const reactGrab = require('./react-grab');
 
 const HELP = `Usage: cmux browser [--surface <surface> | <surface>] <command> [arguments]
 
@@ -33,6 +35,10 @@ const HELP = `Usage: cmux browser [--surface <surface> | <surface>] <command> [a
   frame <css or e1 | main>                      Where the commands after it act
   viewport <width> <height> | viewport reset
   geolocation <latitude> <longitude> | geolocation clear | offline <true|false>
+  design-mode <enable|disable|toggle|status>    You pick parts of the page and say what to change
+  react-grab [toggle] [--return-to <terminal>]  You pick a part of a React page to copy where it comes from
+  focus-mode <enter|exit|toggle>                The page gets every key
+  devtools [toggle|console] | zoom <in|out|reset|<factor>> | history clear --force
   focus-webview | is-webview-focused
 
 Commands that change the page take --snapshot-after.`;
@@ -195,9 +201,14 @@ async function run(args, tools) {
   // `--file` can be given more than once.
   const files = [];
   if (name === 'set-input-files') for (let at; (at = args.findIndex((arg) => /^--file(=|$)/.test(arg))) >= 0;) { const [arg] = args.splice(at, 1); files.push(arg.includes('=') ? arg.slice(7) : args.splice(at, 1)[0] || fail('browser set-input-files: --file requires a value')); }
-  const { opts, rest } = parse(`browser ${name}`, args, ['surface', 'workspace', 'window', 'selector', 'text', 'url', 'url-contains', 'load-state', 'function', 'timeout-ms', 'timeout', 'attr', 'property', 'script', 'css', 'value', 'key', 'dx', 'dy', 'out', 'name', 'index', 'domain', 'path', 'expires', 'max-depth', 'limit'],
-    ['snapshot-after', 'interactive', 'compact', 'cursor', 'exact', 'all', 'secure', 'http-only', 'i', 'clear']);
+  const { opts, rest } = parse(`browser ${name}`, args, ['surface', 'workspace', 'window', 'selector', 'text', 'url', 'url-contains', 'load-state', 'function', 'timeout-ms', 'timeout', 'attr', 'property', 'script', 'css', 'value', 'key', 'dx', 'dy', 'out', 'name', 'index', 'domain', 'path', 'expires', 'max-depth', 'limit', 'return-to'],
+    ['snapshot-after', 'interactive', 'compact', 'cursor', 'exact', 'all', 'secure', 'http-only', 'i', 'clear', 'force', 'yes']);
   if (rest[0] === '-i') { opts.interactive = true; rest.shift(); }
+  if (name === 'history') {
+    if (rest[0] !== 'clear' || !(opts.force || opts.yes)) fail('Usage: cmux browser history clear --force. It can not be undone.');
+    await tools.tellWindow('forget', { profile: 'default' });
+    return { payload: { cleared: true }, text: 'OK' };
+  }
   const surface = given || opts.surface;
   const { spot, act } = await target({ workspace: opts.workspace, window: opts.window, ...(surface && { surface }) });
   if (name === 'identify') return { payload: tools.place(spot), json: true };
@@ -384,6 +395,36 @@ async function run(args, tools) {
     return where(spot);
   }
   if (name === 'offline') { await extra.setOffline(contents, oneOf(rest[0], ['true', 'false'], 'offline') === 'true').catch((error) => fail(error.message)); return where(spot); }
+  if (name === 'zoom') {
+    const factor = Number(rest[0]);
+    if (!['in', 'out', 'reset'].includes(rest[0]) && !(factor > 0)) fail('Usage: cmux browser zoom <in|out|reset|factor>');
+    return show(Math.round(await act('zoomPage', factor > 0 ? { factor } : { step: { in: 1, out: -1, reset: 0 }[rest[0]] }) * 100) / 100, 'zoom');
+  }
+  if (name === 'devtools') {
+    if (oneOf(rest[0] || 'toggle', ['toggle', 'console'], 'devtools') === 'toggle') { contents.toggleDevTools(); return where(spot); }
+    if (!contents.isDevToolsOpened()) { const opened = new Promise((resolve) => { contents.once('devtools-opened', resolve); }); contents.openDevTools(); await Promise.race([opened, pause(5000)]); }
+    await contents.devToolsWebContents?.executeJavaScript("globalThis.DevToolsAPI?.showPanel?.('console'); null").catch(() => { /* it opens on another panel */ });
+    return where(spot);
+  }
+  if (name === 'focus-mode') {
+    const what = { enter: true, on: true, exit: false, off: false }[oneOf(rest[0] || 'toggle', ['enter', 'exit', 'toggle', 'on', 'off'], 'focus-mode')];
+    const on = require('./web').setFocusMode(contents, what);
+    if (on) await act('focus', { surface: spot.surface.id });
+    return { payload: { ...named('surface', spot.surface.id), focus_mode: on }, text: on ? 'on' : 'off' };
+  }
+  if (name === 'design-mode') {
+    const what = oneOf(rest[0] || 'status', ['enable', 'disable', 'toggle', 'status'], 'design-mode');
+    if (what !== 'status') await (what === 'toggle' ? design.act(contents, 'toggle') : design.act(contents, 'set', what === 'enable')).catch((error) => fail(error.message));
+    const status = design.status(contents);
+    return { payload: { ...named('surface', spot.surface.id), ...status }, text: status.enabled ? `on, ${status.selection_count} picked` : 'off' };
+  }
+  if (name === 'react-grab') {
+    oneOf(rest[0] || 'toggle', ['toggle'], 'react-grab');
+    const to = opts['return-to'] && (await target({ surface: opts['return-to'] })).spot.surface;
+    if (to && to.type !== 'terminal') fail('--return-to needs a terminal.');
+    await reactGrab.toggle(contents, to?.id).catch((error) => fail(error.message));
+    return where(spot);
+  }
   if (name === 'focus-webview') { await act('focus', { surface: spot.surface.id, front: true }); return where(spot); }
   if (name === 'is-webview-focused') return show(contents.isFocused(), 'focused');
   if (name === 'state') {

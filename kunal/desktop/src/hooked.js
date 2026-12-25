@@ -14,6 +14,12 @@ function set(chat, status, at) {
   chat.status = status;
   chat.at = at;
 }
+/** Keeps the first and the last of what was said, to name the chat by. */
+function say(chat, role, said) {
+  if (!said) return;
+  chat.said.push({ role, text: said.slice(0, 1000) });
+  if (chat.said.length > 12) chat.said.splice(2, 1);
+}
 const text = (...values) => values.find((value) => typeof value === 'string' && value.trim())?.trim() || '';
 const idOf = (input) => [input, input.session, input.data, input.context, input.extra].filter((each) => each && typeof each === 'object')
   .map((each) => text(each.session_id, each.sessionId, each.sessionID, each.conversation_id, each.conversationId, each === input.session && each.id)).find(Boolean) || '';
@@ -26,7 +32,7 @@ function report(agent, event, terminal, input) {
   let chat = chats.get(terminal);
   if (chat?.agent !== agent || (id && chat.id !== id)) {
     if (!OPENS.has(event) || (agent === 'codex' && !id)) return false;
-    chat = { agent, id, status: 'idle', at: Date.now(), name: '', prompted: false, read: null };
+    chat = { agent, id, status: 'idle', at: Date.now(), name: '', prompted: false, read: null, said: [] };
     chats.set(terminal, chat);
   }
   chat.cwd = text(input.cwd, input.workspace_roots?.[0]) || chat.cwd;
@@ -34,7 +40,9 @@ function report(agent, event, terminal, input) {
   if (event === 'prompt') {
     chat.prompted = true;
     chat.name = text(input.prompt, input.user_message, input.message).split('\n')[0].slice(0, 120) || chat.name;
+    say(chat, 'user', text(input.prompt, input.user_message, input.message));
   }
+  if (event === 'stop') say(chat, 'assistant', text(input.last_assistant_message, input.assistant_message, input.response));
   if (event === 'notice') event = WAITS.test(text(input.notification_type, input.type)) || WAITS.test(text(input.message, input.title, input.body)) ? 'permission' : '';
   chat.asked = event === 'permission' ? Date.now() : 0;
   if (STATUS[event]) set(chat, STATUS[event], Date.now());
@@ -61,4 +69,7 @@ async function placeOf(agent, input, event, find) {
   return places.get(key);
 }
 
-module.exports = { report, listHooked, placeOf, AGENTS };
+/** What is known of the chat in a terminal, to name it by: `agent` is its id. */
+const chatIn = (terminal) => { const chat = chats.get(terminal); return chat && { agent: chat.agent, id: chat.id, cwd: chat.cwd, file: chat.file, messages: chat.said }; };
+
+module.exports = { chatIn, report, listHooked, placeOf, AGENTS };

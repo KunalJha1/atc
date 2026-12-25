@@ -73,7 +73,7 @@ async function writeHookProgram(folder) {
   await fs.promises.writeFile(hereFile, `${(isWin ? ['@echo off', ...lines] : lines).join(isWin ? '\r\n' : '\n')}\n`, { mode: 0o600 });
   await fs.promises.writeFile(path.join(folder, isWin ? 'atc-hook.cmd' : 'atc-hook'), isWin
     ? ['@echo off', 'setlocal', 'if not defined ATC_KEY if exist "%~dp0atc-here.cmd" call "%~dp0atc-here.cmd"', 'if not defined ATC_KEY (', '  findstr "^" >nul', '  echo {}', '  exit /b 0', ')',
-      'set ELECTRON_RUN_AS_NODE=1', '"%ATC_APP%" "%ATC_CLI%" hooks %1 %2', 'exit /b 0', ''].join('\r\n')
+      'set ELECTRON_RUN_AS_NODE=1', '"%ATC_APP%" "%ATC_CLI%" hooks %1 %2', ''].join('\r\n')
     : ['#!/bin/sh', '[ -n "$ATC_KEY" ] || { [ -f "${0%/*}/atc-here" ] && . "${0%/*}/atc-here"; }', '[ -n "$ATC_KEY" ] || { cat >/dev/null; echo "{}"; exit 0; }',
       'ELECTRON_RUN_AS_NODE=1 exec "$ATC_APP" "$ATC_CLI" hooks "$1" "$2"', ''].join('\n'), { mode: 0o700 });
 }

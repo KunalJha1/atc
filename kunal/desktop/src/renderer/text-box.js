@@ -122,5 +122,5 @@ export function createTextBox(app) {
     app.menu(ACTIONS.map(({ id, title }) => [`${id === action().id ? '✓ ' : ''}${title}`, () => { app.setAction(id); draw(); }, !app.hasAgent() || id === 'text']));
   });
   draw();
-  return { element, attach, draw, focus: () => input.focus(), hasFocus: () => document.activeElement === input };
+  return { element, attach, draw, focus: () => input.focus(), hasFocus: () => document.activeElement === input, hasText: () => Boolean(input.value.trim()) };
 }

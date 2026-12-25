@@ -10,7 +10,7 @@ const HOLD_MS = 30 * 1000;
 const MAX_DOWNLOADS = 25;
 const states = new WeakMap(); // web contents -> its state
 const stateOf = (page) => {
-  if (!states.has(page)) states.set(page, { used: 0, dialog: null, asked: [], downloads: [], taken: new Set(), frame: null, located: false, size: null });
+  if (!states.has(page)) states.set(page, { used: 0, dialog: null, asked: [], downloads: [], taken: new Set(), frame: null, located: false, size: null, focusMode: false, escapedAt: 0 });
   return states.get(page);
 };
 const byAgent = (page) => Date.now() - stateOf(page).used < AGENT_MS;
@@ -125,4 +125,4 @@ function follow(page) {
 }
 const used = (page) => { stateOf(page).used = Date.now(); };
 
-module.exports = { hold, follow, followDownloads, used, stateOf, untilAsked, downloadsOf, takeDownload, setViewport, cropped, setPlace, setOffline, isLocated, setFiles, frameOf };
+module.exports = { send, hold, follow, followDownloads, used, stateOf, untilAsked, downloadsOf, takeDownload, setViewport, cropped, setPlace, setOffline, isLocated, setFiles, frameOf };

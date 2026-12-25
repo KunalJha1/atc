@@ -82,8 +82,8 @@ export function answerCommands(app) {
     async send(params) {
       const { tab } = tabOf(params);
       await start(tab);
-      const { term } = app.viewOf(tab);
-      if (params.paste) term.paste(params.text); else host.write(tab.id, params.text);
+      const view = app.viewOf(tab);
+      if (params.paste) view.term.paste(params.text); else { host.write(tab.id, params.text); view.at = Date.now(); view.draft = !/[\r\x03\x15\x1b]$/.test(params.text); }
     },
     async read(params) {
       const { term } = app.viewOf(tabOf(params).tab);
@@ -98,6 +98,13 @@ export function answerCommands(app) {
       while (lines.length && !lines.at(-1)) lines.pop();
       return (params.lines ? lines.slice(-params.lines) : lines).join('\n');
     },
+    hibernate(params) {
+      const { tab } = tabOf(params);
+      const why = app.sleeper.reason({ tab, view: app.isRestored(tab) ? null : app.viewOf(tab) });
+      return why ? app.fail(why) : app.sleeper.lay(tab);
+    },
+    wake(params) { const { tab } = tabOf(params); return tab.asleep ? start(tab) : app.fail('No agent sleeps there.'); },
+    settings: async ({ change }) => { app.useSettings(await host.saveSettings(change)); },
     notify: (params) => app.attention(tabOf(params).tab.id, params.body),
     openFile(params) {
       const found = tabOf(params);
@@ -111,6 +118,7 @@ export function answerCommands(app) {
       return put(found, { id: crypto.randomUUID(), title: 'Changes', diff: { cwd, source, terminal: found.tab.id } }, 'beside', focus);
     },
     uncover: (params) => app.viewOf(tabOf(params).tab).uncover(params.on),
+    zoomPage: (params) => app.viewOf(tabOf(params).tab).zoomPage(params),
     page: async (params) => app.viewOf(tabOf(params).tab).pageId(),
     status(params) {
       const workspace = workspaceOf(params);

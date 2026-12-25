@@ -69,7 +69,7 @@ const nestedKeep = (group) => {
 };
 const nested = lists((command, { timeout }) => ({ hooks: [{ type: 'command', command, timeout }] }), nestedKeep);
 const flat = lists((command) => ({ command }), flatKeep);
-const kiro = lists((command) => ({ command, timeout_ms: 5000 }), flatKeep);
+const kiro = lists((command) => ({ command, timeout_ms: / ask\b/.test(command) ? 125000 : 5000 }), flatKeep);
 
 const linesOf = (text) => { const lines = text.split(/\r?\n/); if (lines.at(-1) === '') lines.pop(); return lines; };
 const joined = (lines) => (lines.length ? `${lines.join('\n')}\n` : '');
