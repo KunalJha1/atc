@@ -44,7 +44,7 @@ export function createFileView(tab, { label }) {
     page.replaceChildren(list.content);
     if (wanted) { showLine(wanted); wanted = null; }
   };
-  const load = async () => {
+  const loadNow = async () => {
     try {
       const { text, fixed, image, why } = await host.readFile(tab.file);
       edit.disabled = text === undefined || fixed;
@@ -63,6 +63,9 @@ export function createFileView(tab, { label }) {
       page.replaceChildren(el('p', { textContent: `Could not open ${tab.file}. It may have been moved or deleted.` }));
     }
   };
+  // One at a time: an older load that ends last would bring the old text back.
+  let loading = Promise.resolve();
+  const load = () => { loading = loading.then(loadNow); return loading; };
   /** Saves an edit and closes the editor. False if the file changed underneath. */
   const closeEditor = async () => {
     if (editor.hidden) return true;

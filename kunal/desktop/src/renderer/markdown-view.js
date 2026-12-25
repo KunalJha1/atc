@@ -34,7 +34,7 @@ export function createMarkdownView(tab, { openLink, label }) {
     return saving;
   };
 
-  const load = async () => {
+  const loadNow = async () => {
     try {
       const before = saved;
       const text = await read();
@@ -52,6 +52,9 @@ export function createMarkdownView(tab, { openLink, label }) {
       article.textContent = `Could not open ${tab.file}. It may have been moved or deleted.`;
     }
   };
+  // One at a time: an older load that ends last would bring the old text back.
+  let loading = Promise.resolve();
+  const load = () => { loading = loading.then(loadNow); return loading; };
 
   const edit = tool('pencil', 'Edit Document', () => toggleEditor());
   const show = (mode) => {

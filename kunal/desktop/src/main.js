@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, session, shell } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -9,7 +9,7 @@ const { listChats } = require('./chats');
 const folder = require('./folder');
 const git = require('./git');
 const terminals = require('./terminals');
-const { hostPages } = require('./web');
+const { PARTITION, hostPages } = require('./web');
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
@@ -543,4 +543,15 @@ app.on('before-quit', (event) => {
   quit();
 });
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => terminals.killAll());
+// On Windows the process now and then hangs as it ends, after a terminal was
+// closed, and stays behind unseen. So once all is saved, it ends itself.
+app.on('will-quit', async (event) => {
+  terminals.killAll();
+  if (!isWin || !app.isReady()) return;
+  event.preventDefault();
+  const stores = [session.defaultSession, session.fromPartition(PARTITION)];
+  for (const store of stores) store.flushStorageData();
+  await Promise.race([Promise.allSettled(stores.map((store) => store.cookies.flushStore())), new Promise((done) => { setTimeout(done, 1000); })]);
+  // The storage process writes on its own; there is nothing to wait for but time.
+  setTimeout(() => process.kill(process.pid, 'SIGKILL'), 300);
+});
