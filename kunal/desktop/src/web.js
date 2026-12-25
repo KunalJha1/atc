@@ -85,4 +85,4 @@ function guard(page, openExternal) {
   });
 }
 
-module.exports = { PARTITION, hostPages, isPage };
+module.exports = { PARTITION, hostPages };

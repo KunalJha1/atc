@@ -188,6 +188,54 @@ export async function testCommands(t) {
       await t.page.keyboard.press(`${MOD}+Alt+E`);
     });
 
+    await step('Codex shows what it is doing', async () => {
+      const bin = path.join(root, 'codex bin');
+      const told = path.join(root, 'codex-told');
+      fs.mkdirSync(bin, { recursive: true });
+      // Stands in for Codex: runs the hooks it is given, and keeps a record as Codex does.
+      fs.writeFileSync(path.join(bin, 'fake.mjs'), `
+import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+if (args.includes('--help')) { console.log('--dangerously-bypass-hook-trust'); process.exit(); }
+const record = ${JSON.stringify(path.join(root, 'rollout.jsonl'))};
+const told = ${JSON.stringify(told)};
+const hooks = Object.fromEntries(args.map((arg) => /^hooks\\.(\\w+)=.*command='([^']+)'/.exec(arg)).filter(Boolean).map((m) => [m[1], m[2]]));
+console.log('codex got ' + Object.keys(hooks).length + ' hooks and ' + args.at(-1));
+const hook = (name, more) => execSync(hooks[name], { input: JSON.stringify({ hook_event_name: name, session_id: 'codex-1', transcript_path: record, cwd: process.cwd(), ...more }) });
+const write = (type) => fs.appendFileSync(record, JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload: { type } }) + '\\n');
+fs.writeFileSync(record, '');
+hook('SessionStart');
+const steps = { prompt() { hook('UserPromptSubmit', { prompt: 'Fix the parser' }); write('task_started'); }, ask() { hook('PermissionRequest', { tool_name: 'Bash' }); },
+  goOn() { write('item_completed'); }, stop() { write('turn_aborted'); }, quit() { process.exit(); } };
+setInterval(() => { if (!fs.existsSync(told)) return; const step = fs.readFileSync(told, 'utf8'); if (!steps[step]) return; fs.rmSync(told); steps[step](); }, 50);
+`);
+      fs.writeFileSync(path.join(bin, isWin ? 'codex.cmd' : 'codex'), isWin ? '@node "%~dp0fake.mjs" %*\r\n' : `#!/bin/sh\nexec node "${bin}/fake.mjs" "$@"\n`, { mode: 0o755 });
+      const tell = (step) => fs.writeFileSync(told, step);
+      const shows = (text) => until(text, async () => (await t.page.locator('.line.agent').allTextContents()).some((line) => line.includes('Fix the parser') && line.includes(text)));
+      await t.page.locator('.pane.focused .body').click();
+      await type(isWin ? `$env:PATH = '${bin};' + $env:PATH; codex "a b"` : `PATH="${bin}:$PATH" "$(dirname "$ATC_CLI")/codex" "a b"`);
+      await until('its arguments', async () => (await screen()).includes('codex got 4 hooks and a b'));
+      tell('prompt'); await shows('Working');
+      tell('ask'); await shows('Needs you');
+      await new Promise((done) => { setTimeout(done, 1000); });
+      tell('goOn'); await shows('Working');
+      tell('stop'); await shows('Done');
+      await t.page.screenshot({ path: path.join(out, 'codex.png') });
+      tell('quit');
+      await until('Codex to be gone', async () => (await t.page.locator('.line.agent').count()) === 0);
+      await type(isWin ? 'codex login' : `PATH="${bin}:$PATH" "$(dirname "$ATC_CLI")/codex" login`);
+      await until('a command without hooks', async () => (await screen()).includes('codex got 0 hooks and login'));
+      tell('quit');
+      if (!isWin) return;
+      await until('a prompt', async () => !fs.existsSync(told));
+      await type(`cmd /c 'atc-codex.cmd "c d"'`);
+      await until('the same from the Command Prompt', async () => (await screen()).includes('codex got 4 hooks and c d'));
+      tell('prompt'); await shows('Working');
+      tell('quit');
+      await until('Codex to be gone again', async () => (await t.page.locator('.line.agent').count()) === 0);
+    });
+
     if (isWin) {
       await step('claude starts with the app\'s hooks', async () => {
         const bin = path.join(root, 'claude bin');

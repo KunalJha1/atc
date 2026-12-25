@@ -26,7 +26,7 @@ function remember(url, title) {
 }
 
 /** `rect` without what `covers` take, as separate rectangles. */
-export function uncovered(rect, covers) {
+function uncovered(rect, covers) {
   let parts = [rect];
   for (const c of covers) {
     parts = parts.flatMap((p) => {

@@ -5,6 +5,7 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { fileURLToPath } = require('node:url');
 const { listAgents, readAgent } = require('./agents');
+const { listCodex, report: reportCodex } = require('./codex');
 const { listChats } = require('./chats');
 const { createCommands } = require('./commands');
 const control = require('./control');
@@ -154,7 +155,7 @@ ipcMain.handle('term:cwd', async (_event, id) => {
 });
 const working = new Map(); // terminal id -> when its agent was first seen at work, or its prompt came
 ipcMain.handle('agents:list', async (_event, titles) => {
-  const agents = await listAgents(terminals.shells, titles);
+  const agents = { ...await listCodex((id) => Boolean(terminals.get(id))), ...await listAgents(terminals.shells, titles) };
   for (const [id, { status, cwd }] of Object.entries(agents)) {
     if (status === 'idle') { if (Date.now() - (working.get(id) || 0) > 5000) working.delete(id); continue; }
     // Claude says so itself where the app starts it; elsewhere this is how a turn shows.
@@ -421,6 +422,10 @@ const command = createCommands({ ask, version: app.getVersion(),
 function hook(name, surface, input, response) {
   if (name === 'permission' && owners.has(surface)) return requests.add(surface, input, response);
   response.end('{}');
+  if (name === 'codex') {
+    if (!terminals.get(surface) || !input.input || !reportCodex(input.event, surface, input.input) || input.event !== 'prompt') return;
+    [name, input] = ['prompt', input.input];
+  }
   if (name !== 'prompt' || !terminals.get(surface) || !input.cwd) return;
   working.set(surface, Date.now());
   turns.begin(surface, input.cwd);

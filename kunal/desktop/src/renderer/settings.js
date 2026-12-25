@@ -7,8 +7,8 @@ const { host } = window;
 
 const quote = (part) => (/[\s"]/.test(part) ? `"${part.replaceAll('"', '\\"')}"` : part);
 /** A shell as one line to edit, and that line as a shell again. */
-export const shellLine = (shell) => (shell?.file ? [shell.file, ...(shell.args || [])].map(quote).join(' ') : '');
-export function parseShell(line) {
+const shellLine = (shell) => (shell?.file ? [shell.file, ...(shell.args || [])].map(quote).join(' ') : '');
+function parseShell(line) {
   const parts = [...line.matchAll(/"((?:\\"|[^"])*)"|(\S+)/g)].map(([, quoted, plain]) => quoted?.replaceAll('\\"', '"') ?? plain);
   return parts.length ? { file: parts[0], args: parts.slice(1) } : null;
 }
@@ -46,7 +46,7 @@ export async function openSettings(dialog, changed, { commands, codeOf }) {
   dialog.replaceChildren(
     el('h2', { textContent: 'Settings' }),
     row('Shell', 'What new terminals run.', shell, command),
-    row('Resume Claude chats', 'After a restart, a tab goes on with the chat it had.', toggle('resumeChats', 'Resume Claude chats')),
+    row('Resume chats', 'After a restart, a tab goes on with the chat it had.', toggle('resumeChats', 'Resume chats')),
     row('Ask before quitting', 'Quitting closes what runs in the terminals.', toggle('confirmQuit', 'Ask before quitting')),
     row('Open web links in ATC', 'Links in terminals and documents open in a browser tab here.', toggle('linksInside', 'Open web links in ATC')),
     row('Text box under new terminals', 'A box to write longer prompts in.', toggle('textBox', 'Text box under new terminals')),
