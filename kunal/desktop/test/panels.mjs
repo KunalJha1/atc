@@ -59,6 +59,12 @@ export async function testPanels(t) {
     const page = webContents.getAllWebContents().find((each) => each.getType() === 'webview' && each.getURL().endsWith(wanted));
     return page ? page.executeJavaScript(script, true) : null;
   }, [end, code]);
+  /** Types an address and goes there. The page takes the keyboard at once, so Playwright's own Enter would wait for a key-up it never sees. */
+  const go = async (address) => {
+    await until('the address bar', () => t.page.evaluate(() => document.activeElement?.className === 'address'));
+    await t.page.keyboard.type(address);
+    await t.page.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })));
+  };
   const open = async () => {
     await t.page.evaluate((folder) => window.host.addRecent(folder), project);
     await press(`${MOD}+P`);
@@ -73,8 +79,7 @@ export async function testPanels(t) {
 
     await step('a web page opens in a tab, and keeps its state while panes move', async () => {
       await press(`${MOD}+Shift+L`);
-      await until('the address bar', () => t.page.evaluate(() => document.activeElement?.className === 'address'));
-      await type(site);
+      await go(site);
       await until('the page title on the tab', async () => (await activeTitle()) === 'First page');
       const [slot, view, under] = await t.page.evaluate(() => {
         const box = document.querySelector('.pane.focused .web-slot').getBoundingClientRect();
@@ -162,7 +167,7 @@ export async function testPanels(t) {
       await t.page.locator('.found-line').click();
       await until('the line', async () => (await t.page.locator('.pane.focused .code-line.found code').textContent().catch(() => '')) === 'the needle is here');
       await t.page.locator('.pane.focused [aria-label="Edit File"]').click();
-      await press(`${MOD}+End`);
+      await press(isWin ? 'Control+End' : 'Meta+ArrowDown');
       await t.page.keyboard.type('typed in ATC');
       await until('it to be saved', () => fs.readFileSync(path.join(project, 'notes.txt'), 'utf8') === 'first note\nthe needle is here\ntyped in ATC');
       await press(`${MOD}+Shift+W`);
@@ -233,12 +238,13 @@ export async function testPanels(t) {
       await drag({ x: before.x + before.width - 130, y: before.y + 14 }, { x: -90, y: 60 });
       const moved = await box();
       assert.deepEqual([moved.x - before.x, moved.y - before.y].map(Math.round), [-90, 60]);
-      await drag({ x: moved.x + moved.width / 2, y: moved.y + moved.height + 1 }, { x: 0, y: -150 });
-      assert.equal(Math.round((await box()).height - moved.height), -150);
+      await drag({ x: moved.x - 2, y: moved.y + moved.height / 2 }, { x: 50, y: 0 });
+      const { width } = await box();
+      assert.equal(Math.round(width - moved.width), -50);
       await shot('canvas');
 
       await command('Canvas: Zoom Out');
-      assert.equal(Math.round((await box()).width), Math.round(moved.width / 1.2));
+      assert.equal(Math.round((await box()).width), Math.round(width / 1.2));
       // The mouse still finds the right text in a terminal drawn smaller.
       await type('echo "small word here"');
       await until('the text', async () => (await screen()).includes('\nsmall word here'));
@@ -258,13 +264,13 @@ export async function testPanels(t) {
     await step('the text box sends a prompt, and completes file names', async () => {
       await press(`${MOD}+Shift+A`);
       await until('the box', () => t.page.evaluate(() => document.activeElement?.ariaLabel === 'Prompt'));
-      await t.page.keyboard.type('echo box-words @numb');
+      await t.page.keyboard.type("echo 'box-words @numb");
       await until('the file', async () => (await t.page.locator('.mention-list button').allTextContents()).includes('src/numbers.js'));
       await shot('text-box');
       await press('Enter');
-      assert.equal(await t.page.locator('.text-box textarea').inputValue(), 'echo box-words src/numbers.js ');
-      await press('Enter');
-      await until('it to run', async () => /\nbox-words\s+src\/numbers\.js/.test(await screen()));
+      assert.equal(await t.page.locator('.text-box textarea').inputValue(), "echo 'box-words @src/numbers.js ");
+      await type("end'");
+      await until('it to run', async () => (await screen()).includes('\nbox-words @src/numbers.js end'));
       assert.equal(await t.page.locator('.text-box textarea').inputValue(), '');
       await press('Escape');
       assert.ok(await t.page.evaluate(() => document.activeElement.classList.contains('xterm-helper-textarea')));
@@ -310,8 +316,7 @@ export async function testPanels(t) {
       await type('echo "from-last-$(40+2)"'.replace('$(40+2)', isWin ? '$(40+2)' : '$((40+2))'));
       await until('its output', async () => (await screen()).includes('from-last-42'));
       await press(`${MOD}+Shift+L`);
-      await until('the address bar', () => t.page.evaluate(() => document.activeElement?.className === 'address'));
-      await type(`${site}/second`);
+      await go(`${site}/second`);
       await until('the page', async () => (await activeTitle()) === 'Second page');
       await press(`${MOD}+Alt+C`);
       await press(`${MOD}+Alt+E`);

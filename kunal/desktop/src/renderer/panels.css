@@ -5,7 +5,7 @@
 #webs webview { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #fff; pointer-events: auto; }
 /* A drag that began in the app stays with it over a page. */
 .pressing #webs webview { pointer-events: none; }
-.web-slot { flex: 1; min-height: 0; position: relative; }
+.web-slot { flex: 1; min-height: 0; position: relative; outline: 0; }
 .web-note { margin: 0; padding: 40px 28px; color: var(--muted); text-align: center; user-select: text; }
 .web-bar { gap: 3px; padding: 0 6px; }
 .web-bar .address { flex: 1; min-width: 0; height: 21px; margin: 0 4px; padding: 0 9px; font: 12px var(--mono); color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; outline: 0; }

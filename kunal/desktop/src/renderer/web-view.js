@@ -61,7 +61,7 @@ export function createWebView(tab, { changed, entered, opened, commandKeys }) {
   Object.assign(page, { partition: 'persist:browser' });
   page.setAttribute('partition', 'persist:browser');
   page.setAttribute('allowpopups', '');
-  const slot = el('div', { className: 'web-slot' });
+  const slot = el('div', { className: 'web-slot', tabIndex: -1 });
   const note = el('p', { className: 'web-note', hidden: true });
   slot.append(note);
   let ready = false;
@@ -111,6 +111,7 @@ export function createWebView(tab, { changed, entered, opened, commandKeys }) {
     page.setZoomLevel(tab.web.zoom || 0);
     update();
     view.place();
+    if (document.activeElement === slot) focusPage();
   });
   page.addEventListener('did-start-loading', () => element.classList.add('loading'));
   page.addEventListener('did-stop-loading', () => { element.classList.remove('loading'); update(); });
@@ -134,10 +135,12 @@ export function createWebView(tab, { changed, entered, opened, commandKeys }) {
     setTimeout(() => address.select());
   });
   address.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') { event.preventDefault(); go(addressOf(address.value)); page.focus(); }
-    if (event.key === 'Escape') { address.value = tab.web.url === BLANK ? '' : tab.web.url; page.focus(); }
+    if (event.key === 'Enter') { event.preventDefault(); go(addressOf(address.value)); focusPage(); }
+    if (event.key === 'Escape') { address.value = tab.web.url === BLANK ? '' : tab.web.url; focusPage(); }
   });
 
+  // A page takes the keyboard once it is there; until then its place holds it.
+  const focusPage = () => (ready && note.hidden ? page : slot).focus();
   const focusAddress = () => { address.focus(); address.select(); };
   const view = {
     element, page, go,
@@ -174,7 +177,7 @@ export function createWebView(tab, { changed, entered, opened, commandKeys }) {
     hide() { shown = false; view.place(); },
     fit() { view.place(); },
     zoom() {},
-    focus() { if (tab.web.url === BLANK) focusAddress(); else page.focus(); },
+    focus() { if (tab.web.url === BLANK) focusAddress(); else focusPage(); },
     focusAddress,
     web: {
       find(query, forward) { if (!ready) return; page.findInPage(query, { forward, findNext: query !== finding }); finding = query; },

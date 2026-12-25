@@ -19,7 +19,7 @@ import { markdownLinkProvider } from './links.js';
 import { createMarkdownView } from './markdown-view.js';
 import { createRightSidebar, MODES } from './right-sidebar.js';
 import { openSettings } from './settings.js';
-import { bindings, keysOf } from './shortcuts.js';
+import { bindings, keysOf, nameOf } from './shortcuts.js';
 import { followTab } from './tab-drag.js';
 import { capture, rebuild } from './templates.js';
 import { plainLines, terminalSearch } from './terminal-search.js';
@@ -2191,7 +2191,10 @@ function sendPageKeys() {
   const each = (list, name) => list.map((key) => `${name}+${key}`);
   const arrows = ['Left', 'Right', 'Up', 'Down'];
   const numbers = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-  host.webKeys([...COMMANDS.map(([name, usual]) => keysFor(name, usual)), ...PAGE_KEYS, ...each(numbers, 'Mod'), ...each(numbers, isMac ? 'Ctrl' : 'Alt'),
+  // The second keys some commands have. Pages copy and paste for themselves.
+  const more = [[withShift, 'Mod+Shift+'], [withAlt, 'Mod+Alt+'], [withAltShift, 'Mod+Alt+Shift+']]
+    .flatMap(([table, held]) => Object.keys(table).filter((code) => !['KeyV', 'KeyC'].includes(code)).map((code) => held + nameOf(code)));
+  host.webKeys([...COMMANDS.map(([name, usual]) => keysFor(name, usual)), ...more, ...PAGE_KEYS, ...each(numbers, 'Mod'), ...each(numbers, isMac ? 'Ctrl' : 'Alt'),
     ...each(['Tab', 'Shift+Tab'], isMac ? 'Ctrl' : 'Mod'), ...each(arrows, 'Mod+Alt'), ...each(arrows, 'Mod+Alt+Shift'), ...each(arrows, 'Alt+Shift')].filter((held) => held && held !== 'Mod+Right'));
 }
 const showCommands = () => openPicker('Run a command', COMMANDS.map(([name, usual, run]) => ({ name, detail: keyName(keys().keysFor(name, usual)), search: name, run })));

@@ -6,6 +6,7 @@ import { el, isMac, keyName } from './dom.js';
 const FIXED = /^(Mod|Ctrl|Alt)\+[1-9]$|^Mod\+(Shift\+)?[CV]$|^(Mod|Ctrl)\+(Shift\+)?Tab$|^(Mod\+Alt|Mod\+Alt\+Shift|Alt|Alt\+Shift)\+(Left|Right|Up|Down)$|^Alt\+F4$/;
 
 /** The keys an event holds, as "Mod+Alt+Shift+T"; null while only modifiers are down. */
+export { nameOf } from '../keys.js';
 export const keysOf = (event, code) => keysHeld({ code, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey }, isMac);
 
 /** What `commands` ([name, keys, run]) are bound to once `custom` ({ name: keys }) is applied. */
