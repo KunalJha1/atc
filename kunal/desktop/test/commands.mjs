@@ -202,6 +202,7 @@ const record = ${JSON.stringify(path.join(root, 'rollout.jsonl'))};
 const told = ${JSON.stringify(told)};
 const hooks = Object.fromEntries(args.map((arg) => /^hooks\\.(\\w+)=.*command='([^']+)'/.exec(arg)).filter(Boolean).map((m) => [m[1], m[2]]));
 console.log('codex got ' + Object.keys(hooks).length + ' hooks and ' + args.at(-1));
+if (!Object.keys(hooks).length) process.exit();
 const hook = (name, more) => execSync(hooks[name], { input: JSON.stringify({ hook_event_name: name, session_id: 'codex-1', transcript_path: record, cwd: process.cwd(), ...more }) });
 const write = (type) => fs.appendFileSync(record, JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload: { type } }) + '\\n');
 fs.writeFileSync(record, '');
@@ -226,9 +227,7 @@ setInterval(() => { if (!fs.existsSync(told)) return; const step = fs.readFileSy
       await until('Codex to be gone', async () => (await t.page.locator('.line.agent').count()) === 0);
       await type(isWin ? 'codex login' : `PATH="${bin}:$PATH" "$(dirname "$ATC_CLI")/codex" login`);
       await until('a command without hooks', async () => (await screen()).includes('codex got 0 hooks and login'));
-      tell('quit');
       if (!isWin) return;
-      await until('a prompt', async () => !fs.existsSync(told));
       await type(`cmd /c 'atc-codex.cmd "c d"'`);
       await until('the same from the Command Prompt', async () => (await screen()).includes('codex got 4 hooks and c d'));
       tell('prompt'); await shows('Working');
