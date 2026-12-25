@@ -136,13 +136,13 @@ async function startShell(tab, term) {
 /** What goes on with a chat, or with a copy of it. */
 function resumeCommand({ id, agent }, copy) {
   if (agent === 'Codex') return `codex ${copy ? 'fork' : 'resume'} ${id}`;
-  if (!agent) return `claude --resume ${id}${copy ? ' --fork-session' : ''}`;
+  if (!agent || agent === 'Claude') return `claude --resume ${id}${copy ? ' --fork-session' : ''}`;
   const other = agentNamed(agent);
   return (copy ? other?.fork : other?.resume)?.(id);
 }
 const agentNamed = (name) => Object.values(AGENTS).find((each) => each.name === name);
 /** Not every agent can go on with a copy of a chat. */
-const canFork = ({ agent }) => !agent || agent === 'Codex' || Boolean(agentNamed(agent)?.fork);
+const canFork = ({ agent }) => !agent || agent === 'Claude' || agent === 'Codex' || Boolean(agentNamed(agent)?.fork);
 
 /** A workspace can make its terminals' text larger or smaller than the rest. */
 const fontOf = (tab) => Math.max(6, BASE_FONT + zoom + (locate(tab.id)?.workspace.textSize || 0));
