@@ -8,6 +8,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import { testCommands } from './commands.mjs';
 import { testPanels } from './panels.mjs';
 
 const isMac = process.platform === 'darwin';
@@ -1076,7 +1077,9 @@ try {
   await app.close();
   env.ATC_DATA = path.join(root, 'data 2');
   await launch();
-  await testPanels({ MOD, isWin, out, root, claude, step, until, type, screen, tabs, locateText, clickText, launch, get app() { return app; }, get page() { return page; } });
+  const tools = { MOD, isWin, out, root, claude, step, until, type, screen, tabs, locateText, clickText, launch, data: () => env.ATC_DATA, get app() { return app; }, get page() { return page; } };
+  await testPanels(tools);
+  await testCommands(tools);
   console.log('all passed');
 } finally {
   await app?.close().catch(() => {});

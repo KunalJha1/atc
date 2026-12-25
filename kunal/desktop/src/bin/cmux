@@ -1,0 +1,4 @@
+#!/bin/sh
+# Git Bash would turn an argument such as /dashboard into a Windows path.
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' ELECTRON_RUN_AS_NODE=1
+exec "$ATC_APP" "$ATC_CLI" "$@"

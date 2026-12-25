@@ -1,6 +1,7 @@
 // Web pages in panes. A page runs in its own sandboxed process, keeps its
 // sign-ins apart from the app, and can reach nothing of it.
 const { Menu, app, clipboard, session } = require('electron');
+const { follow } = require('./browser');
 const { keysHeld } = require('./keys');
 
 const isMac = process.platform === 'darwin';
@@ -35,6 +36,7 @@ function hostPages(win, { openExternal, keys }) {
   });
   win.webContents.on('did-attach-webview', (_event, page) => {
     const { id } = page;
+    follow(page);
     guard(page, openExternal);
     page.setWindowOpenHandler(({ url, disposition }) => {
       if (!isPage(url)) { openExternal(url); return { action: 'deny' }; }

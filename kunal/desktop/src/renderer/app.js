@@ -9,7 +9,8 @@ import '@xterm/xterm/css/xterm.css';
 import './style.css';
 import { createAgentView } from './agent-view.js';
 import { canvasOf, drawCanvas, scaleMouse, toggleCanvas } from './canvas.js';
-import { nextStatus, openChecklist, setStatus, STATUSES, statusOf, summaryOf, todoOf } from './checklist.js';
+import { nextStatus, onChecklistDone, openChecklist, setStatus, STATUSES, statusOf, summaryOf, todoOf } from './checklist.js';
+import { answerCommands } from './control.js';
 import { startCopyMode } from './copy-mode.js';
 import { createDiffView } from './diff-view.js';
 import { el, isMac, keyName, patch, tool as toolButton } from './dom.js';
@@ -127,7 +128,7 @@ async function startShell(tab, term) {
   const { run } = tab;
   delete tab.run;
   const chat = settings.resumeChats && /^[\w-]+$/.test(tab.chat?.id || '') ? tab.chat : null;
-  await host.createTerminal({ id: tab.id, cwd: chat?.cwd || tab.cwd, cols: term.cols, rows: term.rows,
+  await host.createTerminal({ id: tab.id, workspace: locate(tab.id)?.workspace.id, cwd: chat?.cwd || tab.cwd, cols: term.cols, rows: term.rows,
     run: run || (chat && `claude --resume ${chat.id}`) });
 }
 
@@ -232,14 +233,18 @@ function createTerminalView(tab) {
     term.resize(cols, rows);
     term.write(screen, () => host.attach(tab.id));
   };
+  /** Starts the shell, once; a command can want it before the tab is ever seen. */
+  view.start = () => {
+    if (view.started) return view.starting;
+    view.started = Date.now();
+    view.starting = startShell(tab, term)
+      .catch((error) => { view.ended = true; term.writeln(`Could not start the shell: ${error.message}`); });
+    return view.starting;
+  };
   view.show = () => {
     if (!term.element) { term.open(holder); scaleMouse(term); term.textarea.addEventListener('focus', () => { view.inBox = false; }); }
-    if (!view.started) {
-      view.started = Date.now();
-      view.fit();
-      startShell(tab, term)
-        .catch((error) => { view.ended = true; term.writeln(`Could not start the shell: ${error.message}`); });
-    }
+    view.fit();
+    view.start();
     // Browsers cap live WebGL contexts, so only visible terminals hold one.
     if (!view.webgl) {
       try {
@@ -318,6 +323,7 @@ async function openLink(href, from, tabId = from.terminal) {
 }
 
 const MARKDOWN = /\.(md|markdown|mdx|mkd)$/i;
+const newFileTab = (file) => ({ id: uid(), file, title: baseName(file) });
 /** Opens a file in a tab, at `line` if given. */
 function openFile(file, line) {
   openMarkdown(file, activeTab(focusedPane()).id);
@@ -327,7 +333,7 @@ function openMarkdown(file, fromTab) {
   const pane = locate(fromTab)?.pane || focusedPane();
   const open = pane.tabs.find((t) => t.file === file);
   if (open) return activate(open.id);
-  const tab = { id: uid(), file, title: baseName(file) };
+  const tab = newFileTab(file);
   pane.tabs.splice(pane.tabs.findIndex((t) => t.id === fromTab) + 1, 0, tab);
   activate(tab.id);
 }
@@ -2080,6 +2086,7 @@ function insertPath(path) {
 const TOGGLE_RIGHT = 'Mod+Alt+E';
 const right = createRightSidebar({
   folder: () => current.folder, openFile: (path, line) => { inDock = false; openFile(path, line); }, menu, insertPath, openChat, isOpen: (chat) => Boolean(chatTab(chat)), feed: feedItems, drawDock,
+  asker: ({ surface }) => { const found = locate(surface); return found && `${found.workspace.name} · ${agents.has(surface) ? taskOf(found.tab, agents.get(surface)) : titleOf(found.tab)}`; }, goTo: (id) => activate(id),
   toggleKeys: () => keys().shown(TOGGLE_RIGHT), leave: () => { inDock = false; refocus(); }, changed: () => render(),
   focusDock: () => { if (dock.root) focusPane(dock.pane); },
 });
@@ -2412,6 +2419,15 @@ host.onExit((id) => {
 host.onWebKey((input) => document.body.dispatchEvent(new KeyboardEvent('keydown', { ...input, bubbles: true, cancelable: true })));
 host.onMarkdownChanged((id) => views.get(id)?.load());
 host.onFocusTab(activate);
+host.onRequests((list) => right.asked(list));
+onChecklistDone((w) => attention(activeTab(panesOf(w.root).find((pane) => pane.id === w.pane) || panesOf(w.root)[0]).id, 'Every checklist item is done.'));
+answerCommands({
+  locate, panesOf, places, tabsOf, statesOf, titleOf, viewOf, splitPane, closeTab, moveTab, attention, addWorkspace, selectWorkspace, newWebTab, newTerminalTab, newFileTab, showChecklist, render,
+  current: () => current, goTo: activate, fail: (message) => { throw new Error(message); },
+  closeWorkspace: (w) => closeWorkspace(w), changed: () => { drawWorkspaces(); save(); },
+  focused: () => ({ workspace: current, pane: current.pane, tab: activeTab(focusedPane()).id, inDock }),
+  restore(before) { if (workspaces.includes(before.workspace)) { current = before.workspace; if (panesOf(current.root).some((pane) => pane.id === before.pane)) current.pane = before.pane; } inDock = before.inDock && Boolean(dock.root); },
+});
 if (platform !== 'win32') {
   setInterval(async () => {
     const tab = activeTab(focusedPane());

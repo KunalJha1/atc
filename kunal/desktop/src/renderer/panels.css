@@ -180,3 +180,19 @@
 .dock-empty { padding: 4px 12px; }
 .dock-empty p { padding: 8px 0; }
 .dock-empty button { display: block; margin-bottom: 6px; padding: 4px 12px; border: 1px solid #555; }
+
+/* What Claude asks permission for. */
+.right-modes .tool { position: relative; }
+.right-modes .count { position: absolute; top: 1px; right: 0; min-width: 12px; height: 12px; padding: 0 3px; border-radius: 6px; background: #ff453a; color: #fff; font: 600 9px/12px system-ui; text-align: center; }
+.request { display: flex; flex-direction: column; gap: 6px; margin: 4px 2px 8px; padding: 8px; border: 1px solid #ff453a80; border-radius: 8px; font-size: 12.5px; }
+.request-from { align-self: flex-start; max-width: 100%; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.request pre { max-height: 220px; margin: 0; padding: 6px; overflow: auto; border-radius: 5px; background: #00000040; font: 11.5px/1.45 "JetBrains Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.request p { margin: 4px 0; }
+.request small { display: block; color: var(--muted); font-size: 11px; }
+.request-choice { display: flex; gap: 6px; align-items: flex-start; padding: 3px 0; }
+.request-choice b { font-weight: 500; }
+.request-text { width: 100%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: inherit; font-size: 12px; }
+.request-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.request-buttons button { padding: 3px 10px; border-radius: 5px; background: var(--raised); }
+.request-buttons .main { background: var(--accent); color: #fff; }
+.request-buttons button:disabled { opacity: .5; }

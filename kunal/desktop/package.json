@@ -1,7 +1,7 @@
 {
   "name": "atc",
   "productName": "ATC",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "description": "Cross-platform terminal workspace for running coding agents",
   "author": "KunalJha1",
@@ -37,13 +37,15 @@
     "npmRebuild": false,
     "files": [
       "src/*",
+      "src/bin/*",
       "dist/**",
       "!**/*.map",
       "!**/node-pty/{deps,src,third_party,scripts,typings}/**",
       "!**/node-pty/binding.gyp"
     ],
     "asarUnpack": [
-      "**/node-pty/**"
+      "**/node-pty/**",
+      "src/bin/*"
     ],
     "directories": {
       "output": "release",
