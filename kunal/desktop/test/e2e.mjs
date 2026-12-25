@@ -1025,7 +1025,7 @@ try {
       fs.writeFileSync(path.join(bin, '.zshrc'), `PATH="${bin}:$PATH"\n`);
     }
     await launch();
-    await until('the chat to be resumed', async () => (await screen()).includes('resumed: --resume chat-2'));
+    await until('the chat to be resumed', async () => /resumed: (--settings .*claude-hooks\.json"? )?--resume chat-2/.test((await screen()).replace(/\s*\n/g, '')));
     assert.match(await screen(), /later-pid=\d+=/, 'the terminal shows what it showed before');
     assert.equal(await page.locator('.workspace .dot').count(), 1, 'colors come back too');
     assert.equal(await page.locator('.workspace.active b').textContent(), 'my project');
