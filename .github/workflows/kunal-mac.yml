@@ -13,12 +13,15 @@ concurrency:
   cancel-in-progress: true
 jobs:
   macos:
-    runs-on: macos-15
-    timeout-minutes: 45
+    runs-on: xcode-27
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
+      # A package needs Swift 6.2 or later, and the macOS SDK decides how the app looks.
+      - name: Use Xcode 27.3
+        run: sudo xcode-select -s /Applications/Xcode_27.3.app
       - name: Ensure Rust
         run: |
           if ! command -v cargo >/dev/null 2>&1; then
