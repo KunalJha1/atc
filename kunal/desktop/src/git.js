@@ -8,13 +8,14 @@ const MAX_NEW_FILES = 200;
 const MAX_NEW_FILE = 1024 * 1024;
 
 /** Runs git in `cwd`. Never takes the index's lock, so it can't get in an agent's way. */
-function git(cwd, args, { ok = [0], maxBuffer = MAX_PATCH } = {}) {
+function git(cwd, args, { ok = [0], maxBuffer = MAX_PATCH, env, input } = {}) {
   return new Promise((resolve, reject) => {
-    execFile('git', ['--no-optional-locks', '-c', 'core.quotepath=off', '-c', 'core.fsmonitor=false', ...args],
-      { cwd, maxBuffer, windowsHide: true, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (error, stdout, stderr) => {
+    const child = execFile('git', ['--no-optional-locks', '-c', 'core.quotepath=off', '-c', 'core.fsmonitor=false', ...args],
+      { cwd, maxBuffer, windowsHide: true, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env } }, (error, stdout, stderr) => {
         if (error && !ok.includes(error.code)) reject(new Error(String(stderr || error.message).trim().split('\n')[0]));
         else resolve(stdout);
       });
+    if (input !== undefined) child.stdin.on('error', () => { /* git has ended; its error says why */ }).end(input);
   });
 }
 const rootOf = async (folder) => path.normalize((await git(folder, ['rev-parse', '--show-toplevel'])).trim());
@@ -73,9 +74,10 @@ async function added(root, name) {
 
 /**
  * The changes in `folder`'s repository as one patch.
- * `source` is 'unstaged' (new files too), 'staged', or 'branch' (since it left the base branch).
+ * `source` is 'unstaged' (new files too), 'staged', 'branch' (since it left the base branch),
+ * or 'turn': `sinceTurn(root, options)` gives those.
  */
-async function diff(folder, source) {
+async function diff(folder, source, sinceTurn) {
   let root;
   try { root = await rootOf(folder); } catch { return { error: 'This folder is not in a Git repository.' }; }
   const options = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-M', '--src-prefix=a/', '--dst-prefix=b/'];
@@ -83,6 +85,7 @@ async function diff(folder, source) {
     const branch = (await git(root, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim();
     let base = null;
     let patch;
+    if (source === 'turn') return { root, branch, patch: await sinceTurn(root, options) };
     if (source === 'staged') patch = await git(root, [...options, '--cached']);
     else if (source === 'branch') {
       base = await baseBranch(root);
@@ -99,4 +102,4 @@ async function diff(folder, source) {
   }
 }
 
-module.exports = { git, status, files, diff };
+module.exports = { git, rootOf, status, files, diff };

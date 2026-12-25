@@ -16,6 +16,8 @@ const isAlive = (pid) => {
 const STALE_MS = 15 * 60 * 1000;
 // A finished subagent is listed this long.
 const FINISHED_MS = 60 * 1000;
+// One no longer listed is looked at this often, in case its chat goes on with it.
+const OVER_MS = 10 * 1000;
 
 // ---------- which terminal a chat runs in ----------
 
@@ -84,6 +86,7 @@ async function sessionFolder(chat) {
   return folder;
 }
 
+const over = new Map(); // record of a subagent no longer listed -> when to look again
 const startedAt = new Map(); // subagent record -> when its first line was written
 async function firstStamp(file, fallback) {
   if (startedAt.has(file)) return startedAt.get(file);
@@ -112,11 +115,14 @@ async function subagentsOf(chat, fan) {
   const said = new Map((Array.isArray(fan) ? fan : []).filter((item) => item?.kind === 'agent').map((item) => [`agent-${item.id}.meta.json`, item]));
   const list = await Promise.all(names.map(async (name) => {
     const file = path.join(dir, `${name.slice(0, -'.meta.json'.length)}.jsonl`);
+    if (over.get(file) > now) return null;
+    const isOver = () => { over.set(file, now + OVER_MS); return null; };
     const changed = (await fs.promises.stat(file).catch(() => null))?.mtimeMs;
-    if (!changed || now - changed > STALE_MS) return null;
+    if (!changed) return null;
+    if (now - changed > STALE_MS) return isOver();
     const meta = await readJson(path.join(dir, name)) || {};
     const ended = Number(said.get(name)?.doneAt) || (meta.finished ? changed : null);
-    if (ended && now - ended > FINISHED_MS) return null;
+    if (ended && now - ended > FINISHED_MS) return isOver();
     return { id: name, label: meta.description || meta.name || said.get(name)?.label || 'Subagent', file,
       running: !ended, started: await firstStamp(file, changed), ended };
   }));

@@ -177,13 +177,15 @@ The sidebar lists every workspace with its terminals, what each agent is doing, 
 - **Folders stick.** A workspace remembers the folder it was opened for, and new tabs and splits start there. A workspace with no chosen folder follows the shell.
 - **Workspaces stay open.** Closing the last terminal, or typing `exit` in it, leaves the workspace open with a new terminal. `Cmd+Shift+W` (`Ctrl+Alt+W` on Windows) closes the workspace itself.
 - **Tabs move.** Drag a tab along its bar, into another pane, to a pane's edge to split it, or, on Windows, onto a workspace in the sidebar. Right-click it to rename, pin or move it, or to fork its chat.
-- **Nothing is lost on a restart.** Workspaces, tabs and what the terminals showed come back, and Claude chats resume. On Windows a chat resumes when you first open its tab, with Claude's default permissions.
+- **Nothing is lost on a restart.** Workspaces, tabs and what the terminals showed come back, and Claude chats resume, on Windows Codex chats too. There, a chat resumes when you first open its tab, with the agent's default permissions.
 - **ATC asks first** before it quits, and before it closes a terminal that something runs in.
 - **Recent folders.** `recent` in a shell on the Mac lists the same folders as `Cmd+P`. Folders opened in VS Code are included; its list is read, never changed.
 - **Links.** Web, pull request and port links open in your default browser. A click also opens `file://` links to other files and folders (Windows shows a file in Explorer), and dragging across a path still selects it.
 - **Web pages on Windows.** Settings can open links in an ATC tab instead. Pages keep their own sign-ins, apart from your browser's.
 - **The right sidebar** has the folder's files, a search through them, past Claude and Codex chats to go on with, what your agents wait for, and a dock for terminals and pages that stay in view in every workspace.
-- **Windows has no `cmux` command.** There, agents can't open pages or edit checklists themselves, and you answer their questions in their own terminal.
+- **Agents drive ATC on Windows too.** The `cmux` command works in every terminal: agents open panes and web pages, keep the checklist and show files and changes. `cmux --help` lists what there is. Agents can also answer a page's questions, upload and download files, and set a page's size. Pages can't use `prompt()`, and there are no separate browser profiles.
+- **Answer Claude from the feed.** On Windows, permission requests, questions and plans also show on the Feed button in the right sidebar. The first answer counts, there or in the terminal.
+- **Which agents Windows knows.** The sidebar follows Claude Code and Codex. Other agents run, but show no status. As on the Mac, ATC starts Codex with `--dangerously-bypass-hook-trust`, so hooks of your own run without Codex asking about them first.
 - **Images on Windows.** `Ctrl+V` pastes a copied image, or an image file copied in Explorer, as a file path, which Claude Code attaches.
 
 ## Settings
@@ -196,7 +198,7 @@ The sidebar lists every workspace with its terminals, what each agent is doing, 
 
 The `cmux` in those paths is where the app looks, so it stays.
 
-On Windows, `Ctrl+,` opens Settings: which shell new terminals run, whether Claude chats resume after a restart, whether ATC asks before it quits, where web links open, the text box, and the keyboard shortcuts. Unless you choose a shell, tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell.
+On Windows, `Ctrl+,` opens Settings: which shell new terminals run, whether chats resume after a restart, whether ATC asks before it quits, where web links open, the text box, and the keyboard shortcuts. Unless you choose a shell, tabs use PowerShell 7 when it is installed, otherwise Windows PowerShell.
 
 ## Development
 

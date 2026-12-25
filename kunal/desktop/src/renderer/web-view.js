@@ -26,7 +26,7 @@ function remember(url, title) {
 }
 
 /** `rect` without what `covers` take, as separate rectangles. */
-export function uncovered(rect, covers) {
+function uncovered(rect, covers) {
   let parts = [rect];
   for (const c of covers) {
     parts = parts.flatMap((p) => {
@@ -66,6 +66,7 @@ export function createWebView(tab, { changed, entered, opened, commandKeys }) {
   slot.append(note);
   let ready = false;
   let shown = false;
+  let uncovering = false;
   let count = null;
   let finding = '';
 
@@ -147,7 +148,8 @@ export function createWebView(tab, { changed, entered, opened, commandKeys }) {
     opened,
     place() {
       const visible = shown && element.isConnected && note.hidden;
-      page.style.visibility = visible ? 'visible' : 'hidden';
+      page.style.visibility = visible || uncovering ? 'visible' : 'hidden';
+      if (shown) Object.assign(page.style, { opacity: '', pointerEvents: '' });
       if (!visible) return;
       const box = slot.getBoundingClientRect();
       const scale = slot.offsetWidth ? box.width / slot.offsetWidth : 1;
@@ -165,13 +167,25 @@ export function createWebView(tab, { changed, entered, opened, commandKeys }) {
       const at = (x, y) => `${(x - box.left) / scale} ${(y - box.top) / scale}`;
       page.style.clipPath = `path("${parts.map((p) => `M${at(p.left, p.top)}L${at(p.right, p.top)}L${at(p.right, p.bottom)}L${at(p.left, p.bottom)}Z`).join('') || 'M0 0Z'}")`;
     },
+    /** Opens the page, on screen or not. */
+    start() {
+      if (page.isConnected) return;
+      page.src = tab.web.url;
+      Object.assign(page.style, { width: '1024px', height: '768px', visibility: 'hidden' });
+      layer.append(page);
+      watcher.observe(slot);
+    },
+    /** Has the page drawn while it is out of sight, to take its picture. */
+    uncover(on) { uncovering = on; if (!shown) Object.assign(page.style, { visibility: on ? 'visible' : 'hidden', opacity: on ? '0' : '', pointerEvents: on ? 'none' : '' }); },
+    /** What the page is known by outside this window, once it is there. */
+    async pageId() {
+      view.start();
+      if (!ready) await new Promise((done, failed) => { page.addEventListener('dom-ready', done, { once: true }); setTimeout(() => failed(new Error('The page did not open.')), 15000); });
+      return page.getWebContentsId();
+    },
     show() {
       shown = true;
-      if (!page.isConnected) {
-        page.src = tab.web.url;
-        layer.append(page);
-        watcher.observe(slot);
-      }
+      view.start();
       view.place();
     },
     hide() { shown = false; view.place(); },
