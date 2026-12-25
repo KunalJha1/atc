@@ -145,7 +145,9 @@ console.log(JSON.stringify(told));
 fs.writeFileSync(${JSON.stringify(path.join(root, 'named.json'))}, JSON.stringify({ args, asked: fs.readFileSync(file, 'utf8'), key: process.env.ATC_KEY || '' })); console.log('\\n"Parser Repair"');`);
     fs.writeFileSync(path.join(bin, isWin ? 'omp.cmd' : 'omp'), isWin ? '@node "%~dp0omp.mjs" %*\r\n' : `#!/bin/sh\nexec node "${bin}/omp.mjs" "$@"\n`, { mode: 0o755 });
     const putBack = await onPath(bin);
-    const made = await json('--id-format', 'both', 'workspace', 'create', '--cwd', project);
+    fs.writeFileSync(path.join(bin, 'hold.mjs'), "console.log('omp-' + 'runs'); process.stdin.resume();");
+    const made = await json('--id-format', 'both', 'workspace', 'create', '--cwd', project, '--command', `node "${path.join(bin, 'hold.mjs')}"`);
+    await until('the agent', async () => (await cmux('read-screen', '--surface', made.surface_ref)).includes('omp-runs'));
     const nameOf = async () => (await json('--id-format', 'both', 'workspace', 'list')).workspaces.find((each) => each.id === made.workspace_id).title;
     const turn = async (id, prompt) => {
       await tell('omp', 'prompt', made.surface_id, { session_id: id, prompt });
