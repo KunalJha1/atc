@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 import { readPatch, sideBySide } from './patch.js';
 
 const { host } = window;
-const SOURCES = [['unstaged', 'Unstaged changes'], ['staged', 'Staged changes'], ['branch', 'All changes on this branch']];
+const SOURCES = [['unstaged', 'Unstaged changes'], ['staged', 'Staged changes'], ['branch', 'All changes on this branch'], ['turn', 'Last turn of the agent']];
 // A file with more changed lines than this is drawn when asked for.
 const LARGE = 1500;
 
@@ -144,7 +144,7 @@ export function createDiffView(tab, { openFile, send, changed }) {
   const draw = () => {
     soon.disconnect();
     files = readPatch(patch).map((file) => ({ ...file, mark: markOf(file) }));
-    if (!files.length) return message(tab.diff.source === 'staged' ? 'Nothing is staged.' : 'Nothing has changed.');
+    if (!files.length) return message(tab.diff.source === 'staged' ? 'Nothing is staged.' : tab.diff.source === 'turn' ? 'Nothing has changed since an agent here last began a turn.' : 'Nothing has changed.');
     const top = body.scrollTop;
     body.replaceChildren(...files.map(drawFile));
     list.replaceChildren(...files.map((file) => file.row));
@@ -153,7 +153,7 @@ export function createDiffView(tab, { openFile, send, changed }) {
     drawTotals();
   };
   const load = () => {
-    loading ??= host.gitDiff(tab.diff.cwd, tab.diff.source || 'unstaged').then((result) => {
+    loading ??= host.gitDiff(tab.diff.cwd, tab.diff.source || 'unstaged', tab.diff.terminal).then((result) => {
       root = result.root || '';
       if (result.error) { patch = null; return message(result.error); }
       if (result.patch === patch) return;

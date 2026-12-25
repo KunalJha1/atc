@@ -26,13 +26,27 @@ export function setStatus(workspace, set, states) {
 export const nextStatus = (status) => STATUSES[(STATUSES.findIndex(([id]) => id === status) + 1) % STATUSES.length][0];
 
 const tidy = (text) => text.trim().slice(0, MAX_TEXT);
+let whenDone = () => {};
+/** Calls `callback` with a workspace when the last open item on its list is done. */
+export const onChecklistDone = (callback) => { whenDone = callback; };
+const allDone = (items) => items.length > 0 && items.every((item) => item.state === 'completed');
+/** Every change to a list goes through here. */
+export function setItems(workspace, items) {
+  const before = allDone(todoOf(workspace).items);
+  const kept = items.slice(0, MAX_ITEMS).filter((item) => tidy(item.text)).map((item) => ({ ...item, id: item.id || crypto.randomUUID(), text: tidy(item.text) }));
+  workspace.todo = { ...todoOf(workspace), items: [...kept.filter((item) => item.state !== 'completed'), ...kept.filter((item) => item.state === 'completed')] };
+  if (!before && allDone(workspace.todo.items)) whenDone(workspace);
+}
+export const removeItem = (workspace, id) => setItems(workspace, todoOf(workspace).items.filter((item) => item.id !== id));
+export const editItem = (workspace, id, values) => setItems(workspace, todoOf(workspace).items.map((item) => (item.id === id ? { ...item, ...values } : item)));
+/** Adds an item and gives it back, or null when it is empty or the list is full. */
 export function addItem(workspace, text) {
   const todo = todoOf(workspace);
-  if (!tidy(text) || todo.items.length >= MAX_ITEMS) return false;
+  if (!tidy(text) || todo.items.length >= MAX_ITEMS) return null;
   const at = todo.items.findIndex((item) => item.state === 'completed');
   const item = { id: crypto.randomUUID(), text: tidy(text), state: 'pending' };
-  workspace.todo = { ...todo, items: todo.items.toSpliced(at < 0 ? todo.items.length : at, 0, item) };
-  return true;
+  setItems(workspace, todo.items.toSpliced(at < 0 ? todo.items.length : at, 0, item));
+  return item;
 }
 /** Marks an item done or not; done ones go last. */
 export function setItem(workspace, id, state) {
@@ -43,7 +57,7 @@ export function setItem(workspace, id, state) {
   const changed = (todo.items.find((item) => item.id === id).state === 'completed') !== (state === 'completed');
   const [open, done] = [others.filter((item) => item.state !== 'completed'), others.filter((item) => item.state === 'completed')];
   if (changed) (state === 'completed' ? done : open).push(moved);
-  workspace.todo = { ...todo, items: changed ? [...open, ...done] : items };
+  setItems(workspace, changed ? [...open, ...done] : items);
 }
 export function moveItem(workspace, id, step) {
   const items = [...todoOf(workspace).items];
@@ -51,7 +65,7 @@ export function moveItem(workspace, id, step) {
   const other = items[at + step];
   if (!other || (other.state === 'completed') !== (items[at].state === 'completed')) return;
   [items[at], items[at + step]] = [other, items[at]];
-  workspace.todo = { ...todoOf(workspace), items };
+  setItems(workspace, items);
 }
 
 /** The line under a workspace: how far its list is, and what comes next. Null without a list. */
@@ -71,8 +85,8 @@ export function openChecklist(workspace, anchor, { changed, closed }) {
   let chosen = null;
   const change = () => { draw(); changed(); };
   const toggle = (item) => { setItem(workspace, item.id, item.state === 'completed' ? 'pending' : 'completed'); change(); };
-  const set = (item, values) => { workspace.todo = { ...todoOf(workspace), items: todoOf(workspace).items.map((each) => (each.id === item.id ? { ...each, ...values } : each)) }; change(); };
-  const remove = (item) => { workspace.todo = { ...todoOf(workspace), items: todoOf(workspace).items.filter((each) => each.id !== item.id) }; change(); };
+  const set = (item, values) => { editItem(workspace, item.id, values); change(); };
+  const remove = (item) => { removeItem(workspace, item.id); change(); };
   const small = (name, label, onclick) => { const button = el('button', { className: 'small', title: label, ariaLabel: label, onclick }, icon(name)); return button; };
   function draw() {
     const { items } = todoOf(workspace);

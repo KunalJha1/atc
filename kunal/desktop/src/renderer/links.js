@@ -8,7 +8,7 @@ const PATH = new RegExp(
 );
 
 /** Markdown paths in a line of text, as `{ text, index }`. */
-export function findMarkdownPaths(line) {
+function findMarkdownPaths(line) {
   return [...line.matchAll(PATH)].map((m) => ({ text: m[0], index: m.index }));
 }
 

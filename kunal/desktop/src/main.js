@@ -5,10 +5,15 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { fileURLToPath } = require('node:url');
 const { listAgents, readAgent } = require('./agents');
+const { listCodex, report: reportCodex } = require('./codex');
 const { listChats } = require('./chats');
+const { createCommands } = require('./commands');
+const control = require('./control');
 const folder = require('./folder');
 const git = require('./git');
+const requests = require('./requests');
 const terminals = require('./terminals');
+const turns = require('./turns');
 const { PARTITION, hostPages } = require('./web');
 
 const isMac = process.platform === 'darwin';
@@ -148,7 +153,16 @@ ipcMain.handle('term:cwd', async (_event, id) => {
   addRecent(cwd);
   return cwd;
 });
-ipcMain.handle('agents:list', (_event, titles) => listAgents(terminals.shells, titles));
+const working = new Map(); // terminal id -> when its agent was first seen at work, or its prompt came
+ipcMain.handle('agents:list', async (_event, titles) => {
+  const agents = { ...await listCodex((id) => Boolean(terminals.get(id))), ...await listAgents(terminals.shells, titles) };
+  for (const [id, { status, cwd }] of Object.entries(agents)) {
+    if (status === 'idle') { if (Date.now() - (working.get(id) || 0) > 5000) working.delete(id); continue; }
+    // Claude says so itself where the app starts it; elsewhere this is how a turn shows.
+    if (!working.has(id) && cwd) { working.set(id, Date.now()); turns.begin(id, cwd); }
+  }
+  return agents;
+});
 ipcMain.handle('agents:read', (_event, file, version) => readAgent(file, version));
 ipcMain.handle('chats:list', listChats);
 
@@ -225,7 +239,7 @@ ipcMain.handle('file:pick', async (event) => {
   return result.canceled ? [] : result.filePaths;
 });
 ipcMain.handle('git:status', (_event, dir) => git.status(dir));
-ipcMain.handle('git:diff', (_event, dir, source) => git.diff(dir, source));
+ipcMain.handle('git:diff', (_event, dir, source, terminal) => git.diff(dir, source, (root, options) => turns.diff(root, terminal, options)));
 // The keys that stay the app's while a web page has the keyboard.
 ipcMain.on('web:keys', (event, keys) => { from(event).webKeys = new Set(keys); });
 
@@ -381,6 +395,44 @@ ipcMain.on('notify', (event, { title, body, id }) => {
   notification.show();
 });
 
+// ---------- the cmux command, and Claude's hooks ----------
+
+const asked = new Map(); // number -> { resolve, reject, timer }
+let asking = 0;
+/** Has a window do something for a command. */
+function ask(id, method, params) {
+  const { win } = windows.get(id) || {};
+  if (!win || win.isDestroyed()) return Promise.reject(new Error('That window is closed.'));
+  return new Promise((resolve, reject) => {
+    const number = ++asking;
+    asked.set(number, { resolve, reject, timer: setTimeout(() => { asked.delete(number); reject(new Error('The window did not answer.')); }, 20000) });
+    win.webContents.send('control:ask', number, method, params);
+  });
+}
+ipcMain.on('control:answer', (_event, number, { value, error }) => {
+  const { resolve, reject, timer } = asked.get(number) || {};
+  if (!timer) return;
+  clearTimeout(timer);
+  asked.delete(number);
+  if (error) reject(new Error(error)); else resolve(value);
+});
+const command = createCommands({ ask, version: app.getVersion(),
+  windows: () => { const front = lastFocused(); return [...windows.values()].filter((own) => own.started).map((own) => ({ id: own.id, focused: own === front })); },
+  openPath: (file) => (isWin && file.startsWith('\\\\') ? 'none' : isDirectory(file) ? 'folder' : fs.existsSync(file) ? 'file' : 'none') });
+function hook(name, surface, input, response) {
+  if (name === 'permission' && owners.has(surface)) return requests.add(surface, input, response);
+  response.end('{}');
+  if (name === 'codex') {
+    if (!terminals.get(surface) || !input.input || !reportCodex(input.event, surface, input.input) || input.event !== 'prompt') return;
+    [name, input] = ['prompt', input.input];
+  }
+  if (name !== 'prompt' || !terminals.get(surface) || !input.cwd) return;
+  working.set(surface, Date.now());
+  turns.begin(surface, input.cwd);
+}
+requests.onChange(() => { for (const own of windows.values()) if (!own.win.isDestroyed()) own.win.webContents.send('requests:changed', requests.list().filter(({ surface }) => owners.get(surface) === own)); });
+ipcMain.on('requests:answer', (_event, id, answer) => requests.answer(id, answer));
+
 // ---------- windows ----------
 
 /** Closes every window, asking once. All of them come back at the next start. */
@@ -533,8 +585,11 @@ app.on('second-instance', () => {
   if (win.isMinimized()) win.restore();
   win.focus();
 });
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   loadState();
+  turns.open(path.join(app.getPath('userData'), 'turns'));
+  // Without it terminals still work, only `cmux` in them does not.
+  await control.start(app.getPath('userData'), { command, hook }).catch((error) => console.error('Could not start the cmux command:', error.message));
   for (const saved of state.windows.length ? [...state.windows] : [undefined]) createWindow(saved);
 });
 app.on('before-quit', (event) => {
@@ -546,6 +601,7 @@ app.on('window-all-closed', () => app.quit());
 // On Windows the process now and then hangs as it ends, after a terminal was
 // closed, and stays behind unseen. So once all is saved, it ends itself.
 app.on('will-quit', async (event) => {
+  requests.closeAll();
   terminals.killAll();
   if (!isWin || !app.isReady()) return;
   event.preventDefault();

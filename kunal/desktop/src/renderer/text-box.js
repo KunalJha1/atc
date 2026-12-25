@@ -16,7 +16,7 @@ export const ACTIONS = [
 ];
 
 /** `text` as one argument for `shell`, a program's name. */
-export function quoteFor(shell, text) {
+function quoteFor(shell, text) {
   if (/^cmd(\.exe)?$/i.test(shell)) return `"${text.replace(/\s*\n\s*/g, ' ').replaceAll('"', '""')}"`;
   if (/^pwsh(\.exe)?$/i.test(shell)) return `'${text.replaceAll("'", "''")}'`;
   // Windows PowerShell drops the quotes inside an argument unless they are escaped.
@@ -25,7 +25,7 @@ export function quoteFor(shell, text) {
 }
 
 /** The part of a file name being typed after an @, or null. */
-export const mentionAt = (text, caret) => /(?:^|\s)@([^\s@]*)$/.exec(text.slice(0, caret))?.[1] ?? null;
+const mentionAt = (text, caret) => /(?:^|\s)@([^\s@]*)$/.exec(text.slice(0, caret))?.[1] ?? null;
 
 /**
  * `app` gives: hasAgent(), action() and setAction(id), send(text), shell(), folder(), menu(items), closed().

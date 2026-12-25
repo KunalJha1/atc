@@ -2,6 +2,7 @@
 // chats, what the agents are waiting for, and a dock for terminals and pages.
 import { el, keyName, patch, tool } from './dom.js';
 import { icon } from './icons.js';
+import { drawRequests } from './requests.js';
 
 const { host } = window;
 export const MODES = [['files', 'Files', 'files'], ['find', 'Find', 'find'], ['vault', 'Vault', 'vault'], ['feed', 'Feed', 'feed'], ['dock', 'Dock', 'dock']];
@@ -177,16 +178,20 @@ export function createRightSidebar(app) {
 
   // ---------- feed ----------
 
-  const feed = el('div', { className: 'feed' });
+  const asked = el('div', { className: 'requests' });
+  const feedList = el('div');
+  const feed = el('div', { className: 'feed' }, asked, feedList);
+  let requests = [];
   const drawFeed = () => {
     const rows = app.feed().map(({ state, label, title, detail, run }) => {
       const item = row(`feed-item ${state}`, title, null, el('span', { className: 'feed-state', textContent: label }), el('b', { textContent: title }), el('small', { textContent: detail }));
       item.run = run;
       return item;
     });
-    patch(feed, rows.length ? rows : [el('p', { textContent: 'No agents are running and nothing is waiting for you.' })]);
+    drawRequests(asked, requests, { about: app.asker, open: ({ surface }) => app.goTo(surface) });
+    patch(feedList, rows.length ? rows : [el('p', { textContent: 'No agents are running and nothing is waiting for you.' })]);
     // Rows that stayed keep going to the right place.
-    [...feed.children].forEach((item, i) => { item.run = rows[i]?.run; });
+    [...feedList.children].forEach((item, i) => { item.run = rows[i]?.run; });
   };
   feed.addEventListener('click', (event) => event.target.closest('.feed-item')?.run());
 
@@ -198,6 +203,7 @@ export function createRightSidebar(app) {
       const button = tool(image, label, () => sidebar.show(id));
       button.classList.toggle('on', id === mode);
       button.ariaPressed = String(id === mode);
+      if (id === 'feed' && requests.length) button.append(el('i', { className: 'count', textContent: requests.length }));
       return button;
     }), el('span', { className: 'space' }), tool('close', `Hide the right sidebar (${keyName(app.toggleKeys())})`, () => sidebar.toggle()));
   };
@@ -245,6 +251,8 @@ export function createRightSidebar(app) {
       if (mode === 'vault') drawChats();
       if (mode === 'find' && query.value && app.folder() !== foundIn) find();
     },
+    /** What Claude asks permission for changed. */
+    asked(list) { requests = list; drawBar(); sidebar.feedChanged(); },
     /** Something an agent does changed. */
     feedChanged() { if (isOpen() && mode === 'feed') drawFeed(); },
   };

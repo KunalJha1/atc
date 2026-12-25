@@ -9,7 +9,8 @@ import '@xterm/xterm/css/xterm.css';
 import './style.css';
 import { createAgentView } from './agent-view.js';
 import { canvasOf, drawCanvas, scaleMouse, toggleCanvas } from './canvas.js';
-import { nextStatus, openChecklist, setStatus, STATUSES, statusOf, summaryOf, todoOf } from './checklist.js';
+import { nextStatus, onChecklistDone, openChecklist, setStatus, STATUSES, statusOf, summaryOf, todoOf } from './checklist.js';
+import { answerCommands } from './control.js';
 import { startCopyMode } from './copy-mode.js';
 import { createDiffView } from './diff-view.js';
 import { el, isMac, keyName, patch, tool as toolButton } from './dom.js';
@@ -127,9 +128,11 @@ async function startShell(tab, term) {
   const { run } = tab;
   delete tab.run;
   const chat = settings.resumeChats && /^[\w-]+$/.test(tab.chat?.id || '') ? tab.chat : null;
-  await host.createTerminal({ id: tab.id, cwd: chat?.cwd || tab.cwd, cols: term.cols, rows: term.rows,
-    run: run || (chat && `claude --resume ${chat.id}`) });
+  await host.createTerminal({ id: tab.id, workspace: locate(tab.id)?.workspace.id, cwd: chat?.cwd || tab.cwd, cols: term.cols, rows: term.rows,
+    run: run || (chat && resumeCommand(chat)) });
 }
+/** What goes on with a chat, or with a copy of it. */
+const resumeCommand = ({ id, agent }, copy) => (agent === 'Codex' ? `codex ${copy ? 'fork' : 'resume'} ${id}` : `claude --resume ${id}${copy ? ' --fork-session' : ''}`);
 
 /** A workspace can make its terminals' text larger or smaller than the rest. */
 const fontOf = (tab) => Math.max(6, BASE_FONT + zoom + (locate(tab.id)?.workspace.textSize || 0));
@@ -232,14 +235,18 @@ function createTerminalView(tab) {
     term.resize(cols, rows);
     term.write(screen, () => host.attach(tab.id));
   };
+  /** Starts the shell, once; a command can want it before the tab is ever seen. */
+  view.start = () => {
+    if (view.started) return view.starting;
+    view.started = Date.now();
+    view.starting = startShell(tab, term)
+      .catch((error) => { view.ended = true; term.writeln(`Could not start the shell: ${error.message}`); });
+    return view.starting;
+  };
   view.show = () => {
     if (!term.element) { term.open(holder); scaleMouse(term); term.textarea.addEventListener('focus', () => { view.inBox = false; }); }
-    if (!view.started) {
-      view.started = Date.now();
-      view.fit();
-      startShell(tab, term)
-        .catch((error) => { view.ended = true; term.writeln(`Could not start the shell: ${error.message}`); });
-    }
+    view.fit();
+    view.start();
     // Browsers cap live WebGL contexts, so only visible terminals hold one.
     if (!view.webgl) {
       try {
@@ -318,6 +325,7 @@ async function openLink(href, from, tabId = from.terminal) {
 }
 
 const MARKDOWN = /\.(md|markdown|mdx|mkd)$/i;
+const newFileTab = (file) => ({ id: uid(), file, title: baseName(file) });
 /** Opens a file in a tab, at `line` if given. */
 function openFile(file, line) {
   openMarkdown(file, activeTab(focusedPane()).id);
@@ -327,7 +335,7 @@ function openMarkdown(file, fromTab) {
   const pane = locate(fromTab)?.pane || focusedPane();
   const open = pane.tabs.find((t) => t.file === file);
   if (open) return activate(open.id);
-  const tab = { id: uid(), file, title: baseName(file) };
+  const tab = newFileTab(file);
   pane.tabs.splice(pane.tabs.findIndex((t) => t.id === fromTab) + 1, 0, tab);
   activate(tab.id);
 }
@@ -602,7 +610,7 @@ function forkChat(tabId, where) {
   const found = locate(tabId);
   const chat = found?.tab.chat;
   if (!chat || !/^[\w-]+$/.test(chat.id)) return;
-  const added = { ...newTerminalTab(chat.cwd || found.tab.cwd), run: `claude --resume ${chat.id} --fork-session` };
+  const added = { ...newTerminalTab(chat.cwd || found.tab.cwd), run: resumeCommand(chat, true) };
   if (where === 'tab') return openTabBeside(tabId, added);
   if (where === 'workspace') {
     const workspace = addWorkspace(added.cwd || found.workspace.folder);
@@ -917,7 +925,7 @@ function taskOf(tab, agent) {
   if (tab.name) return tab.name;
   const title = cleanTitle(tab.title);
   const generic = !title || shellTitle.test(title) || /^(claude( code)?|codex|terminal|zsh|bash|fish|pwsh|powershell)$/i.test(title) || /^[~/…]/.test(title);
-  return generic ? agent.name || 'Claude' : title;
+  return generic ? agent.name || agent.agent || 'Claude' : title;
 }
 const isViewer = (tab) => Boolean(tab.subagent);
 
@@ -1433,7 +1441,7 @@ function closeWorkspace(workspace) {
   for (const tab of tabsOf(workspace)) closeTab(tab.id, { keepWorkspace: false });
 }
 
-// Claude's status files are read once a second; the list redraws only when
+// The chats' status files are read once a second; the list redraws only when
 // something it shows has changed.
 let agentsKey = '';
 async function refreshAgents() {
@@ -1453,7 +1461,7 @@ async function refreshAgents() {
     if (!tab || !view?.started || (!next.has(id) && !view.hadChat && Date.now() - view.started < 60000)) continue;
     const agent = next.get(id);
     if (agent) view.hadChat = true;
-    const chat = agent?.sessionId ? { id: agent.sessionId, cwd: agent.cwd } : undefined;
+    const chat = agent?.sessionId ? { id: agent.sessionId, cwd: agent.cwd, ...(agent.agent && { agent: agent.agent }) } : undefined;
     if (chat?.id !== tab.chat?.id) { tab.chat = chat; changed = true; }
   }
   if (changed) save();
@@ -1754,7 +1762,7 @@ host.onClosing(async (why) => {
   if (asking) return;
   asking = true;
   const yes = why === 'rest' || (why === 'quit' && !settings.confirmQuit) || await host.confirm(why === 'quit'
-    ? { message: 'Quit ATC?', detail: 'This will close all workspaces and what runs in them. Claude chats resume when you open ATC again.', ok: 'Quit' }
+    ? { message: 'Quit ATC?', detail: 'This will close all workspaces and what runs in them. Claude and Codex chats resume when you open ATC again.', ok: 'Quit' }
     : { message: 'Close window?', detail: 'This will close its workspaces and what runs in them.', ok: 'Close' });
   asking = false;
   if (!yes) return;
@@ -2058,7 +2066,6 @@ const chatTab = (chat) => places().flatMap(tabsOf).find((tab) => tab.chat?.id ==
 function openChat(chat) {
   const open = chatTab(chat);
   if (open) return activate(open.id);
-  const run = chat.agent === 'Codex' ? `codex resume ${chat.id}` : `claude --resume ${chat.id}`;
   const slashes = (path) => path.replaceAll('\\', '/').toLowerCase();
   const inside = (w) => slashes(chat.cwd) === slashes(w.folder) || slashes(chat.cwd).startsWith(`${slashes(w.folder)}/`);
   if (!inside(current)) {
@@ -2066,7 +2073,7 @@ function openChat(chat) {
     if (w) selectWorkspace(w);
   }
   inDock = false;
-  openTabBeside(activeTab(focusedPane()).id, { ...newTerminalTab(chat.cwd), run });
+  openTabBeside(activeTab(focusedPane()).id, { ...newTerminalTab(chat.cwd), run: resumeCommand(chat) });
 }
 /** Puts a file's path at the prompt of the focused terminal, or the last one used. */
 function insertPath(path) {
@@ -2080,6 +2087,7 @@ function insertPath(path) {
 const TOGGLE_RIGHT = 'Mod+Alt+E';
 const right = createRightSidebar({
   folder: () => current.folder, openFile: (path, line) => { inDock = false; openFile(path, line); }, menu, insertPath, openChat, isOpen: (chat) => Boolean(chatTab(chat)), feed: feedItems, drawDock,
+  asker: ({ surface }) => { const found = locate(surface); return found && `${found.workspace.name} · ${agents.has(surface) ? taskOf(found.tab, agents.get(surface)) : titleOf(found.tab)}`; }, goTo: (id) => activate(id),
   toggleKeys: () => keys().shown(TOGGLE_RIGHT), leave: () => { inDock = false; refocus(); }, changed: () => render(),
   focusDock: () => { if (dock.root) focusPane(dock.pane); },
 });
@@ -2412,6 +2420,15 @@ host.onExit((id) => {
 host.onWebKey((input) => document.body.dispatchEvent(new KeyboardEvent('keydown', { ...input, bubbles: true, cancelable: true })));
 host.onMarkdownChanged((id) => views.get(id)?.load());
 host.onFocusTab(activate);
+host.onRequests((list) => right.asked(list));
+onChecklistDone((w) => attention(activeTab(panesOf(w.root).find((pane) => pane.id === w.pane) || panesOf(w.root)[0]).id, 'Every checklist item is done.'));
+answerCommands({
+  locate, panesOf, places, tabsOf, statesOf, titleOf, viewOf, splitPane, closeTab, moveTab, attention, addWorkspace, selectWorkspace, newWebTab, newTerminalTab, newFileTab, showChecklist, render,
+  current: () => current, goTo: activate, fail: (message) => { throw new Error(message); },
+  closeWorkspace: (w) => closeWorkspace(w), changed: () => { drawWorkspaces(); save(); },
+  focused: () => ({ workspace: current, pane: current.pane, tab: activeTab(focusedPane()).id, inDock }),
+  restore(before) { if (workspaces.includes(before.workspace)) { current = before.workspace; if (panesOf(current.root).some((pane) => pane.id === before.pane)) current.pane = before.pane; } inDock = before.inDock && Boolean(dock.root); },
+});
 if (platform !== 'win32') {
   setInterval(async () => {
     const tab = activeTab(focusedPane());

@@ -1,9 +1,9 @@
 // Where panes sit on a canvas: placing, snapping and lining them up, by the
 // same rules as the Mac app (Packages/macOS/CmuxCanvas). A frame is { x, y, w, h }.
 
-export const GAP = 16;
+const GAP = 16;
 const SNAP = 8;
-export const MIN = { w: 200, h: 120 };
+const MIN = { w: 200, h: 120 };
 export const USUAL = { w: 640, h: 420 };
 
 const right = (f) => f.x + f.w;

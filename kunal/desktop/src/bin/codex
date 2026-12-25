@@ -1,0 +1,16 @@
+#!/bin/sh
+# Starts Codex with the app's hooks (src/codex.js), so the sidebar shows what it does.
+IFS=:
+for dir in $PATH; do
+  [ -x "$dir/codex" ] && [ ! -d "$dir/codex" ] && ! [ "$dir/codex" -ef "$0" ] && real="$dir/codex" && break
+done
+unset IFS
+[ -n "$real" ] || { echo "codex is not installed, or not on the path." >&2; exit 127; }
+case "$1" in
+  agents|exec|e|review|login|logout|mcp|plugin|mcp-server|app-server|remote-control|app|completion|update|doctor|sandbox|debug|apply|a|queue|archive|delete|migrate-rollouts|unarchive|cloud|exec-server|features|help|--help|-h|--version|-V) exec "$real" "$@" ;;
+esac
+[ -n "$ATC_URL" ] && "$real" --help 2>/dev/null | grep -q bypass-hook-trust || exec "$real" "$@"
+"$real" --enable hooks --dangerously-bypass-hook-trust -c "hooks.SessionStart=[{hooks=[{type='command',command='cmux hooks codex start',timeout=10}]}]" -c "hooks.UserPromptSubmit=[{hooks=[{type='command',command='cmux hooks codex prompt',timeout=10}]}]" -c "hooks.PermissionRequest=[{hooks=[{type='command',command='cmux hooks codex permission',timeout=10}]}]" -c "hooks.Stop=[{hooks=[{type='command',command='cmux hooks codex stop',timeout=10}]}]" "$@"
+code=$?
+"$(dirname "$0")/cmux" hooks codex end </dev/null
+exit $code

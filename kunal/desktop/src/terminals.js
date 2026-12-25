@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const pty = require('node-pty');
+const control = require('./control');
+const codex = require('./codex');
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
@@ -23,12 +25,37 @@ function onPath(command) {
 }
 
 // Reports the folder after every prompt, so relative paths and recents work.
+const quoted = (list) => list.map((text) => `"${text}"`).join(', ');
+const [CODEX_ARGS, OTHER_CODEX] = [quoted(codex.ARGS), quoted(codex.OTHER)];
 const POWERSHELL_INIT = [
   '$global:__kunalPrompt = $function:prompt',
   'function global:prompt {',
   '  $out = & $global:__kunalPrompt',
   '  if ($PWD.Provider.Name -eq "FileSystem") { $out = "$([char]27)]9;9;$($PWD.ProviderPath)$([char]7)$out" }',
   '  $out',
+  '}',
+  // `claude` tells the app what it asks permission for, and when a turn begins.
+  'if ($env:ATC_HOOKS -and -not (Get-Command claude -CommandType Function,Alias -ErrorAction Ignore)) {',
+  '  function global:claude {',
+  '    $real = Get-Command claude -CommandType Application,ExternalScript -ErrorAction Ignore | Select-Object -First 1',
+  '    if (-not $real) { Write-Error "claude is not installed, or not on the path."; return }',
+  '    $own = if ($args -match "^--settings(=|$)") { @() } else { @("--settings", $env:ATC_HOOKS) }',
+  '    if ($MyInvocation.ExpectingInput) { $input | & $real @own @args } else { & $real @own @args }',
+  '  }',
+  '}',
+  // `codex` tells the app which terminal it runs in, and what it is doing.
+  'if ($env:ATC_URL -and -not (Get-Command codex -CommandType Function,Alias -ErrorAction Ignore)) {',
+  '  function global:codex {',
+  '    $real = Get-Command codex -CommandType Application,ExternalScript -ErrorAction Ignore | Select-Object -First 1',
+  '    if (-not $real) { Write-Error "codex is not installed, or not on the path."; return }',
+  '    $own = @()',
+  `    if (-not $args -or @(${OTHER_CODEX}) -notcontains $args[0]) {`,
+  '      if ($null -eq $global:__atcCodex) { $global:__atcCodex = (& $real --help 2>$null | Out-String) -match "bypass-hook-trust" }',
+  `      if ($global:__atcCodex) { $own = @(${CODEX_ARGS}) }`,
+  '    }',
+  '    try { if ($MyInvocation.ExpectingInput) { $input | & $real @own @args } else { & $real @own @args } }',
+  '    finally { if ($own) { $code = $LASTEXITCODE; $null | cmux hooks codex end; $global:LASTEXITCODE = $code } }',
+  '  }',
   '}',
 ].join('\n');
 
@@ -39,6 +66,8 @@ function shellCommand(custom) {
     const args = custom.args || [];
     // PowerShell as Settings names it reports its folder too.
     const plain = isWin && /^(pwsh|powershell)\.exe$/i.test(custom.file) && args.join() === '-NoLogo';
+    // As in PowerShell. The Command Prompt takes this as one piece of text.
+    if (isWin && /^cmd\.exe$/i.test(custom.file) && !args.length) return { file: custom.file, args: `/k doskey claude=claude --settings "${control.hooksFile()}" $* & doskey codex=atc-codex $*` };
     return { file: custom.file, args: plain ? reporting : args };
   }
   if (isWin) {
@@ -57,12 +86,13 @@ function knownShells() {
 }
 
 /** Starts a shell in `cwd`; `run` is a command to type once it is ready. */
-function create({ id, cwd, cols, rows, run }, { shell, send }) {
+function create({ id, workspace, cwd, cols, rows, run }, { shell, send }) {
   if (terminals.has(id)) return;
   const dir = cwd && isDirectory(cwd) ? cwd : os.homedir();
   const { file, args } = shellCommand(shell);
   const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'ATC' };
   delete env.ELECTRON_RUN_AS_NODE;
+  control.addTo(env, id, workspace);
   const proc = pty.spawn(file, args, { name: 'xterm-256color', cols, rows, cwd: dir, env });
   const terminal = { proc, cwd: dir, shell: path.basename(file), waiting: [], timer: null, sentAt: 0, behind: 0, paused: false };
   terminals.set(id, terminal);

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import { testCommands } from './commands.mjs';
 import { testPanels } from './panels.mjs';
 
 const isMac = process.platform === 'darwin';
@@ -1024,7 +1025,7 @@ try {
       fs.writeFileSync(path.join(bin, '.zshrc'), `PATH="${bin}:$PATH"\n`);
     }
     await launch();
-    await until('the chat to be resumed', async () => (await screen()).includes('resumed: --resume chat-2'));
+    await until('the chat to be resumed', async () => /resumed: (--settings .*claude-hooks\.json"? )?--resume chat-2/.test((await screen()).replace(/\s*\n/g, '')));
     assert.match(await screen(), /later-pid=\d+=/, 'the terminal shows what it showed before');
     assert.equal(await page.locator('.workspace .dot').count(), 1, 'colors come back too');
     assert.equal(await page.locator('.workspace.active b').textContent(), 'my project');
@@ -1076,7 +1077,9 @@ try {
   await app.close();
   env.ATC_DATA = path.join(root, 'data 2');
   await launch();
-  await testPanels({ MOD, isWin, out, root, claude, step, until, type, screen, tabs, locateText, clickText, launch, get app() { return app; }, get page() { return page; } });
+  const tools = { MOD, isWin, out, root, claude, step, until, type, screen, tabs, locateText, clickText, launch, data: () => env.ATC_DATA, get app() { return app; }, get page() { return page; } };
+  await testPanels(tools);
+  await testCommands(tools);
   console.log('all passed');
 } finally {
   await app?.close().catch(() => {});
