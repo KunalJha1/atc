@@ -6,16 +6,30 @@ const args = process.argv.slice(2);
 const { ATC_URL, ATC_KEY, ATC_HOOKS, CMUX_SURFACE_ID: surface, CMUX_WORKSPACE_ID: workspace } = process.env;
 const fail = (message) => { process.stderr.write(`Error: ${message}\n`); process.exitCode = 1; };
 
+// Tools of Kiro that change something, as the Mac's CLI/FeedEventClassifier.swift lists them.
+const CHANGES = /^(bash|write|edit|multiedit|notebookedit|apply_patch|shell|execute_bash|fs_write|use_aws|aws|terminal|run_command|write_to_file|(multi_)?replace_file_content|manage_task|schedule|ask_permission|(invoke|define)_subagent|manage_subagents|generate_image)$/i;
+/** Tells the agent your answer: a refusal is what went wrong, and 2. Without an answer the agent asks for itself. */
+function decide(answer) {
+  const { allow, message } = JSON.parse(answer || '{}');
+  if (allow !== false) return process.stdout.write('{}\n');
+  process.stderr.write(`${message || 'The user denied permission in the ATC feed.'}\n`);
+  process.exitCode = 2;
+}
+
 /** An agent's hooks, which may never get in its way: nothing fails, and nothing is printed but the empty answer some want. */
 async function report(agent, event) {
-  if (agent !== 'codex') process.stdout.write('{}\n');
-  let input = '';
-  if (event !== 'end') for await (const part of process.stdin.setEncoding('utf8')) input += part;
+  if (agent !== 'codex' && event !== 'ask') process.stdout.write('{}\n');
+  let text = '';
+  if (event !== 'end') for await (const part of process.stdin.setEncoding('utf8')) text += part;
   if (!ATC_URL || !ATC_KEY) return;
-  const body = JSON.stringify({ event, input: JSON.parse(input || '{}') });
+  const input = JSON.parse(text || '{}');
+  // Only what can change something is worth a question.
+  const asks = event === 'ask' && CHANGES.test(input.tool_name || '');
+  if (event === 'ask' && !asks) { process.stdout.write('{}\n'); event = 'working'; }
+  const body = JSON.stringify({ event, input });
   await new Promise((done) => {
-    http.request(`${ATC_URL}/hook/${agent}`, { method: 'POST', timeout: surface ? 3000 : 15000, headers: { authorization: `Bearer ${ATC_KEY}`, 'x-surface': surface || '', 'x-pid': process.ppid, 'content-length': Buffer.byteLength(body) } },
-      (response) => response.resume().on('end', done)).on('timeout', function stop() { this.destroy(); }).on('error', done).end(body);
+    http.request(`${ATC_URL}/hook/${agent}`, { method: 'POST', timeout: asks ? 125000 : surface ? 3000 : 15000, headers: { authorization: `Bearer ${ATC_KEY}`, 'x-surface': surface || '', 'x-pid': process.ppid, 'content-length': Buffer.byteLength(body) } },
+      (response) => { let answer = ''; response.setEncoding('utf8').on('data', (part) => { answer += part; }).on('end', () => { if (asks) decide(answer); done(); }); }).on('timeout', function stop() { this.destroy(); }).on('error', done).end(body);
   });
 }
 

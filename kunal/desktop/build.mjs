@@ -17,6 +17,8 @@ await build({
 await cp('src/renderer/index.html', 'dist/index.html');
 // The Mac app's own Markdown parser, editor, code colors and charts, loaded when first needed.
 for (const file of ['marked.min.js', 'markdown-editor.min.js', 'highlight.min.js', 'vega.min.js', 'vega-lite.min.js', 'vega-embed.min.js']) await cp(`../../Resources/markdown-viewer/${file}`, `dist/${file}`);
+// What design mode runs in a page, the Mac app's own too.
+await cp('../../Packages/macOS/CmuxBrowser/Sources/CmuxBrowser/Resources/BrowserDesignModeRuntime.js', 'dist/design-mode.js');
 await cp('node_modules/@fontsource/jetbrains-mono/LICENSE', 'dist/JetBrainsMono-LICENSE.txt');
 
 // node-pty 1.1.0 ships its macOS helper without the execute bit.

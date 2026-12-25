@@ -23,6 +23,7 @@ import { createRightSidebar, MODES } from './right-sidebar.js';
 import AGENTS from '../bin/hook-agents.js';
 import { openSettings } from './settings.js';
 import { bindings, keysOf, nameOf } from './shortcuts.js';
+import { createSleeper } from './sleep.js';
 import { followTab } from './tab-drag.js';
 import { capture, rebuild } from './templates.js';
 import { plainLines, terminalSearch } from './terminal-search.js';
@@ -129,7 +130,8 @@ async function startShell(tab, term) {
   }
   const { run } = tab;
   delete tab.run;
-  const chat = settings.resumeChats && /^[\w-]+$/.test(tab.chat?.id || '') ? tab.chat : null;
+  const chat = (settings.resumeChats || tab.asleep) && /^[\w-]+$/.test(tab.chat?.id || '') ? tab.chat : null;
+  if (tab.asleep) { delete tab.asleep; drawChromeSoon(); setTimeout(() => { if (locate(tab.id) && !agents.has(tab.id)) attention(tab.id, 'The agent did not come back'); }, 90000); }
   await host.createTerminal({ id: tab.id, workspace: locate(tab.id)?.workspace.id, cwd: chat?.cwd || tab.cwd, cols: term.cols, rows: term.rows,
     run: run || (chat && resumeCommand(chat)) });
 }
@@ -219,6 +221,8 @@ function createTerminalView(tab) {
     drawChromeSoon();
   });
   term.onData((data) => {
+    // What the terminal itself answers or tells of the mouse is no text of yours.
+    if (!/^\x1b(\[(?!200~)|\]|P|O)/.test(data)) { view.at = Date.now(); view.draft = !/[\r\x03\x15]$/.test(data) && (view.draft || data !== '\x1b'); }
     if (view.ended) closeTab(tab.id);
     else {
       if (data.includes('\r')) {
@@ -302,7 +306,7 @@ function sendPrompt(tab, text) {
   view.busy = true;
   if (agents.has(tab.id)) lastPrompt = tab.id;
   // Agents take text and Enter in one piece as a pasted new line.
-  setTimeout(() => host.write(tab.id, '\r'), 120);
+  setTimeout(() => { host.write(tab.id, '\r'); view.draft = false; }, 120);
   return true;
 }
 const saveTextBoxAction = async (textBoxAction) => { settings = { ...settings, textBoxAction }; useSettings(await host.saveSettings({ textBoxAction })); };
@@ -376,6 +380,15 @@ function useProfile(tab, profile) {
 function splitWeb(direction) {
   const tab = newWebTab();
   addPane({ id: uid(), tabs: [tab], active: tab.id }, direction);
+}
+/** Has the page in front do something: `work` gets what shows it. */
+const onPage = (work) => () => { const view = views.get(activeTab(focusedPane()).id); if (view?.web) work(view); };
+/** React Grab in the page in front. From a terminal, in the only page beside it, and what you grab comes back here. */
+function toggleReactGrab() {
+  const tab = activeTab(focusedPane());
+  if (tab.web) return viewOf(tab).reactGrab();
+  const pages = panesOf(here().root).map(activeTab).filter((each) => each.web);
+  if (isTerminal(tab) && pages.length === 1) { activate(pages[0].id); viewOf(pages[0]).reactGrab(tab.id); }
 }
 /** The changes in the focused terminal's repository, or its workspace's. */
 function openDiff() {
@@ -921,6 +934,7 @@ const STATUS = {
   needs_input: { color: '#ff453a', label: 'Needs you' },
   working: { color: '#ff9f0a', label: 'Working' },
   idle: { color: '#32d74b', label: 'Done' },
+  asleep: { color: '#8e8e93', label: 'Asleep' },
 };
 const runningOf = (agent) => agent.children.filter((c) => c.running).length;
 // An agent whose subagents are still going is not done yet.
@@ -995,7 +1009,8 @@ function linesOf(w) {
     const rest = tabs.filter((tab) => !linked.includes(tab));
     tabs = [...rest.slice(0, at), ...linked, ...rest.slice(at)];
   }
-  const live = tabs.filter((tab) => agents.has(tab.id));
+  const agentIn = (tab) => agents.get(tab.id) || (tab.asleep && { ...tab.asleep, status: 'asleep', children: [] });
+  const live = tabs.filter(agentIn);
   // A lone shell says nothing the workspace's own row doesn't.
   if (tabs.length < 2 && !live.length) return [];
   const lines = [];
@@ -1003,7 +1018,7 @@ function linesOf(w) {
     const place = linked.length > 1 ? linked.indexOf(tab) : -1;
     const link = place < 0 ? '' : place === 0 ? 'start' : place === linked.length - 1 ? 'end' : 'middle';
     const through = link === 'start' || link === 'middle' ? 'through' : '';
-    const agent = agents.get(tab.id);
+    const agent = agentIn(tab);
     lines.push({ kind: agent ? 'agent' : 'terminal', tab, agent, link });
     if (!agent) continue;
     const children = [...agent.children].sort((a, b) => (a.running === b.running ? a.started - b.started : a.running ? -1 : 1));
@@ -1470,6 +1485,7 @@ async function refreshAgents() {
   const found = await host.agents(titles).catch(() => null);
   if (!found) return;
   const next = new Map(Object.entries(found).filter(([id]) => locate(id)));
+  const done = [...next].filter(([id, agent]) => stateOf(agent) === 'idle' && agents.has(id) && stateOf(agents.get(id)) !== 'idle');
   const key = JSON.stringify([...next].map(([id, a]) => [id, a.status, a.name, a.children.map((c) => [c.id, c.running])]));
   agents = next;
   // Each terminal remembers its chat, to resume it after a restart.
@@ -1487,6 +1503,41 @@ async function refreshAgents() {
   if (changed) save();
   if (key !== agentsKey) { agentsKey = key; drawWorkspaces(); for (const view of views.values()) view.box?.draw(); } else tickTimes();
   right.feedChanged();
+  for (const [id, agent] of done) nameChat(id, agent);
+  await sleeper.look(Object.values(found).filter(({ sessionId }) => sessionId).length);
+}
+
+const sleeper = createSleeper({
+  settings: () => settings, tabs: () => places().flatMap(tabsOf).filter(isTerminal).map((tab) => ({ tab, view: views.get(tab.id) })), agentIn: (id) => agents.get(id),
+  isSeen: (tab) => Boolean(views.get(tab.id)?.element.isConnected), command: resumeCommand,
+  /** Ends what runs in `tab`. It is then as one from the last session: visiting it goes on with the chat. */
+  async lay(tab) {
+    const view = views.get(tab.id);
+    const { name, agent } = agents.get(tab.id);
+    await host.saveHistory({ [tab.id]: view.history() }, places().flatMap(tabsOf).filter(isTerminal).map(({ id }) => id));
+    tab.asleep = { name, agent };
+    restored.add(tab.id);
+    views.delete(tab.id);
+    agents.delete(tab.id);
+    host.agentOver(tab.id);
+    view.dispose();
+    view.element.remove();
+    drawChrome();
+    save();
+  },
+});
+/** Names a workspace after the chat that just ended a turn there, unless you named it. */
+async function nameChat(id, agent) {
+  const isOwn = ({ workspace: w }) => w === dock || ![baseName(w.folder), 'Home', w.autoName].includes(w.name);
+  if (!settings.autoName || !agent.sessionId || isOwn(locate(id))) return;
+  const title = await host.nameChat(id, { agent: agent.agent, sessionId: agent.sessionId, cwd: agent.cwd });
+  const found = locate(id);
+  if (!title || !found || isOwn(found)) return;
+  const { workspace, tab } = found;
+  workspace.name = workspace.autoName = title;
+  if (tabsOf(workspace).length > 1 && (!tab.name || tab.name === tab.autoName)) tab.name = tab.autoName = title;
+  drawChrome();
+  save();
 }
 
 // ---------- closing ----------
@@ -1697,8 +1748,8 @@ function saveNow() {
 function plainWorkspace(w) {
   const plain = (node) => (node.split
       ? { split: node.split, ratio: node.ratio, a: plain(node.a), b: plain(node.b) }
-      : { id: node.id, active: node.active, tabs: node.tabs.map(({ id, cwd, file, title, subagent, name, pinned, chat, web, diff, box }) => (
-        { id, cwd, file, subagent, name, pinned, chat, web, diff, box, title: file || subagent || chat || web || diff ? title : 'Terminal' })) });
+      : { id: node.id, active: node.active, tabs: node.tabs.map(({ id, cwd, file, title, subagent, name, pinned, chat, web, diff, box, asleep, autoName }) => (
+        { id, cwd, file, subagent, name, pinned, chat, web, diff, box, asleep, autoName, title: file || subagent || chat || web || diff ? title : 'Terminal' })) });
   return { ...w, branch: undefined, zoomed: undefined, unreadMark: undefined, canvasSide: undefined, root: plain(w.root) };
 }
 
@@ -1709,6 +1760,7 @@ function viewOf(tab) {
     entered: () => { const pane = locate(tab.id)?.pane; if (pane && pane.id !== here().pane) focusPane(pane.id); },
     opened: (url, behind) => openWeb(url, { fromTab: tab.id, behind }),
     commandKeys: { find: () => openFind() },
+    grabbed: (terminal, text) => { const to = locate(terminal)?.tab; if (to && views.get(to.id)?.term) { activate(to.id); views.get(to.id).term.paste(text); } },
     pickProfile: async () => menu(await profileItems(tab.web.profile, (id) => useProfile(tab, id))),
   })
     : tab.diff ? createDiffView(tab, { openFile, send: (text) => sendReview(tab, text), changed: save })
@@ -2181,6 +2233,7 @@ const COMMANDS = [
   ['Larger Text in This Workspace', 'Mod+Alt+Shift+=', () => setTextSize(1)],
   ['Smaller Text in This Workspace', 'Mod+Alt+Shift+-', () => setTextSize(-1)],
   ['Usual Text Size in This Workspace', 'Mod+Alt+Shift+0', () => setTextSize(null)],
+  ['Put Idle Agents to Sleep: On or Off', '', async () => useSettings(await host.saveSettings({ hibernate: !settings.hibernate }))],
   ['Clear Terminal', isMac ? 'Mod+K' : 'Mod+Shift+K', clearTerminal],
   ['Clear Screen, Keep History', 'Mod+Alt+K', clearScreen],
   ['Find…', 'Mod+Shift+F', openFind],
@@ -2191,6 +2244,9 @@ const COMMANDS = [
   ['Open Browser', 'Mod+Shift+L', () => openWeb()],
   ['Split Browser Right', 'Mod+Alt+D', () => splitWeb('row')],
   ['Split Browser Down', 'Mod+Alt+Shift+D', () => splitWeb('column')],
+  ['Browser: Design Mode', 'Mod+Alt+M', onPage((view) => view.designMode())],
+  ['Browser: Focus Mode', 'Mod+Alt+Enter', onPage((view) => view.focusMode())],
+  ['Browser: React Grab', 'Mod+Alt+Shift+G', toggleReactGrab],
   ['View Changes', 'Mod+Alt+V', openDiff],
   ['Show or Hide Right Sidebar', TOGGLE_RIGHT, () => right.toggle()],
   ['Go to Right Sidebar and Back', 'Mod+Alt+Shift+E', toggleRightFocus],
@@ -2425,6 +2481,7 @@ host.onData((id, data) => {
   const view = views.get(id);
   if (!view?.term) return;
   view.changed = true;
+  view.at = Date.now();
   view.term.write(data, () => host.drawn(id, data.length));
 });
 host.onExit((id) => {
@@ -2444,6 +2501,7 @@ host.onFocusTab(activate);
 host.onRequests((list) => right.asked(list));
 onChecklistDone((w) => attention(activeTab(panesOf(w.root).find((pane) => pane.id === w.pane) || panesOf(w.root)[0]).id, 'Every checklist item is done.'));
 answerCommands({
+  sleeper, isRestored: (tab) => restored.has(tab.id), useSettings,
   locate, panesOf, places, tabsOf, statesOf, titleOf, viewOf, splitPane, closeTab, moveTab, attention, addWorkspace, selectWorkspace, newWebTab, newTerminalTab, newFileTab, showChecklist, render,
   current: () => current, goTo: activate, fail: (message) => { throw new Error(message); },
   closeWorkspace: (w) => closeWorkspace(w), changed: () => { drawWorkspaces(); save(); },

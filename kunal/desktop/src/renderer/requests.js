@@ -1,4 +1,4 @@
-// What Claude asks permission for, as cards on top of the feed. A card stays the
+// What agents ask permission for, as cards on top of the feed. A card stays the
 // same element while it waits, so what you typed in it is kept.
 import { el } from './dom.js';
 
@@ -20,7 +20,7 @@ function questionCard(request, answer) {
     const box = el('div', {}, el('p', { textContent: question.question }), ...choices, other);
     return { box, question, chosen: () => [...[...box.querySelectorAll(':checked')].map((each) => each.value), other.value.trim()].filter(Boolean) };
   });
-  const send = el('button', { className: 'main', textContent: 'Send', onclick: () => answer({ allow: true, answers: Object.fromEntries(questions.map(({ question, chosen }) => [question.question, chosen().join(', ')])) }) });
+  const send = el('button', { className: 'main', textContent: 'Send', onclick: () => answer({ allow: true, picked: questions.map(({ chosen }) => chosen()), answers: Object.fromEntries(questions.map(({ question, chosen }) => [question.question, chosen().join(', ')])) }) });
   const check = () => { send.disabled = !questions.every(({ chosen }) => chosen().length); };
   const form = el('div', { oninput: check }, ...questions.map(({ box }) => box));
   check();
@@ -32,7 +32,7 @@ function planCard(request, answer) {
   const reject = () => answer({ allow: false, message: change.value.trim() ? `The user rejected the plan and wants this change: ${change.value.trim()}` : 'The user rejected the plan.' });
   return [el('pre', { textContent: request.input.plan || '' }), change, el('div', { className: 'request-buttons' },
     el('button', { className: 'main', textContent: 'Approve', onclick: () => answer({ allow: true }) }),
-    el('button', { textContent: 'Approve in auto mode', onclick: () => answer({ allow: true, mode: 'auto' }) }),
+    ...(request.agent ? [] : [el('button', { textContent: 'Approve in auto mode', onclick: () => answer({ allow: true, mode: 'auto' }) })]),
     el('button', { textContent: 'Reject', onclick: reject }))];
 }
 const toolCard = (request, answer) => [el('pre', { textContent: detailOf(request) }), ...(request.input.description ? [el('small', { textContent: request.input.description })] : []),
@@ -46,7 +46,8 @@ export function drawRequests(holder, list, { about, open }) {
   for (const request of list) {
     if (cards.has(request.id) || !about(request)) continue;
     const answer = (value) => { for (const button of cards.get(request.id).querySelectorAll('button')) button.disabled = true; host.answerRequest(request.id, value); };
-    const [kind, title] = request.tool === 'AskUserQuestion' ? [questionCard, 'Claude asks you'] : request.tool === 'ExitPlanMode' ? [planCard, 'Claude has a plan'] : [toolCard, `Claude wants to use ${request.tool}`];
+    const who = request.agent || 'Claude';
+    const [kind, title] = request.tool === 'AskUserQuestion' ? [questionCard, `${who} asks you`] : request.tool === 'ExitPlanMode' ? [planCard, `${who} has a plan`] : [toolCard, `${who} wants to use ${request.tool}`];
     cards.set(request.id, el('section', { className: 'request' }, el('button', { className: 'request-from', title: 'Go to the chat', textContent: about(request), onclick: () => open(request) }), el('b', { textContent: title }), ...kind(request, answer)));
   }
   holder.replaceChildren(...list.map(({ id }) => cards.get(id)).filter(Boolean));

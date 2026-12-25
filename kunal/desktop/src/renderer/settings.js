@@ -16,7 +16,7 @@ function parseShell(line) {
 /** Shows the settings in `dialog`. Each change is saved at once; `changed` gets them all. */
 export async function openSettings(dialog, changed, { commands, codeOf }) {
   if (dialog.open) return;
-  const { settings, shells, file } = await host.settings();
+  const { settings, shells, namers, namingTrouble, file } = await host.settings();
   const save = async (change) => { changed(await host.saveSettings(change)); };
 
   const line = shellLine(settings.shell);
@@ -41,6 +41,14 @@ export async function openSettings(dialog, changed, { commands, codeOf }) {
   const action = el('select', { ariaLabel: 'Text box in a shell' }, ...ACTIONS.map(({ id, title }) => el('option', { value: id, textContent: title })));
   action.value = settings.textBoxAction;
   action.onchange = () => save({ textBoxAction: action.value });
+  const number = (name, label, min, max) => {
+    const box = el('input', { type: 'number', min, max, value: settings[name], ariaLabel: label });
+    box.onchange = () => { box.value = Math.min(max, Math.max(min, Math.round(Number(box.value)) || settings[name])); save({ [name]: Number(box.value) }); };
+    return box;
+  };
+  const namer = el('select', { ariaLabel: 'Naming agent' }, ...[{ id: 'auto', name: 'The chat\'s own agent' }, ...namers].map(({ id, name }) => el('option', { value: id, textContent: name })));
+  namer.value = settings.namingAgent;
+  namer.onchange = () => save({ namingAgent: namer.value });
   const row = (title, detail, ...controls) => el('div', { className: 'setting' },
     el('div', {}, el('b', { textContent: title }), el('small', { textContent: detail })), el('div', { className: 'control' }, ...controls));
   dialog.replaceChildren(
@@ -51,6 +59,9 @@ export async function openSettings(dialog, changed, { commands, codeOf }) {
     row('Open web links in ATC', 'Links in terminals and documents open in a browser tab here.', toggle('linksInside', 'Open web links in ATC')),
     row('Text box under new terminals', 'A box to write longer prompts in.', toggle('textBox', 'Text box under new terminals')),
     row('Text box in a shell', 'What the text box does with a prompt while no agent runs.', action),
+    row('Put idle agents to sleep', 'Frees the memory of agents out of sight that are done, once more run than the limit. They go on when you come back.', toggle('hibernate', 'Put idle agents to sleep')),
+    row('Agents that stay awake', 'The limit, and how many seconds an agent has to be quiet first.', number('hibernateLimit', 'Agents that stay awake', 1, 256), number('hibernateSeconds', 'Quiet seconds', 5, 86400)),
+    row('Name workspaces from chats', `Short names for workspaces and tabs, made with your agent's account. A name you gave stays.${namingTrouble ? ` Last time: ${namingTrouble}.` : ''}`, toggle('autoName', 'Name workspaces from chats'), namer),
     shortcutList(commands, settings.shortcuts, codeOf, (shortcuts) => save({ shortcuts })),
     el('footer', {}, el('small', { textContent: file, title: 'Where ATC keeps these' }), el('button', { textContent: 'Done', onclick: () => dialog.close() })),
   );

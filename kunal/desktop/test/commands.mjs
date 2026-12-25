@@ -8,6 +8,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
+import { testCare } from './care.mjs';
+import { testPages } from './pages.mjs';
 
 export async function testCommands(t) {
   const { MOD, isWin, out, root, step, until, type, screen } = t;
@@ -22,6 +24,7 @@ export async function testCommands(t) {
   const server = http.createServer((request, response) => {
     if (request.url === '/atc-test-file.txt') { response.setHeader('content-disposition', 'attachment'); return response.end('a file'); }
     response.setHeader('content-type', 'text/html');
+    if (request.url.startsWith('/design')) return response.end('<title>Shop</title><body style="font: 16px sans-serif"><h1>The shop</h1><button id="buy" onclick="window.bought = true">Buy</button><p id="far">Far better</p>');
     if (request.url === '/tools') return response.end(`<title>Tools</title><button id="ask" onclick="document.querySelector('p').textContent = 'answer ' + confirm('Sure?')">Ask</button><button id="name" onclick="document.querySelector('p').textContent = 'name ' + prompt('Your name?', 'nobody')">Name</button><p></p><input type="file" id="file"><a id="get" href="/atc-test-file.txt">Get</a><iframe srcdoc="<b id=inside>In the frame</b>"></iframe>`);
     response.end(request.url.startsWith('/done') ? `<title>Done</title><h1>Hello ${new URL(request.url, 'http://x').searchParams.get('name')}</h1>`
       : '<title>Form</title><form action="/done"><label>Your name <input name="name"></label><label><input type="checkbox" id="terms"> Terms</label><button>Go on</button></form><script>console.log("page is up")</script>');
@@ -493,5 +496,7 @@ await on['session.start']({ thread: { id: 'T-1' } }); await on['agent.start']({ 
         await until('its arguments', async () => /got: --settings .*claude-hooks\.json"? --resume "a b"/.test((await screen()).replace(/\s*\n\s*/g, '')));
       });
     }
+    await testPages(t, { cmux, json, site });
+    await testCare(t, { env, cmux, json, project });
   } finally { server.close(); }
 }

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, session, shell, webContents } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -9,14 +9,17 @@ const browserImport = require('./browser-import');
 const { listChats } = require('./chats');
 const { createCommands } = require('./commands');
 const control = require('./control');
+const design = require('./design');
 const folder = require('./folder');
 const git = require('./git');
 const hooked = require('./hooked');
+const naming = require('./naming');
 const profiles = require('./profiles');
+const reactGrab = require('./react-grab');
 const requests = require('./requests');
 const terminals = require('./terminals');
 const turns = require('./turns');
-const { hostPages } = require('./web');
+const { hostPages, setFocusMode } = require('./web');
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
@@ -167,6 +170,13 @@ ipcMain.handle('agents:list', async (_event, titles) => {
 });
 // Its prompt is back, so what ran in the terminal is over.
 ipcMain.on('agents:over', (_event, id) => hooked.report('', 'end', id));
+// A name for the chat in a terminal, or null to leave the one it has.
+ipcMain.handle('agents:name', (_event, id, { agent, sessionId, cwd }) => {
+  const chat = agent ? hooked.chatIn(id) : { agent: 'claude', id: sessionId, cwd };
+  return chat && state.autoName && /^[\w-]+$/.test(chat.id || '') ? naming.suggest(chat, state.namingAgent) : null;
+});
+// macOS keeps little memory free by design, so there this says nothing.
+ipcMain.handle('memory:low', () => (process.env.ATC_TEST && global.memoryLow) || (!isMac && os.freemem() < Math.min(os.totalmem() * 0.05, 1024 ** 3)));
 ipcMain.handle('agents:read', (_event, file, version) => readAgent(file, version));
 ipcMain.handle('chats:list', listChats);
 
@@ -273,10 +283,12 @@ ipcMain.on('open:file', (_event, url) => {
 // ---------- everything else ----------
 
 const settings = () => ({ shell: state.shell, resumeChats: state.resumeChats !== false, confirmQuit: state.confirmQuit !== false, shortcuts: state.shortcuts || {},
-  linksInside: Boolean(state.linksInside), textBox: Boolean(state.textBox), textBoxAction: state.textBoxAction || 'text', templates: state.templates || [] });
-ipcMain.handle('settings:read', () => ({ settings: settings(), shells: terminals.knownShells(), file: stateFile() }));
+  linksInside: Boolean(state.linksInside), textBox: Boolean(state.textBox), textBoxAction: state.textBoxAction || 'text', templates: state.templates || [],
+  hibernate: Boolean(state.hibernate), hibernateLimit: state.hibernateLimit || 12, hibernateSeconds: state.hibernateSeconds || 5,
+  autoName: Boolean(state.autoName), namingAgent: state.namingAgent || 'auto' });
+ipcMain.handle('settings:read', () => ({ settings: settings(), shells: terminals.knownShells(), namers: naming.agents(), namingTrouble: naming.trouble(), file: stateFile() }));
 ipcMain.handle('settings:save', (event, change) => {
-  for (const name of ['shell', 'resumeChats', 'confirmQuit', 'shortcuts', 'linksInside', 'textBox', 'textBoxAction', 'templates']) if (name in change) state[name] = change[name];
+  for (const name of Object.keys(settings())) if (name in change) state[name] = change[name];
   writeState();
   for (const own of windows.values()) if (own !== from(event)) own.win.webContents.send('settings:changed', settings());
   return settings();
@@ -412,6 +424,12 @@ ipcMain.handle('profiles:list', () => profiles.list());
 ipcMain.handle('profiles:change', (_event, what, ...args) => told(() => ({ add: profiles.add, rename: profiles.rename })[what](...args)));
 ipcMain.handle('browsers:list', () => browserImport.sources().map(({ id, name }) => ({ id, name })));
 ipcMain.handle('browsers:import', (_event, id, profile) => told(() => browserImport.importFrom(id, profile)));
+/** What the bar over a page has it do. */
+ipcMain.handle('web:act', (event, id, kind, what, value) => {
+  const page = webContents.fromId(id);
+  if (page?.hostWebContents !== event.sender) return { error: 'The page is not there any more.' };
+  return told(() => ({ design: () => design.act(page, what, value), grab: () => reactGrab.toggle(page, value), focus: () => setFocusMode(page) })[kind]());
+});
 ipcMain.on('notice', (event, message) => { if (!process.env.ATC_TEST) dialog.showMessageBox(from(event).win, { type: 'info', message }); });
 
 // ---------- the cmux command, and Claude's hooks ----------
@@ -443,6 +461,7 @@ async function hook(name, surface, input, response, pid) {
   const isAgent = name === 'codex' || Object.hasOwn(hooked.AGENTS, name);
   // The hook has to run until its terminal is found.
   if (isAgent && !surface && pid && input.input) surface = await hooked.placeOf(name, input.input, input.event, () => terminalOf(pid, terminals.shells));
+  if (isAgent && input.event === 'ask' && owners.has(surface) && input.input) return askFor(name, surface, input.input, response);
   response.end('{}');
   if (isAgent) {
     if (!terminals.get(surface) || !input.input || !hooked.report(name, input.event, surface, input.input) || input.event !== 'prompt') return;
@@ -451,6 +470,15 @@ async function hook(name, surface, input, response, pid) {
   if (name !== 'prompt' || !terminals.get(surface) || !input.cwd) return;
   working.set(surface, Date.now());
   turns.begin(surface, input.cwd);
+}
+/** Shows what another agent asks for in the feed. Its hook gets the answer. */
+function askFor(name, surface, input, response) {
+  const agent = hooked.AGENTS[name].name;
+  hooked.report(name, 'permission', surface, input);
+  requests.add(surface, input, response, agent);
+  // A plugin tells itself when it was answered; a hook only runs until then.
+  if (hooked.AGENTS[name].format !== 'plugin') response.on('close', () => hooked.report(name, 'working', surface, input));
+  ask(owners.get(surface).id, 'notify', { surface, body: `${agent} needs your answer` }).catch(() => { /* the feed shows it */ });
 }
 requests.onChange(() => { for (const own of windows.values()) if (!own.win.isDestroyed()) own.win.webContents.send('requests:changed', requests.list().filter(({ surface }) => owners.get(surface) === own)); });
 ipcMain.on('requests:answer', (_event, id, answer) => requests.answer(id, answer));
@@ -624,6 +652,7 @@ app.on('window-all-closed', () => app.quit());
 // closed, and stays behind unseen. So once all is saved, it ends itself.
 app.on('will-quit', async (event) => {
   requests.closeAll();
+  naming.stop();
   terminals.killAll();
   control.stop();
   if (!isWin || !app.isReady()) return;

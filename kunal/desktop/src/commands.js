@@ -33,6 +33,10 @@ Terminals
   send-key [--surface <surface>] <key>    enter, tab, escape, up, ctrl+c, shift+tab, ...
   read-screen [--surface <surface>] [--lines <n>] [--scrollback]
 
+Agents
+  agent hibernate|wake <surface>          Ends an idle agent out of sight, or goes on with its chat
+  agent-hibernation on|off                The same for the longest idle, once many run
+
 Show and tell
   notify [--title <title>] [--subtitle <text>] --body <text>
   open <file, folder or url> | markdown open <file> [--direction <direction>]
@@ -371,6 +375,17 @@ function createCommands({ ask, windows, version, openPath }) {
       const text = await act('read', { lines: Number(opts.lines) || undefined, all: opts.scrollback, selection: opts.selection });
       return { payload: { ...named('surface', spot.surface.id), text }, text };
     },
+    async 'agent-hibernation'(request, args) {
+      const { opts, rest } = parse('agent-hibernation', args, TAB);
+      const [verb, surface] = rest;
+      if (verb === 'on' || verb === 'off') { const { act } = await target(request, opts); await act('settings', { change: { hibernate: verb === 'on' } }); return { payload: { enabled: verb === 'on' }, text: 'OK' }; }
+      if (verb !== 'hibernate' && verb !== 'wake') fail('Usage: cmux agent-hibernation <on|off> | cmux agent <hibernate|wake> <surface>');
+      opts.surface ??= surface ?? fail(`cmux agent ${verb} requires a surface`);
+      const { spot, act } = await target(request, opts, { need: 'terminal' });
+      await act(verb);
+      return where(spot);
+    },
+    agent: (request, args) => COMMANDS['agent-hibernation'](request, args),
     async notify(request, args) {
       const { opts, rest } = parse('notify', args, [...TAB, 'title', 'subtitle', 'body']);
       const body = [opts.title, opts.subtitle, opts.body || rest.join(' ')].filter(Boolean).join(' — ') || fail('notify requires --body <text>');

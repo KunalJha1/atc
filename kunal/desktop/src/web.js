@@ -3,9 +3,11 @@
 const { Menu, app, clipboard, ipcMain, session } = require('electron');
 const path = require('node:path');
 const { follow } = require('./browser');
-const { followDownloads, hold, isLocated } = require('./browser-page');
+const { followDownloads, hold, isLocated, stateOf } = require('./browser-page');
+const design = require('./design');
 const { keysHeld } = require('./keys');
 const { isKnown } = require('./profiles');
+const reactGrab = require('./react-grab');
 
 const isMac = process.platform === 'darwin';
 // What a page may do without asking. The rest, such as the camera, is refused.
@@ -49,6 +51,29 @@ ipcMain.on('page:prompt', (event, message, value) => {
 });
 ipcMain.on('web:prompted', (_event, number, text) => { prompts.get(number)?.answer(text); prompts.delete(number); });
 
+ipcMain.on('page:design', (event, message) => design.heard(event.sender, message));
+ipcMain.on('page:grab', (event, message) => reactGrab.heard(event.sender, message));
+
+// ---------- focus mode: the page gets every key ----------
+
+const TWICE_MS = 1600;
+const FOCUS_KEYS = 'Mod+Alt+Enter';
+/** Turns focus mode of a page on or off; without `on`, the other of the two. Gives whether it is on. */
+function setFocusMode(page, on) {
+  const state = stateOf(page);
+  Object.assign(state, { focusMode: on ?? !state.focusMode, escapedAt: 0 });
+  askers.get(page)?.('web:state', page.id, { focusMode: state.focusMode });
+  return state.focusMode;
+}
+/** Escape pressed twice ends it. True when the page must not get the key. */
+function leaves(page, input) {
+  const state = stateOf(page);
+  if (input.key !== 'Escape' || input.control || input.alt || input.shift || input.meta || input.isAutoRepeat) { state.escapedAt = 0; return false; }
+  if (Date.now() - state.escapedAt > TWICE_MS) { state.escapedAt = Date.now(); return false; }
+  setFocusMode(page, false);
+  return true;
+}
+
 /** Sets the rules for the web pages `win` shows. `openExternal` opens an address in the default browser. */
 function hostPages(win, { openExternal, keys }) {
   const tell = (channel, ...args) => { if (!win.isDestroyed()) win.webContents.send(channel, ...args); };
@@ -62,6 +87,9 @@ function hostPages(win, { openExternal, keys }) {
     const { id } = page;
     follow(page);
     askers.set(page, tell);
+    design.follow(page, (state) => tell('web:state', id, { design: state }));
+    reactGrab.follow(page, (state) => tell('web:state', id, { grab: state }));
+    page.on('blur', () => { if (stateOf(page).focusMode) setFocusMode(page, false); });
     guard(page, openExternal);
     page.setWindowOpenHandler(({ url, disposition }) => {
       if (!isPage(url)) { openExternal(url); return { action: 'deny' }; }
@@ -81,6 +109,7 @@ function hostPages(win, { openExternal, keys }) {
     page.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
       const held = keysHeld({ code: input.code, ctrl: input.control, alt: input.alt, shift: input.shift, meta: input.meta }, isMac);
+      if (stateOf(page).focusMode && held !== FOCUS_KEYS) { if (leaves(page, input)) event.preventDefault(); return; }
       if (!held || !keys().has(held)) return;
       event.preventDefault();
       tell('web:key', { code: input.code, key: input.key, ctrlKey: input.control, altKey: input.alt, shiftKey: input.shift, metaKey: input.meta, repeat: input.isAutoRepeat });
@@ -111,4 +140,4 @@ function guard(page, openExternal) {
   });
 }
 
-module.exports = { hostPages };
+module.exports = { hostPages, setFocusMode };

@@ -5,6 +5,7 @@ on:
     paths:
       - 'kunal/desktop/**'
       - 'Resources/markdown-viewer/markdown-editor.min.js'
+      - 'Packages/macOS/CmuxBrowser/Sources/CmuxBrowser/Resources/BrowserDesignModeRuntime.js'
       - '.github/workflows/kunal-desktop.yml'
   workflow_dispatch:
 permissions:
@@ -23,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The app shares the Mac's Markdown parser, editor, code colors and charts.
+          # The app shares the Mac's Markdown parser, editor, code colors, charts and design mode.
           sparse-checkout: |
             /kunal/desktop/
             /Resources/markdown-viewer/marked.min.js
@@ -33,6 +34,7 @@ jobs:
             /Resources/markdown-viewer/vega-lite.min.js
             /Resources/markdown-viewer/vega-embed.min.js
             /Resources/markdown-viewer/highlight-github-dark.css
+            /Packages/macOS/CmuxBrowser/Sources/CmuxBrowser/Resources/BrowserDesignModeRuntime.js
           sparse-checkout-cone-mode: false
           filter: blob:none
       - uses: actions/setup-node@v4
