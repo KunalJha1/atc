@@ -16,6 +16,8 @@ export async function testPanels(t) {
   fs.writeFileSync(source, `${lines.join('\n')}\n`);
   fs.writeFileSync(path.join(project, 'notes.txt'), 'first note\nthe needle is here\n');
   fs.writeFileSync(path.join(project, 'dot.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+  // Written before UTF-8: saving it as ATC reads it would lose the é.
+  fs.writeFileSync(path.join(project, 'old.txt'), Buffer.from('caf\xe9\n', 'latin1'));
   git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'Start');
   fs.writeFileSync(source, `${lines.with(9, 'const changed = "a <b> string";').join('\n')}\n`);
   fs.writeFileSync(path.join(project, 'added.md'), '# New here\n');
@@ -153,6 +155,10 @@ export async function testPanels(t) {
       await until('the file', async () => (await t.page.locator('.pane.focused .code-line').count()) > 100);
       assert.ok(await t.page.locator('.pane.focused .hljs-keyword').count() > 100, 'it is colored');
       assert.equal(await t.page.locator('.pane.focused .code-line').nth(9).locator('code').textContent(), 'const changed = "a <b> string";');
+      await file('old.txt').click();
+      await until('the old file', async () => (await t.page.locator('.pane.focused .code-line').count()) === 2);
+      assert.ok(await t.page.locator('.pane.focused [aria-label="Edit File"]').isDisabled(), 'a file that is not UTF-8 is not edited');
+      await press(`${MOD}+Shift+W`);
       await file('dot.png').click();
       await until('the picture', () => t.page.evaluate(() => document.querySelector('.pane.focused .code-page img')?.naturalWidth === 1));
       await press(`${MOD}+Shift+W`);

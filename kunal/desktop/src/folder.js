@@ -31,7 +31,7 @@ async function list(folder) {
   return rows.sort((a, b) => b.directory - a.directory || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
 }
 
-/** A file as { text }, { image } (a data: address), or { why } it can't be shown. */
+/** A file as { text }, { image } (a data: address), or { why } it can't be shown. `fixed` text isn't UTF-8: saving it would damage the file. */
 async function read(file) {
   const full = local(file);
   const { size } = await fs.promises.stat(full);
@@ -40,7 +40,8 @@ async function read(file) {
   if (size > MAX_TEXT) return { why: 'This file is too large to show here.' };
   const data = await fs.promises.readFile(full);
   if (data.subarray(0, 8000).includes(0)) return { why: 'This file is not text.' };
-  return { text: data.toString('utf8') };
+  const text = data.toString('utf8');
+  return { text, fixed: !Buffer.from(text).equals(data) };
 }
 /** Saves `text`, unless the file is no longer `before`. */
 async function write(file, text, before) {
@@ -72,7 +73,7 @@ const clip = (line) => { const text = line.replace(/\r$/, ''); return text.lengt
 /** Searches with Git, which reads its files far faster. Null where there is no repository. */
 function gitGrep(folder, query, { regex, matchCase }, signal) {
   return new Promise((resolve) => {
-    const args = ['--no-optional-locks', '-c', 'core.quotepath=off', 'grep', '-n', '-I', '-z', '--no-color', '--untracked', regex ? '-E' : '-F', ...(matchCase ? [] : ['-i']), '-e', query, '--', '.'];
+    const args = ['--no-optional-locks', '-c', 'core.quotepath=off', '-c', 'core.fsmonitor=false', 'grep', '-n', '-I', '-z', '--no-color', '--untracked', regex ? '-E' : '-F', ...(matchCase ? [] : ['-i']), '-e', query, '--', '.'];
     const child = spawn('git', args, { cwd: folder, windowsHide: true, signal });
     const found = [];
     let rest = '';

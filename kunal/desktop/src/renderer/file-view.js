@@ -46,8 +46,9 @@ export function createFileView(tab, { label }) {
   };
   const load = async () => {
     try {
-      const { text, image, why } = await host.readFile(tab.file);
-      edit.disabled = text === undefined;
+      const { text, fixed, image, why } = await host.readFile(tab.file);
+      edit.disabled = text === undefined || fixed;
+      if (fixed) state.textContent = 'Not UTF-8, so it can only be read';
       if (text !== undefined) {
         if (text === saved && page.childElementCount) { if (wanted) { showLine(wanted); wanted = null; } return; }
         if (isDirty()) { state.textContent = 'The file changed on disk'; state.classList.add('failed'); return; }
