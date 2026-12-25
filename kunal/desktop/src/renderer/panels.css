@@ -34,7 +34,11 @@
 .removed { color: #ff7b72; }
 .viewer-bar select { font: 11px var(--mono); color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px; }
 .viewer-bar .diff-totals { flex: none; }
-.diff-send { flex: none; padding: 2px 9px; color: #fff; background: var(--accent); }
+.diff-view { container-type: inline-size; }
+.diff-view .viewer-bar { gap: 6px; }
+.diff-view .viewer-bar select { min-width: 60px; flex: 0 1 auto; }
+.diff-view .viewer-bar > span:empty { flex: 1 0 0; }
+.diff-send { flex: 0 1 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 9px; color: #fff; background: var(--accent); }
 .diff-main { flex: 1; min-height: 0; display: flex; }
 .diff-main > aside { flex: none; width: 210px; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
 .diff-main > aside input { margin: 6px; padding: 4px 8px; font: inherit; font-size: 12px; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; outline: 0; }
@@ -72,6 +76,8 @@
 .diff-comment p { margin: 0 0 6px; white-space: pre-wrap; }
 .diff-comment textarea { display: block; width: 100%; margin-bottom: 6px; padding: 5px 8px; font: inherit; color: inherit; background: var(--bg); border: 1px solid #555; border-radius: 5px; resize: vertical; }
 .diff-comment button { margin-right: 6px; padding: 2px 10px; font-size: 12px; border: 1px solid #555; }
+/* In a narrow pane the changes matter more than the list of files. */
+@container (max-width: 560px) { .diff-main > aside { display: none; } }
 
 /* ----- canvas ----- */
 .canvas { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; background: #171717 radial-gradient(circle at 1px 1px, #333 1px, transparent 1.5px) 0 0 / var(--grid, 24px) var(--grid, 24px); }
@@ -139,10 +145,12 @@
 .right-body button { text-align: left; }
 .tree, .feed, .chat-list, .found-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px; outline: 0; }
 .file { display: flex; align-items: center; gap: 5px; width: 100%; padding: 2px 8px 2px 6px; font-size: 12.5px; white-space: nowrap; }
+.file > .icon { width: 13px; height: 13px; color: #8e8e93; }
 .file:hover { background: #7f7f7f24; }
 .file.chosen { background: #7f7f7f3d; }
 .tree:focus .file.chosen { background: var(--accent); color: #fff; }
-.file > .icon { width: 13px; height: 13px; color: #8e8e93; }
+.tree:focus .file.chosen :is(.icon, .chevron) { color: #fff; }
+
 .file .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .file small { flex: none; font: 700 10.5px var(--mono); }
 .state-M, .state-some { color: #e3b341; } .state-A, .state-U, .state-\? { color: #4ac26b; } .state-D { color: #ff7b72; } .state-R { color: #79b8ff; }

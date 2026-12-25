@@ -185,7 +185,7 @@ export async function testPanels(t) {
       const before = await tabs();
       await t.page.locator('.chat', { hasText: 'Tidy up the numbers' }).click();
       assert.equal(await tabs(), before + 1);
-      await until('the chat to be resumed', async () => (await screen()).includes(`--resume ${id}`));
+      await until('the chat to be resumed', async () => (await screen()).replaceAll('\n', '').includes(`--resume ${id}`));
       await press(`${MOD}+Shift+W`);
       await command('Right Sidebar: Feed');
       await until('an empty feed', async () => (await t.page.locator('.feed').textContent()).includes('No agents are running'));

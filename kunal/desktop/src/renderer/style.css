@@ -134,7 +134,7 @@ dialog::backdrop { background: #0003; }
 #picker-list .selected small { color: #ffffffd0; }
 #picker-list p { margin: 0; padding: 10px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { #zoom { transition: none; } }
-.markdown:focus-visible { outline: none; }
+:is(.markdown, .diff-body, .code-page, .code-editor, .tree, .feed, .web-slot, .address):focus-visible { outline: none; }
 .mermaid svg * { filter: none !important; }
 
 /* ----- sidebar, as on the Mac (kunal/sidebars/atc.js) ----- */
