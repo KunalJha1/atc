@@ -1,6 +1,7 @@
 // The Settings window: how terminals start, and what ATC asks.
 import { el } from './dom.js';
 import { shortcutList } from './shortcuts.js';
+import { ACTIONS } from './text-box.js';
 
 const { host } = window;
 
@@ -37,6 +38,9 @@ export async function openSettings(dialog, changed, { commands, codeOf }) {
     box.onchange = () => save({ [name]: box.checked });
     return box;
   };
+  const action = el('select', { ariaLabel: 'Text box in a shell' }, ...ACTIONS.map(({ id, title }) => el('option', { value: id, textContent: title })));
+  action.value = settings.textBoxAction;
+  action.onchange = () => save({ textBoxAction: action.value });
   const row = (title, detail, ...controls) => el('div', { className: 'setting' },
     el('div', {}, el('b', { textContent: title }), el('small', { textContent: detail })), el('div', { className: 'control' }, ...controls));
   dialog.replaceChildren(
@@ -44,6 +48,9 @@ export async function openSettings(dialog, changed, { commands, codeOf }) {
     row('Shell', 'What new terminals run.', shell, command),
     row('Resume Claude chats', 'After a restart, a tab goes on with the chat it had.', toggle('resumeChats', 'Resume Claude chats')),
     row('Ask before quitting', 'Quitting closes what runs in the terminals.', toggle('confirmQuit', 'Ask before quitting')),
+    row('Open web links in ATC', 'Links in terminals and documents open in a browser tab here.', toggle('linksInside', 'Open web links in ATC')),
+    row('Text box under new terminals', 'A box to write longer prompts in.', toggle('textBox', 'Text box under new terminals')),
+    row('Text box in a shell', 'What the text box does with a prompt while no agent runs.', action),
     shortcutList(commands, settings.shortcuts, codeOf, (shortcuts) => save({ shortcuts })),
     el('footer', {}, el('small', { textContent: file, title: 'Where ATC keeps these' }), el('button', { textContent: 'Done', onclick: () => dialog.close() })),
   );

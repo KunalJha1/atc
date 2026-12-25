@@ -5,7 +5,11 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { fileURLToPath } = require('node:url');
 const { listAgents, readAgent } = require('./agents');
+const { listChats } = require('./chats');
+const folder = require('./folder');
+const git = require('./git');
 const terminals = require('./terminals');
+const { hostPages } = require('./web');
 
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
@@ -132,6 +136,7 @@ ipcMain.on('term:write', (_event, id, data) => terminals.write(id, data));
 ipcMain.on('term:drawn', (_event, id, count) => terminals.drawn(id, count));
 ipcMain.on('term:resize', (_event, id, cols, rows) => terminals.resize(id, cols, rows));
 ipcMain.on('term:kill', (_event, id) => { owners.delete(id); terminals.kill(id); });
+ipcMain.handle('term:shell', (_event, id) => terminals.get(id)?.shell || '');
 ipcMain.handle('term:running', (_event, id) => terminals.running(id));
 ipcMain.on('term:cwd', (_event, id, cwd) => {
   if (!terminals.get(id) || !isDirectory(cwd)) return;
@@ -145,6 +150,7 @@ ipcMain.handle('term:cwd', async (_event, id) => {
 });
 ipcMain.handle('agents:list', (_event, titles) => listAgents(terminals.shells, titles));
 ipcMain.handle('agents:read', (_event, file, version) => readAgent(file, version));
+ipcMain.handle('chats:list', listChats);
 
 // What each terminal showed, so it is there again after a restart.
 const historyDir = () => path.join(app.getPath('userData'), 'history');
@@ -155,7 +161,7 @@ const tabIds = (node) => (node.split ? [...tabIds(node.a), ...tabIds(node.b)] : 
 async function saveHistory(own, changed, open) {
   await fs.promises.mkdir(historyDir(), { recursive: true });
   await Promise.all(Object.entries(changed).map(([id, text]) => historyFile(id) && fs.promises.writeFile(historyFile(id), text)));
-  const others = state.windows.filter((saved) => saved !== own.saved).flatMap(({ session }) => (session?.workspaces || []).flatMap((w) => tabIds(w.root)));
+  const others = state.windows.filter((saved) => saved !== own.saved).flatMap(({ session }) => [...(session?.workspaces || []), ...(session?.dock?.root ? [session.dock] : [])].flatMap((w) => tabIds(w.root)));
   const keep = new Set([...open, ...others].map((id) => `${id}.txt`));
   for (const name of await fs.promises.readdir(historyDir())) {
     if (!keep.has(name)) await fs.promises.rm(path.join(historyDir(), name), { force: true });
@@ -207,6 +213,22 @@ ipcMain.on('md:unwatch', (event, id) => {
   watchers.delete(id);
 });
 
+ipcMain.handle('folder:list', (_event, dir) => folder.list(dir));
+ipcMain.handle('folder:names', (_event, dir) => folder.names(dir));
+ipcMain.handle('folder:search', (_event, dir, query, options) => folder.search(dir, query, options));
+ipcMain.handle('file:read', (_event, file) => folder.read(file));
+ipcMain.handle('file:write', (_event, file, text, before) => folder.write(file, text, before));
+ipcMain.on('file:show', (_event, file) => { if (!process.env.ATC_TEST) shell.showItemInFolder(folder.local(file)); });
+ipcMain.handle('file:pick', async (event) => {
+  if (process.env.ATC_TEST) return global.filesPicked || [];
+  const result = await dialog.showOpenDialog(from(event).win, { properties: ['openFile', 'multiSelections'] });
+  return result.canceled ? [] : result.filePaths;
+});
+ipcMain.handle('git:status', (_event, dir) => git.status(dir));
+ipcMain.handle('git:diff', (_event, dir, source) => git.diff(dir, source));
+// The keys that stay the app's while a web page has the keyboard.
+ipcMain.on('web:keys', (event, keys) => { from(event).webKeys = new Set(keys); });
+
 const openedUrls = []; // read by the end-to-end test
 function openExternal(url) {
   let parsed;
@@ -232,10 +254,11 @@ ipcMain.on('open:file', (_event, url) => {
 
 // ---------- everything else ----------
 
-const settings = () => ({ shell: state.shell, resumeChats: state.resumeChats !== false, confirmQuit: state.confirmQuit !== false, shortcuts: state.shortcuts || {} });
+const settings = () => ({ shell: state.shell, resumeChats: state.resumeChats !== false, confirmQuit: state.confirmQuit !== false, shortcuts: state.shortcuts || {},
+  linksInside: Boolean(state.linksInside), textBox: Boolean(state.textBox), textBoxAction: state.textBoxAction || 'text', templates: state.templates || [] });
 ipcMain.handle('settings:read', () => ({ settings: settings(), shells: terminals.knownShells(), file: stateFile() }));
 ipcMain.handle('settings:save', (event, change) => {
-  for (const name of ['shell', 'resumeChats', 'confirmQuit', 'shortcuts']) if (name in change) state[name] = change[name];
+  for (const name of ['shell', 'resumeChats', 'confirmQuit', 'shortcuts', 'linksInside', 'textBox', 'textBoxAction', 'templates']) if (name in change) state[name] = change[name];
   writeState();
   for (const own of windows.values()) if (own !== from(event)) own.win.webContents.send('settings:changed', settings());
   return settings();
@@ -459,10 +482,11 @@ function createWindow(saved = { session: null, bounds: null }, live = {}) {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      webviewTag: true,
     },
   });
   const { id } = win.webContents;
-  const own = { id, win, saved, live, leaving: false, focusedAt: Date.now(), watchers: new Map() };
+  const own = { id, win, saved, live, leaving: false, focusedAt: Date.now(), watchers: new Map(), webKeys: new Set() };
   own.isReady = new Promise((resolve) => { own.ready = resolve; });
   windows.set(id, own);
   win.once('ready-to-show', () => win.show());
@@ -488,6 +512,7 @@ function createWindow(saved = { session: null, bounds: null }, live = {}) {
   win.on('responsive', () => { own.leaving = false; });
   // Windows is shutting down or signing out: don't stand in its way.
   win.on('query-session-end', () => { quitting = true; for (const each of windows.values()) each.leaving = true; });
+  hostPages(win, { openExternal, keys: () => own.webKeys });
   win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), process.env.ATC_TEST ? { query: { test: '1' } } : {});

@@ -27,3 +27,9 @@ export function terminalSearch(terminals) {
     return results;
   };
 }
+
+/** The lines of a saved history without its colors and cursor moves, newest first. */
+export function plainLines(history) {
+  return history.replace(/\x1b\[(\d*)C/g, (_all, n) => ' '.repeat(Number(n) || 1)).replace(/\x1b\[[\d;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g, '')
+    .split(/\r?\n/).filter((line) => line.trim()).reverse();
+}
