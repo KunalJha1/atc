@@ -60,18 +60,6 @@
       1
     ]
   },
-  "cli.ios.error.ambiguousTargets": {
-    "source": "Found %lld iOS Simulator panes; pass --surface <ref> or --all",
-    "arguments": [
-      1
-    ]
-  },
-  "cli.ios.error.screenshotBatchLimit": {
-    "source": "Found %lld iOS Simulator panes; screenshot --all supports at most 8",
-    "arguments": [
-      1
-    ]
-  },
   "cli.localTmux.output.foundStale": {
     "source": "Found %lld stale local tmux sessions; pass --prune to remove them",
     "arguments": [
@@ -171,22 +159,10 @@
       2
     ]
   },
-  "cli.vm.push.progress": {
-    "source": "cmux vm push: %1$d/%2$d chunks",
-    "arguments": [
-      2
-    ]
-  },
   "cli.vm.push.secretDelivered": {
     "source": "OK %1$@ (%2$ld bytes, mode %3$@) delivered over the link",
     "arguments": [
       2
-    ]
-  },
-  "cli.vm.tree.hiddenTabs": {
-    "source": "(+%d hidden)",
-    "arguments": [
-      1
     ]
   },
   "cli.vm.tree.localSummary": {
@@ -238,12 +214,6 @@
       1
     ]
   },
-  "cloudTree.deleteWorkspace.message.other": {
-    "source": "Its %d terminals are killed with it. To keep them, use “Close Workspace” instead — they move to the Terminals pool.",
-    "arguments": [
-      1
-    ]
-  },
   "cloudTree.device.workspaceCount.other": {
     "source": "%lld workspaces",
     "arguments": [
@@ -262,20 +232,8 @@
       1
     ]
   },
-  "cloudTree.terminal.badge.hiddenTabs.help.other": {
-    "source": "%d more tabs in this pane, listed beneath this row. The pane shows this tab.",
-    "arguments": [
-      1
-    ]
-  },
   "cloudTree.terminal.views.other": {
     "source": "%d tabs on the machine show this terminal",
-    "arguments": [
-      1
-    ]
-  },
-  "cloudTree.workspace.hiddenTabs.other": {
-    "source": "%d more tabs",
     "arguments": [
       1
     ]
@@ -284,18 +242,6 @@
     "source": "%d terminals",
     "arguments": [
       1
-    ]
-  },
-  "debug.splitButtonLayout.plusClicks": {
-    "source": "Plus clicks: %d",
-    "arguments": [
-      1
-    ]
-  },
-  "dialog.closeAnchor.message.many": {
-    "source": "Closing this workspace will ungroup “%1$@” and release %2$lld other workspaces.",
-    "arguments": [
-      2
     ]
   },
   "dialog.closeOtherTabs.message.other": {
@@ -493,12 +439,6 @@
       1
     ]
   },
-  "machines.row.daysLeft": {
-    "source": "%d days left",
-    "arguments": [
-      1
-    ]
-  },
   "machines.usage.period.days": {
     "source": "%dd",
     "arguments": [
@@ -575,12 +515,6 @@
     "source": "%@ · %2$lld pending",
     "arguments": [
       2
-    ]
-  },
-  "sessionIndex.section.showMoreCount": {
-    "source": "Show %lld more",
-    "arguments": [
-      1
     ]
   },
   "settings.browser.hiddenWebViewDiscardDelay.minutes": {
@@ -736,18 +670,6 @@
   },
   "textbox.diffComments.many": {
     "source": "%d comments",
-    "arguments": [
-      1
-    ]
-  },
-  "update.readyWaiting.agents": {
-    "source": "Installs and relaunches when %lld agents finish. Agents resume after the relaunch.",
-    "arguments": [
-      1
-    ]
-  },
-  "update.readyWaiting.commands": {
-    "source": "Relaunching will stop %lld running commands. Choose Install Now when you're ready.",
     "arguments": [
       1
     ]

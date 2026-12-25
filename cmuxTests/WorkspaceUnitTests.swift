@@ -3352,68 +3352,6 @@ final class StoredShortcutMatchingTests: XCTestCase {
         )
     }
 
-    func testShortcutRecorderValidationPresentationSurfacesBareKeyMessage() {
-        let presentation = ShortcutRecorderValidationPresentation(
-            attempt: ShortcutRecorderRejectedAttempt(reason: .bareKeyNotAllowed, proposedShortcut: nil),
-            action: .openBrowser,
-            currentShortcut: KeyboardShortcutSettings.Action.openBrowser.defaultShortcut
-        )
-
-        XCTAssertEqual(presentation?.message, "Shortcuts must include ⌘ ⌥ ⌃ or ⇧")
-        XCTAssertNil(presentation?.swapButtonTitle)
-        XCTAssertFalse(presentation?.canSwap ?? true)
-        XCTAssertEqual(presentation?.undoButtonTitle, "Undo")
-    }
-
-    func testShortcutRecorderValidationPresentationSurfacesConflictActionAndSwapAffordance() {
-        let presentation = ShortcutRecorderValidationPresentation(
-            attempt: ShortcutRecorderRejectedAttempt(
-                reason: .conflictsWithAction(.newSurface),
-                proposedShortcut: StoredShortcut(key: "t", command: true, shift: false, option: false, control: false)
-            ),
-            action: .openBrowser,
-            currentShortcut: KeyboardShortcutSettings.Action.openBrowser.defaultShortcut,
-            shortcutForAction: { $0.defaultShortcut }
-        )
-
-        XCTAssertEqual(presentation?.message, "This shortcut conflicts with New Surface (⌘T). Swap shortcuts?")
-        XCTAssertEqual(presentation?.swapButtonTitle, "Swap")
-        XCTAssertTrue(presentation?.canSwap ?? false)
-        XCTAssertEqual(presentation?.undoButtonTitle, "Undo")
-    }
-
-    func testShortcutRecorderValidationPresentationUsesNumberedDisplayOnlyForNumberedConflicts() {
-        let presentation = ShortcutRecorderValidationPresentation(
-            attempt: ShortcutRecorderRejectedAttempt(
-                reason: .conflictsWithAction(.selectWorkspaceByNumber),
-                proposedShortcut: StoredShortcut(key: "2", command: true, shift: false, option: false, control: false)
-            ),
-            action: .openBrowser,
-            currentShortcut: KeyboardShortcutSettings.Action.openBrowser.defaultShortcut,
-            shortcutForAction: { $0.defaultShortcut }
-        )
-
-        XCTAssertEqual(
-            presentation?.message,
-            "This shortcut conflicts with Select Workspace 1…9 (⌘1…9)."
-        )
-        XCTAssertNil(presentation?.swapButtonTitle)
-        XCTAssertFalse(presentation?.canSwap ?? true)
-        XCTAssertEqual(presentation?.undoButtonTitle, "Undo")
-    }
-
-    func testShortcutRecorderValidationPresentationSurfacesReservedSystemMessage() {
-        let presentation = ShortcutRecorderValidationPresentation(
-            attempt: ShortcutRecorderRejectedAttempt(reason: .reservedBySystem, proposedShortcut: nil),
-            action: .showHideAllWindows,
-            currentShortcut: KeyboardShortcutSettings.Action.showHideAllWindows.defaultShortcut
-        )
-
-        XCTAssertEqual(presentation?.message, "This keystroke is reserved by macOS.")
-        XCTAssertNil(presentation?.swapButtonTitle)
-        XCTAssertFalse(presentation?.canSwap ?? true)
-        XCTAssertEqual(presentation?.undoButtonTitle, "Undo")
-    }
 }
 
 
@@ -8413,43 +8351,6 @@ final class WorkspaceMountPolicyTests: XCTestCase {
     }
 }
 
-
-@MainActor
-final class SidebarWorkspaceShortcutHintMetricsTests: XCTestCase {
-    override func setUp() {
-        super.setUp()
-        SidebarWorkspaceShortcutHintMetrics().resetCacheForTesting()
-    }
-
-    override func tearDown() {
-        SidebarWorkspaceShortcutHintMetrics().resetCacheForTesting()
-        super.tearDown()
-    }
-
-    func testHintWidthCachesRepeatedMeasurements() {
-        XCTAssertEqual(SidebarWorkspaceShortcutHintMetrics().measurementCountForTesting(), 0)
-
-        let first = SidebarWorkspaceShortcutHintMetrics().hintWidth(for: "⌘1")
-        XCTAssertGreaterThan(first, 0)
-        XCTAssertEqual(SidebarWorkspaceShortcutHintMetrics().measurementCountForTesting(), 1)
-
-        let second = SidebarWorkspaceShortcutHintMetrics().hintWidth(for: "⌘1")
-        XCTAssertEqual(second, first)
-        XCTAssertEqual(SidebarWorkspaceShortcutHintMetrics().measurementCountForTesting(), 1)
-
-        _ = SidebarWorkspaceShortcutHintMetrics().hintWidth(for: "⌘2")
-        XCTAssertEqual(SidebarWorkspaceShortcutHintMetrics().measurementCountForTesting(), 2)
-    }
-
-    func testSlotWidthAppliesMinimumAndDebugInset() {
-        let nilLabelWidth = SidebarWorkspaceShortcutHintMetrics().slotWidth(label: nil, debugXOffset: 999)
-        XCTAssertEqual(nilLabelWidth, 28)
-
-        let base = SidebarWorkspaceShortcutHintMetrics().slotWidth(label: "⌘1", debugXOffset: 0)
-        let widened = SidebarWorkspaceShortcutHintMetrics().slotWidth(label: "⌘1", debugXOffset: 10)
-        XCTAssertGreaterThan(widened, base)
-    }
-}
 
 final class ExtensionWorktreePrototypeTests: XCTestCase {
     func testPipeOutputCollectorDrainsBufferedOutputOnFinish() async throws {

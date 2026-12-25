@@ -394,10 +394,6 @@
     "class": "syntax",
     "source": "browser design-mode enable|disable|toggle|status [--surface <id>]"
   },
-  "cli.browser.engine.option": {
-    "source": "[--engine <webkit|chromium>]",
-    "class": "syntax"
-  },
   "cli.browser.help.viewportUsage": {
     "class": "syntax",
     "source": "viewport <width> <height> | reset"
@@ -461,10 +457,6 @@
   "cli.help.fork": {
     "class": "syntax",
     "source": "fork [--surface <id|ref>] <kind> <checkpoint-id> | fork --surface [id|ref]"
-  },
-  "cli.help.ios": {
-    "class": "syntax",
-    "source": "ios <subcommand> [args] [--surface <id|ref|index>]"
   },
   "cli.help.restore": {
     "class": "syntax",
@@ -601,13 +593,6 @@
     "class": "syntax",
     "source": "workspaces/"
   },
-  "cli.vpn.status.backend": {
-    "source": "Backend: %@",
-    "identityLocales": {
-      "de": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required.",
-      "es": "Reviewed shared native developer term, abbreviation, or borrowed technical noun. The translated entry is still required."
-    }
-  },
   "clipboard.sshError.item": {
     "class": "format",
     "source": "%lld. %@ (%@): %@"
@@ -661,10 +646,6 @@
     "identityLocales": {
       "es": "Reviewed shared native developer term, abbreviation, or borrowed technical noun. The translated entry is still required."
     }
-  },
-  "cloudTree.terminal.badge.views": {
-    "class": "format",
-    "source": "×%d"
   },
   "cloudTree.terminal.untitled": {
     "source": "terminal",
@@ -1116,27 +1097,6 @@
       "es": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required."
     }
   },
-  "debug.splitButtonLayout.hoverSegment.caret": {
-    "source": "Caret",
-    "identityLocales": {
-      "de": "Reviewed shared native developer term, abbreviation, or borrowed technical noun. The translated entry is still required."
-    }
-  },
-  "debug.splitButtonLayout.hoverSegment.plus": {
-    "source": "Plus",
-    "identityLocales": {
-      "de": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required.",
-      "fr": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required."
-    }
-  },
-  "debug.splitButtonLayout.option.controlBackground": {
-    "source": "controlBackgroundColor",
-    "class": "technical"
-  },
-  "debug.splitButtonLayout.option.windowBackground": {
-    "source": "windowBackgroundColor",
-    "class": "technical"
-  },
   "debug.tabBarBackdropLab.leftSidebar": {
     "source": "L",
     "identityLocales": {
@@ -1165,18 +1125,6 @@
   },
   "debug.titlebarLayoutDebug.style": {
     "source": "Style",
-    "identityLocales": {
-      "fr": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required."
-    }
-  },
-  "detail.mode": {
-    "source": "Mode",
-    "identityLocales": {
-      "fr": "Established UI or technical term with the same spelling in this locale; a translated entry is still required."
-    }
-  },
-  "detail.section": {
-    "source": "Section",
     "identityLocales": {
       "fr": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required."
     }
@@ -1815,18 +1763,6 @@
       "fr": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required."
     }
   },
-  "machines.new.image.label": {
-    "source": "Image",
-    "identityLocales": {
-      "fr": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required."
-    }
-  },
-  "machines.new.name.label": {
-    "source": "Name",
-    "identityLocales": {
-      "de": "Established UI or technical term with the same spelling in this locale; a translated entry is still required."
-    }
-  },
   "machines.new.plan.multi": {
     "source": "%1$d of %2$d machines in use",
     "identityLocales": {
@@ -1851,10 +1787,6 @@
     "source": "%d GB RAM",
     "class": "format"
   },
-  "machines.new.size.ram": {
-    "source": "RAM",
-    "class": "technical"
-  },
   "machines.stats.cpu": {
     "class": "technical",
     "source": "CPU",
@@ -1868,12 +1800,6 @@
       "pt-BR": "Established resource abbreviation with the same spelling; an explicit translated catalog entry remains required.",
       "th": "Established resource abbreviation with the same spelling; an explicit translated catalog entry remains required.",
       "tr": "Established resource abbreviation with the same spelling; an explicit translated catalog entry remains required."
-    }
-  },
-  "machines.stats.memory": {
-    "source": "Mem",
-    "identityLocales": {
-      "es": "Reviewed native word, technical abbreviation, or SaaS tier name with the same spelling in this context."
     }
   },
   "machines.stats.provisioned": {
@@ -1981,10 +1907,6 @@
       "de": "Established UI or technical term with the same spelling in this locale; a translated entry is still required."
     }
   },
-  "menu.history.recentlyClosed.menuItemFormat": {
-    "class": "format",
-    "source": "%1$@ (%2$@)"
-  },
   "menu.history.recentlyClosed.panel.agentSession": {
     "source": "Agent",
     "identityLocales": {
@@ -2058,18 +1980,6 @@
     "class": "brand",
     "source": "cmux INTERNAL"
   },
-  "mode.compact": {
-    "source": "Compact",
-    "identityLocales": {
-      "fr": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required."
-    }
-  },
-  "mode.system": {
-    "source": "System",
-    "identityLocales": {
-      "de": "Established UI or technical term with the same spelling in this locale; a translated entry is still required."
-    }
-  },
   "notification.desktop.defaultTerminalTitle": {
     "source": "Terminal",
     "identityLocales": {
@@ -2084,38 +1994,10 @@
       "fr": "Established UI or technical term with the same spelling in this locale; a translated entry is still required."
     }
   },
-  "paneMemoryGuardrail.banner.detail": {
-    "source": "%1$@ — %2$@",
-    "class": "format"
-  },
-  "paneMemoryGuardrail.banner.location": {
-    "source": "%1$@ in %2$@",
-    "identityLocales": {
-      "de": "Reviewed native word, technical abbreviation, or SaaS tier name with the same spelling in this context."
-    }
-  },
-  "paneMemoryGuardrail.banner.unnamedPane": {
-    "source": "Terminal",
-    "identityLocales": {
-      "de": "Established UI or technical term with the same spelling in this locale; a translated entry is still required.",
-      "fr": "Established UI or technical term with the same spelling in this locale; a translated entry is still required.",
-      "es": "Established UI or technical term with the same spelling in this locale; a translated entry is still required."
-    }
-  },
   "panel.displayName.fallback": {
     "source": "Tab",
     "identityLocales": {
       "de": "Established UI or technical term with the same spelling in this locale; a translated entry is still required."
-    }
-  },
-  "pricing.enterprise.f3": {
-    "class": "technical",
-    "source": "SOC 2"
-  },
-  "pricing.enterprise.name": {
-    "source": "Enterprise",
-    "identityLocales": {
-      "de": "Reviewed native word, technical abbreviation, or SaaS tier name with the same spelling in this context."
     }
   },
   "pricing.native.compare.concurrent.paid": {
@@ -2137,17 +2019,9 @@
       "de": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required."
     }
   },
-  "pricing.native.eyebrow": {
-    "class": "brand",
-    "source": "cmux Pro"
-  },
   "pricing.native.free.price": {
     "class": "price",
     "source": "$0"
-  },
-  "pricing.native.metric.vm.value": {
-    "class": "technical",
-    "source": "4 vCPU / 16 GB"
   },
   "pricing.native.plan.enterprise": {
     "source": "Enterprise",
@@ -2169,37 +2043,11 @@
     "class": "price",
     "source": "$50"
   },
-  "pricing.native.size.large.rate": {
-    "class": "price",
-    "source": "$0.80"
-  },
-  "pricing.native.size.medium.rate": {
-    "class": "price",
-    "source": "$0.40"
-  },
-  "pricing.native.size.small.rate": {
-    "class": "price",
-    "source": "$0.20"
-  },
   "pricing.native.team.price": {
     "class": "price",
     "source": "$60"
   },
-  "pricing.pro.name": {
-    "class": "brand",
-    "source": "cmux Pro"
-  },
   "pricing.pro.workspace.title": {
-    "class": "brand",
-    "source": "cmux Pro"
-  },
-  "pricing.team.name": {
-    "source": "Team",
-    "identityLocales": {
-      "de": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required."
-    }
-  },
-  "pricing.window.title": {
     "class": "brand",
     "source": "cmux Pro"
   },
@@ -2363,30 +2211,6 @@
   },
   "sessionIndex.agent.opencode": {
     "source": "OpenCode",
-    "identityLocales": {
-      "ar": "Agent product names are invariant brand names; the translated entry is still required.",
-      "bs": "Agent product names are invariant brand names; the translated entry is still required.",
-      "da": "Agent product names are invariant brand names; the translated entry is still required.",
-      "de": "Agent product names are invariant brand names; the translated entry is still required.",
-      "es": "Agent product names are invariant brand names; the translated entry is still required.",
-      "fr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "it": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ja": "Agent product names are invariant brand names; the translated entry is still required.",
-      "km": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ko": "Agent product names are invariant brand names; the translated entry is still required.",
-      "nb": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pl": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pt-BR": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ru": "Agent product names are invariant brand names; the translated entry is still required.",
-      "th": "Agent product names are invariant brand names; the translated entry is still required.",
-      "tr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "uk": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hans": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hant": "Agent product names are invariant brand names; the translated entry is still required."
-    }
-  },
-  "sessionIndex.agent.pi": {
-    "source": "Pi",
     "identityLocales": {
       "ar": "Agent product names are invariant brand names; the translated entry is still required.",
       "bs": "Agent product names are invariant brand names; the translated entry is still required.",
@@ -2577,14 +2401,6 @@
   "settings.browser.defaultZoomLevel.percent": {
     "class": "format",
     "source": "%lld%%"
-  },
-  "settings.browser.engine.chromium": {
-    "source": "Chromium",
-    "class": "brand"
-  },
-  "settings.browser.engine.webkit": {
-    "source": "WebKit",
-    "class": "brand"
   },
   "settings.browser.searchEngine.baidu": {
     "source": "Baidu",
@@ -2782,19 +2598,6 @@
       "de": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required."
     }
   },
-  "settings.networking.private.name": {
-    "source": "Name",
-    "identityLocales": {
-      "de": "Established UI or technical term with the same spelling in this locale; a translated entry is still required."
-    }
-  },
-  "settings.networking.private.port": {
-    "source": "Port",
-    "identityLocales": {
-      "de": "Established UI or technical term with the same spelling in this locale; a translated entry is still required.",
-      "fr": "Established UI or technical term with the same spelling in this locale; a translated entry is still required."
-    }
-  },
   "settings.notifications.command.placeholder": {
     "class": "syntax",
     "source": "say \"done\""
@@ -2941,30 +2744,6 @@
     "class": "technical",
     "source": "pt"
   },
-  "settings.sidebarAppearance.fontSize.points": {
-    "class": "format",
-    "source": "%@ pt"
-  },
-  "settings.terminal.resumeCommands.cwdOnlySummary": {
-    "source": "cwd: %@",
-    "class": "format"
-  },
-  "settings.terminal.resumeCommands.envSummary": {
-    "source": "env: %@",
-    "class": "format"
-  },
-  "settings.terminal.resumeCommands.policy.auto": {
-    "source": "Auto",
-    "identityLocales": {
-      "de": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required."
-    }
-  },
-  "settings.terminal.resumeCommands.policy.manual": {
-    "source": "Manual",
-    "identityLocales": {
-      "es": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required."
-    }
-  },
   "settings.terminal.scrollSpeed.value": {
     "class": "format",
     "source": "%.2f×"
@@ -2982,10 +2761,6 @@
     "identityLocales": {
       "de": "Block is the German word for a block cursor shape and has the same spelling as English."
     }
-  },
-  "settings.terminal.tabBarFontSize.points": {
-    "class": "format",
-    "source": "%@ pt"
   },
   "settings.textBox.submitAction.codex": {
     "class": "syntax",
@@ -3448,342 +3223,6 @@
     "class": "syntax",
     "source": "you@example.com"
   },
-  "taskManager.agent.amp": {
-    "source": "Amp",
-    "identityLocales": {
-      "ar": "Agent product names are invariant brand names; the translated entry is still required.",
-      "bs": "Agent product names are invariant brand names; the translated entry is still required.",
-      "da": "Agent product names are invariant brand names; the translated entry is still required.",
-      "de": "Agent product names are invariant brand names; the translated entry is still required.",
-      "es": "Agent product names are invariant brand names; the translated entry is still required.",
-      "fr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "it": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ja": "Agent product names are invariant brand names; the translated entry is still required.",
-      "km": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ko": "Agent product names are invariant brand names; the translated entry is still required.",
-      "nb": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pl": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pt-BR": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ru": "Agent product names are invariant brand names; the translated entry is still required.",
-      "th": "Agent product names are invariant brand names; the translated entry is still required.",
-      "tr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "uk": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hans": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hant": "Agent product names are invariant brand names; the translated entry is still required."
-    }
-  },
-  "taskManager.agent.claudeCode": {
-    "source": "Claude Code",
-    "identityLocales": {
-      "ar": "Agent product names are invariant brand names; the translated entry is still required.",
-      "bs": "Agent product names are invariant brand names; the translated entry is still required.",
-      "da": "Agent product names are invariant brand names; the translated entry is still required.",
-      "de": "Agent product names are invariant brand names; the translated entry is still required.",
-      "es": "Agent product names are invariant brand names; the translated entry is still required.",
-      "fr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "it": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ja": "Agent product names are invariant brand names; the translated entry is still required.",
-      "km": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ko": "Agent product names are invariant brand names; the translated entry is still required.",
-      "nb": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pl": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pt-BR": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ru": "Agent product names are invariant brand names; the translated entry is still required.",
-      "th": "Agent product names are invariant brand names; the translated entry is still required.",
-      "tr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "uk": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hans": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hant": "Agent product names are invariant brand names; the translated entry is still required."
-    }
-  },
-  "taskManager.agent.codebuddy": {
-    "source": "CodeBuddy",
-    "identityLocales": {
-      "ar": "Agent product names are invariant brand names; the translated entry is still required.",
-      "bs": "Agent product names are invariant brand names; the translated entry is still required.",
-      "da": "Agent product names are invariant brand names; the translated entry is still required.",
-      "de": "Agent product names are invariant brand names; the translated entry is still required.",
-      "es": "Agent product names are invariant brand names; the translated entry is still required.",
-      "fr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "it": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ja": "Agent product names are invariant brand names; the translated entry is still required.",
-      "km": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ko": "Agent product names are invariant brand names; the translated entry is still required.",
-      "nb": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pl": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pt-BR": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ru": "Agent product names are invariant brand names; the translated entry is still required.",
-      "th": "Agent product names are invariant brand names; the translated entry is still required.",
-      "tr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "uk": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hans": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hant": "Agent product names are invariant brand names; the translated entry is still required."
-    }
-  },
-  "taskManager.agent.codex": {
-    "source": "Codex",
-    "identityLocales": {
-      "ar": "Agent product names are invariant brand names; the translated entry is still required.",
-      "bs": "Agent product names are invariant brand names; the translated entry is still required.",
-      "da": "Agent product names are invariant brand names; the translated entry is still required.",
-      "de": "Agent product names are invariant brand names; the translated entry is still required.",
-      "es": "Agent product names are invariant brand names; the translated entry is still required.",
-      "fr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "it": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ja": "Agent product names are invariant brand names; the translated entry is still required.",
-      "km": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ko": "Agent product names are invariant brand names; the translated entry is still required.",
-      "nb": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pl": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pt-BR": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ru": "Agent product names are invariant brand names; the translated entry is still required.",
-      "th": "Agent product names are invariant brand names; the translated entry is still required.",
-      "tr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "uk": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hans": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hant": "Agent product names are invariant brand names; the translated entry is still required."
-    }
-  },
-  "taskManager.agent.copilot": {
-    "source": "Copilot",
-    "identityLocales": {
-      "ar": "Agent product names are invariant brand names; the translated entry is still required.",
-      "bs": "Agent product names are invariant brand names; the translated entry is still required.",
-      "da": "Agent product names are invariant brand names; the translated entry is still required.",
-      "de": "Agent product names are invariant brand names; the translated entry is still required.",
-      "es": "Agent product names are invariant brand names; the translated entry is still required.",
-      "fr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "it": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ja": "Agent product names are invariant brand names; the translated entry is still required.",
-      "km": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ko": "Agent product names are invariant brand names; the translated entry is still required.",
-      "nb": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pl": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pt-BR": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ru": "Agent product names are invariant brand names; the translated entry is still required.",
-      "th": "Agent product names are invariant brand names; the translated entry is still required.",
-      "tr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "uk": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hans": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hant": "Agent product names are invariant brand names; the translated entry is still required."
-    }
-  },
-  "taskManager.agent.cursor": {
-    "source": "Cursor",
-    "identityLocales": {
-      "ar": "Agent product names are invariant brand names; the translated entry is still required.",
-      "bs": "Agent product names are invariant brand names; the translated entry is still required.",
-      "da": "Agent product names are invariant brand names; the translated entry is still required.",
-      "de": "Agent product names are invariant brand names; the translated entry is still required.",
-      "es": "Agent product names are invariant brand names; the translated entry is still required.",
-      "fr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "it": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ja": "Agent product names are invariant brand names; the translated entry is still required.",
-      "km": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ko": "Agent product names are invariant brand names; the translated entry is still required.",
-      "nb": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pl": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pt-BR": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ru": "Agent product names are invariant brand names; the translated entry is still required.",
-      "th": "Agent product names are invariant brand names; the translated entry is still required.",
-      "tr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "uk": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hans": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hant": "Agent product names are invariant brand names; the translated entry is still required."
-    }
-  },
-  "taskManager.agent.factory": {
-    "source": "Factory",
-    "identityLocales": {
-      "ar": "Agent product names are invariant brand names; the translated entry is still required.",
-      "bs": "Agent product names are invariant brand names; the translated entry is still required.",
-      "da": "Agent product names are invariant brand names; the translated entry is still required.",
-      "de": "Agent product names are invariant brand names; the translated entry is still required.",
-      "es": "Agent product names are invariant brand names; the translated entry is still required.",
-      "fr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "it": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ja": "Agent product names are invariant brand names; the translated entry is still required.",
-      "km": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ko": "Agent product names are invariant brand names; the translated entry is still required.",
-      "nb": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pl": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pt-BR": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ru": "Agent product names are invariant brand names; the translated entry is still required.",
-      "th": "Agent product names are invariant brand names; the translated entry is still required.",
-      "tr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "uk": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hans": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hant": "Agent product names are invariant brand names; the translated entry is still required."
-    }
-  },
-  "taskManager.agent.gemini": {
-    "source": "Gemini",
-    "identityLocales": {
-      "ar": "Agent product names are invariant brand names; the translated entry is still required.",
-      "bs": "Agent product names are invariant brand names; the translated entry is still required.",
-      "da": "Agent product names are invariant brand names; the translated entry is still required.",
-      "de": "Agent product names are invariant brand names; the translated entry is still required.",
-      "es": "Agent product names are invariant brand names; the translated entry is still required.",
-      "fr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "it": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ja": "Agent product names are invariant brand names; the translated entry is still required.",
-      "km": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ko": "Agent product names are invariant brand names; the translated entry is still required.",
-      "nb": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pl": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pt-BR": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ru": "Agent product names are invariant brand names; the translated entry is still required.",
-      "th": "Agent product names are invariant brand names; the translated entry is still required.",
-      "tr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "uk": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hans": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hant": "Agent product names are invariant brand names; the translated entry is still required."
-    }
-  },
-  "taskManager.agent.grok": {
-    "source": "Grok",
-    "identityLocales": {
-      "ar": "Agent product names are invariant brand names; the translated entry is still required.",
-      "bs": "Agent product names are invariant brand names; the translated entry is still required.",
-      "da": "Agent product names are invariant brand names; the translated entry is still required.",
-      "de": "Agent product names are invariant brand names; the translated entry is still required.",
-      "es": "Agent product names are invariant brand names; the translated entry is still required.",
-      "fr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "it": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ja": "Agent product names are invariant brand names; the translated entry is still required.",
-      "km": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ko": "Agent product names are invariant brand names; the translated entry is still required.",
-      "nb": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pl": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pt-BR": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ru": "Agent product names are invariant brand names; the translated entry is still required.",
-      "th": "Agent product names are invariant brand names; the translated entry is still required.",
-      "tr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "uk": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hans": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hant": "Agent product names are invariant brand names; the translated entry is still required."
-    }
-  },
-  "taskManager.agent.hermesAgent": {
-    "source": "Hermes Agent",
-    "identityLocales": {
-      "ar": "Agent product names are invariant brand names; the translated entry is still required.",
-      "bs": "Agent product names are invariant brand names; the translated entry is still required.",
-      "da": "Agent product names are invariant brand names; the translated entry is still required.",
-      "de": "Agent product names are invariant brand names; the translated entry is still required.",
-      "es": "Agent product names are invariant brand names; the translated entry is still required.",
-      "fr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "it": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ja": "Agent product names are invariant brand names; the translated entry is still required.",
-      "km": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ko": "Agent product names are invariant brand names; the translated entry is still required.",
-      "nb": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pl": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pt-BR": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ru": "Agent product names are invariant brand names; the translated entry is still required.",
-      "th": "Agent product names are invariant brand names; the translated entry is still required.",
-      "tr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "uk": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hans": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hant": "Agent product names are invariant brand names; the translated entry is still required."
-    }
-  },
-  "taskManager.agent.opencode": {
-    "source": "OpenCode",
-    "identityLocales": {
-      "ar": "Agent product names are invariant brand names; the translated entry is still required.",
-      "bs": "Agent product names are invariant brand names; the translated entry is still required.",
-      "da": "Agent product names are invariant brand names; the translated entry is still required.",
-      "de": "Agent product names are invariant brand names; the translated entry is still required.",
-      "es": "Agent product names are invariant brand names; the translated entry is still required.",
-      "fr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "it": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ja": "Agent product names are invariant brand names; the translated entry is still required.",
-      "km": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ko": "Agent product names are invariant brand names; the translated entry is still required.",
-      "nb": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pl": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pt-BR": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ru": "Agent product names are invariant brand names; the translated entry is still required.",
-      "th": "Agent product names are invariant brand names; the translated entry is still required.",
-      "tr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "uk": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hans": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hant": "Agent product names are invariant brand names; the translated entry is still required."
-    }
-  },
-  "taskManager.agent.pi": {
-    "source": "Pi",
-    "identityLocales": {
-      "ar": "Agent product names are invariant brand names; the translated entry is still required.",
-      "bs": "Agent product names are invariant brand names; the translated entry is still required.",
-      "da": "Agent product names are invariant brand names; the translated entry is still required.",
-      "de": "Agent product names are invariant brand names; the translated entry is still required.",
-      "es": "Agent product names are invariant brand names; the translated entry is still required.",
-      "fr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "it": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ja": "Agent product names are invariant brand names; the translated entry is still required.",
-      "km": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ko": "Agent product names are invariant brand names; the translated entry is still required.",
-      "nb": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pl": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pt-BR": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ru": "Agent product names are invariant brand names; the translated entry is still required.",
-      "th": "Agent product names are invariant brand names; the translated entry is still required.",
-      "tr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "uk": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hans": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hant": "Agent product names are invariant brand names; the translated entry is still required."
-    }
-  },
-  "taskManager.agent.qoder": {
-    "source": "Qoder",
-    "identityLocales": {
-      "ar": "Agent product names are invariant brand names; the translated entry is still required.",
-      "bs": "Agent product names are invariant brand names; the translated entry is still required.",
-      "da": "Agent product names are invariant brand names; the translated entry is still required.",
-      "de": "Agent product names are invariant brand names; the translated entry is still required.",
-      "es": "Agent product names are invariant brand names; the translated entry is still required.",
-      "fr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "it": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ja": "Agent product names are invariant brand names; the translated entry is still required.",
-      "km": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ko": "Agent product names are invariant brand names; the translated entry is still required.",
-      "nb": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pl": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pt-BR": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ru": "Agent product names are invariant brand names; the translated entry is still required.",
-      "th": "Agent product names are invariant brand names; the translated entry is still required.",
-      "tr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "uk": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hans": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hant": "Agent product names are invariant brand names; the translated entry is still required."
-    }
-  },
-  "taskManager.agent.rovodev": {
-    "source": "Rovo Dev",
-    "identityLocales": {
-      "ar": "Agent product names are invariant brand names; the translated entry is still required.",
-      "bs": "Agent product names are invariant brand names; the translated entry is still required.",
-      "da": "Agent product names are invariant brand names; the translated entry is still required.",
-      "de": "Agent product names are invariant brand names; the translated entry is still required.",
-      "es": "Agent product names are invariant brand names; the translated entry is still required.",
-      "fr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "it": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ja": "Agent product names are invariant brand names; the translated entry is still required.",
-      "km": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ko": "Agent product names are invariant brand names; the translated entry is still required.",
-      "nb": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pl": "Agent product names are invariant brand names; the translated entry is still required.",
-      "pt-BR": "Agent product names are invariant brand names; the translated entry is still required.",
-      "ru": "Agent product names are invariant brand names; the translated entry is still required.",
-      "th": "Agent product names are invariant brand names; the translated entry is still required.",
-      "tr": "Agent product names are invariant brand names; the translated entry is still required.",
-      "uk": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hans": "Agent product names are invariant brand names; the translated entry is still required.",
-      "zh-Hant": "Agent product names are invariant brand names; the translated entry is still required."
-    }
-  },
   "taskManager.column.cpu": {
     "class": "technical",
     "source": "CPU"
@@ -3895,18 +3334,6 @@
       "fr": "Established UI or technical term with the same spelling in this locale; a translated entry is still required."
     }
   },
-  "toolbar.layout.canvas": {
-    "source": "Canvas",
-    "identityLocales": {
-      "de": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required."
-    }
-  },
-  "toolbar.layout.label": {
-    "source": "Layout",
-    "identityLocales": {
-      "de": "Reviewed native UI spelling, established developer terminology, or the named macOS Dock component; an explicit translated entry remains required."
-    }
-  },
   "update.error.details.code": {
     "source": "Code",
     "identityLocales": {
@@ -3947,10 +3374,6 @@
     "identityLocales": {
       "de": "Reviewed shared native developer term, abbreviation, or borrowed technical noun. The translated entry is still required."
     }
-  },
-  "cloudTree.terminal.badge.hiddenTabs": {
-    "source": "+%d",
-    "class": "format"
   },
   "cloudTree.group.displays": {
     "source": "Displays",
@@ -4029,21 +3452,6 @@
   "pricing.native.go.price": {
     "source": "$15",
     "class": "format"
-  },
-  "cloud.ports.title": {
-    "source": "Ports",
-    "identityLocales": {
-      "de": "Standard technical UI term with the same spelling in this language.",
-      "fr": "Standard technical UI term with the same spelling in this language."
-    }
-  },
-  "cloud.ports.status": {
-    "source": "Status",
-    "identityLocales": {
-      "de": "Standard technical UI term with the same spelling in this language.",
-      "da": "Standard technical UI term with the same spelling in this language.",
-      "nb": "Standard technical UI term with the same spelling in this language."
-    }
   },
   "cloudTree.resources.loading.symbol": {
     "source": "…",
@@ -4485,19 +3893,6 @@
       "zh-Hant": "Command-line syntax is invariant across locales; the translated catalog entry is still required."
     }
   },
-  "pricing.native.compare.concurrent.free": {
-    "source": "1",
-    "identityLocales": {
-      "de": "The concurrent machine count is a numeric plan limit and is invariant across locales.",
-      "fr": "The concurrent machine count is a numeric plan limit and is invariant across locales.",
-      "ar": "The concurrent machine count is a numeric plan limit and is invariant across locales.",
-      "es": "The concurrent machine count is a numeric plan limit and is invariant across locales.",
-      "zh-Hant": "The concurrent machine count is a numeric plan limit and is invariant across locales.",
-      "zh-Hans": "The concurrent machine count is a numeric plan limit and is invariant across locales.",
-      "ko": "The concurrent machine count is a numeric plan limit and is invariant across locales.",
-      "ja": "The concurrent machine count is a numeric plan limit and is invariant across locales."
-    }
-  },
   "machines.new.plan.retry": {
     "source": "Retry",
     "identityLocales": {
@@ -4787,20 +4182,6 @@
           "Loading your Cloud machine plan…"
         ]
       }
-    }
-  },
-  "surfaceTabBar.compact.menu.terminal": {
-    "source": "Terminal",
-    "identityLocales": {
-      "de": "Established UI or technical term with the same spelling in this locale; a translated entry is still required.",
-      "fr": "Established UI or technical term with the same spelling in this locale; a translated entry is still required.",
-      "es": "Established UI or technical term with the same spelling in this locale; a translated entry is still required."
-    }
-  },
-  "surfaceTabBar.compact.menu.browser": {
-    "source": "Browser",
-    "identityLocales": {
-      "de": "Established UI or technical term with the same spelling in this locale; a translated entry is still required."
     }
   },
   "cloudTree.group.coderouter": {
