@@ -12,6 +12,11 @@ export async function testCare(t, { env, cmux, json, project }) {
   const tell = (agent, event, surface, input) => fetch(`${env.ATC_URL}/hook/${agent}`, { method: 'POST', headers: { authorization: `Bearer ${env.ATC_KEY}`, 'x-surface': surface }, body: JSON.stringify({ event, input: { cwd: project, ...input } }) });
   const lines = async () => (await t.page.locator('.line.agent').allTextContents()).join('\n');
   const shows = (...texts) => until(texts.join(' '), async () => (await t.page.locator('.line.agent').allTextContents()).some((line) => texts.every((text) => line.includes(text))));
+  /** Puts `folder` first on the app's PATH. Gives what puts it back. */
+  const onPath = async (folder) => {
+    const before = await t.app.evaluate((_electron, added) => { const name = Object.keys(process.env).find((each) => each.toUpperCase() === 'PATH'); const was = process.env[name]; process.env[name] = added + (process.platform === 'win32' ? ';' : ':') + was; return [name, was]; }, folder);
+    return () => t.app.evaluate((_electron, [name, was]) => { process.env[name] = was; }, before);
+  };
   const card = (text) => t.page.locator('.request', { hasText: text });
   /** Changes settings as you would: `change` gives a field's label its value. */
   const save = async (change) => {
@@ -83,10 +88,16 @@ console.log(JSON.stringify(told));
   });
 
   await step('idle agents out of sight sleep, and go on when you come back', async () => {
+    // It keeps running, as an agent does: back at its prompt, a shell says the agent is gone.
+    const bin = path.join(root, 'sleepers');
+    fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, 'campfire.mjs'), "console.log(`campfire-runs ${process.argv.slice(2).join(' ')}`); process.stdin.resume();");
+    fs.writeFileSync(path.join(bin, isWin ? 'campfire.cmd' : 'campfire'), isWin ? '@node "%~dp0campfire.mjs" %*\r\n' : `#!/bin/sh\nexec node "${bin}/campfire.mjs" "$@"\n`, { mode: 0o755 });
+    const putBack = await onPath(bin);
     const tabs = [];
     for (const [n, name] of [[1, 'first'], [2, 'second']]) {
-      const { surface_ref: ref, surface_id: id } = await json('--id-format', 'both', 'new-surface', '--command', `echo up-${n}`);
-      await until('its shell', async () => (await cmux('read-screen', '--surface', ref)).includes(`up-${n}`));
+      const { surface_ref: ref, surface_id: id } = await json('--id-format', 'both', 'new-surface', '--command', `campfire up-${n}`);
+      await until('the agent', async () => (await cmux('read-screen', '--surface', ref)).includes(`campfire-runs up-${n}`));
       await tell('campfire', 'prompt', id, { session_id: `camp-${n}`, prompt: `The ${name} chat` });
       tabs.push({ ref, id });
     }
@@ -97,14 +108,14 @@ console.log(JSON.stringify(told));
     await shows('The first chat', 'Done');
     await cmux('send', '--surface', one.ref, 'half a thought');
     await assert.rejects(cmux('agent', 'hibernate', one.ref), /have not sent/);
-    await cmux('send-key', '--surface', one.ref, 'ctrl+c');
+    await cmux('send-key', '--surface', one.ref, 'enter');
     await cmux('agent', 'hibernate', one.ref);
     await shows('The first chat', 'Asleep');
     assert.equal(await t.page.evaluate((id) => window.host.shell(id), one.id), '', 'its terminal ended');
     await t.page.screenshot({ path: path.join(out, 'asleep.png') });
     await assert.rejects(cmux('agent', 'hibernate', one.ref), /sleeps already/);
     await cmux('agent', 'wake', one.ref);
-    await until('the chat to go on', async () => (await cmux('read-screen', '--surface', one.ref)).includes('campfire --session camp-1'));
+    await until('the chat to go on', async () => (await cmux('read-screen', '--surface', one.ref)).includes('campfire-runs --session camp-1'));
     assert.match(await cmux('read-screen', '--surface', one.ref, '--scrollback'), /up-1/, 'what it showed is there');
     await until('no agent asleep', async () => !(await lines()).includes('Asleep'));
 
@@ -122,8 +133,9 @@ console.log(JSON.stringify(told));
     await cmux('agent-hibernation', 'off');
     await save({ 'Agents that stay awake': 12 });
     await cmux('focus-surface', two.ref);
-    await until('a visit to wake it', async () => (await cmux('read-screen', '--surface', two.ref)).includes('campfire --session camp-2'));
+    await until('a visit to wake it', async () => (await cmux('read-screen', '--surface', two.ref)).includes('campfire-runs --session camp-2'));
     for (const { ref } of tabs) await cmux('close-surface', '--surface', ref);
+    await putBack();
   });
 
   await step('workspaces are named after their chats, but not one you named', async () => {
@@ -132,7 +144,7 @@ console.log(JSON.stringify(told));
     fs.writeFileSync(path.join(bin, 'omp.mjs'), `import fs from 'node:fs'; const args = process.argv.slice(2); const file = args.find((arg) => arg.startsWith('@')).slice(1);
 fs.writeFileSync(${JSON.stringify(path.join(root, 'named.json'))}, JSON.stringify({ args, asked: fs.readFileSync(file, 'utf8'), key: process.env.ATC_KEY || '' })); console.log('\\n"Parser Repair"');`);
     fs.writeFileSync(path.join(bin, isWin ? 'omp.cmd' : 'omp'), isWin ? '@node "%~dp0omp.mjs" %*\r\n' : `#!/bin/sh\nexec node "${bin}/omp.mjs" "$@"\n`, { mode: 0o755 });
-    const before = await t.app.evaluate((_electron, folder) => { const name = Object.keys(process.env).find((each) => each.toUpperCase() === 'PATH'); const was = process.env[name]; process.env[name] = folder + (process.platform === 'win32' ? ';' : ':') + was; return [name, was]; }, bin);
+    const putBack = await onPath(bin);
     const made = await json('--id-format', 'both', 'workspace', 'create', '--cwd', project);
     const nameOf = async () => (await json('--id-format', 'both', 'workspace', 'list')).workspaces.find((each) => each.id === made.workspace_id).title;
     const turn = async (id, prompt) => {
@@ -158,6 +170,6 @@ fs.writeFileSync(${JSON.stringify(path.join(root, 'named.json'))}, JSON.stringif
     assert.equal(await nameOf(), 'My own');
     await save({ 'Name workspaces from chats': false });
     await cmux('workspace', 'close', made.workspace_ref);
-    await t.app.evaluate((_electron, [name, was]) => { process.env[name] = was; }, before);
+    await putBack();
   });
 }
