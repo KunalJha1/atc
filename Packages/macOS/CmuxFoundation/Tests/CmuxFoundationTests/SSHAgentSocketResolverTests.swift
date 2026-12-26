@@ -20,7 +20,7 @@ struct SSHAgentSocketResolverTests {
         (["IdentityAgent=/tmp/configured.sock"], "/tmp/configured.sock"),
         (["identityagent = \"/tmp/agent socket\""], "/tmp/agent socket"),
         (["IdentityAgent=/tmp/first.sock", "IdentityAgent=/tmp/later.sock"], "/tmp/first.sock"),
-    ])
+    ] as [([String], String?)])
     func identityAgentEnvironment(options: [String], expectedSocket: String?) {
         let inherited = ["SSH_AUTH_SOCK": "/tmp/inherited.sock", "OTHER_AGENT": "/tmp/other.sock", "PATH": "/usr/bin"]
         var expected = inherited

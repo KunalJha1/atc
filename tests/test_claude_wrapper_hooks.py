@@ -1021,7 +1021,8 @@ def node_validation_probe(log_path: Path):
     The wrapper validates generated settings with `node -e <script>`; the
     script is the only node invocation that names cron-create-guard.
     """
-    real_node = shutil.which("node")
+    # A version manager's `node` looks for the real one on PATH, where it would find the shim.
+    real_node = subprocess.check_output(["node", "-p", "process.execPath"], text=True).strip()
 
     def setup(tmp: Path, env: dict) -> None:
         sandbox_home = tmp / "home"
