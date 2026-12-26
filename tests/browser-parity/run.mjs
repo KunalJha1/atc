@@ -45,7 +45,7 @@ export function loadScenario(file) {
   const skip = /^\/\/ oracle: skip\b(.*)$/m.exec(text);
   const cells = [];
   let current = { session: null, capture: false, lines: [] };
-  for (const line of text.split("\n")) {
+  for (const line of text.split(/\r?\n/)) {
     const m = /^\/\/ ---- cell\b(.*)$/.exec(line);
     if (m) {
       cells.push(current);

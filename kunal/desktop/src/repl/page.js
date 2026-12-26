@@ -43,6 +43,7 @@ class Page extends EventEmitter {
     await Promise.all([this.call('Page.enable', {}, cdp), this.call('Runtime.enable', {}, cdp), this.call('Network.enable', {}, cdp), this.call('Page.setLifecycleEventsEnabled', { enabled: true }, cdp),
       this.call('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'iframe' }] }, cdp),
       ...(cdp ? [] : [this.call('Emulation.setFocusEmulationEnabled', { enabled: true })]),
+      ...(this.barless ? [this.call('Emulation.setScrollbarsHidden', { hidden: true }, cdp)] : []),
       ...this.scripts.map((source) => this.addScriptIn(source, cdp))]);
     if (cdp) await this.call('Runtime.runIfWaitingForDebugger', {}, cdp);
     this.emit('prepared', cdp);
@@ -50,6 +51,8 @@ class Page extends EventEmitter {
   /** Every process of the page. */
   sessions() { return [...new Set(['', ...[...this.frames.values()].map((frame) => frame.cdp)])]; }
   async addScriptIn(source, cdp) { await this.call('Runtime.addBinding', { name: '__cmuxReplClipboard' }, cdp); await this.call('Page.addScriptToEvaluateOnNewDocument', { source }, cdp); }
+  /** Without scroll bars a page has all of its width, as on a Mac, where they lie over it. */
+  async bars(shown) { this.barless = !shown; await Promise.all(this.sessions().map((cdp) => this.call('Emulation.setScrollbarsHidden', { hidden: !shown }, cdp))); }
   /** Runs `source` in every document from now on, before the page's own scripts. */
   async addScript(source) { this.scripts.push(source); await Promise.all(this.sessions().map((cdp) => this.addScriptIn(source, cdp))); }
 

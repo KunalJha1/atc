@@ -462,6 +462,21 @@ test("fs sandbox: the session directory and the temp directory only", () => {
   }
 });
 
+test("paths take Windows drives and both slashes, and leave the Mac's alone", () => {
+  const win = ns.api.createPath(() => "C:\\Users\\Ada\\project");
+  assert.equal(win.resolve("a\\b.txt"), "C:/Users/Ada/project/a/b.txt");
+  assert.equal(win.resolve("D:\\x", "..", "y"), "D:/y");
+  assert.equal(win.resolve("/etc/hosts"), "C:/etc/hosts");
+  assert.equal(win.join("C:\\Temp\\", "../x.png"), "C:/x.png");
+  assert.equal(win.dirname("C:\\x"), "C:/");
+  assert.equal(win.basename("C:\\a\\b.txt", ".txt"), "b");
+  assert.equal(win.relative("C:\\a\\b", "c:/A/d"), "../d");
+  assert.deepEqual([win.isAbsolute("C:\\a"), win.isAbsolute("a\\b")], [true, false]);
+  const mac = ns.api.createPath(() => "/work");
+  assert.equal(mac.resolve("a\\b", "C:/x"), "/work/a\\b/C:/x");
+  assert.deepEqual([mac.dirname("/"), mac.dirname("/a"), mac.dirname("a"), mac.normalize("/a/../b/")], ["/", "/", ".", "/b/"]);
+});
+
 test("fs sandbox: rm, rename and lstat act on a link itself; copy and rename keep the destination on failure", () => {
   const base = makeTestDir("cmux-repl-unit-");
   const work = path.join(base, "work");

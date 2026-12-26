@@ -225,6 +225,7 @@ function createHub({ ask, agentSource, clipboardSource }) {
     tab.users.add(driver);
     await tab.page.addScript(`(() => { const send = globalThis.__cmuxReplClipboard; delete globalThis.__cmuxReplClipboard; (${clipboardSource})((message) => { try { send(JSON.stringify(message)); return Promise.resolve(); } catch (error) { return Promise.reject(error); } }); })();`);
     await tab.page.call('Page.setInterceptFileChooserDialog', { enabled: true });
+    await tab.page.bars(false);
     await configure(tab, driver.config);
     if (driver.name) label(tab, driver.name);
     if (driver.blockReason) watchRequests(tab.contents.session);
@@ -267,6 +268,7 @@ function createHub({ ask, agentSource, clipboardSource }) {
       Object.assign(tab, { creator: null, clipboard: [] });
       label(tab, '');
       await tab.page.call('Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {});
+      await tab.page.bars(true).catch(() => {});
       await configure(tab, { ...('userAgent' in driver.config && { userAgent: null }), ...('extraHTTPHeaders' in driver.config && { extraHTTPHeaders: null }) }).catch(() => {});
     }
     if (!tab.users.size) {

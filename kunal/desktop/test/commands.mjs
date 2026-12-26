@@ -44,7 +44,7 @@ export async function testCommands(t) {
   /** Runs `cmux`, as a program in the project's terminal would. */
   const cmux = (...args) => new Promise((resolve, reject) => {
     // The Command Prompt's own quoting is not what is tested here.
-    const child = execFile(env.ATC_APP, [env.ATC_CLI, ...args], { cwd: project, env: { ...env, ELECTRON_RUN_AS_NODE: '1' } }, (error, stdout, stderr) => (error ? reject(new Error(stderr || error.message)) : resolve(stdout.trimEnd())));
+    const child = execFile(env.ATC_APP, [env.ATC_CLI, ...args], { cwd: project, env: { ...env, ELECTRON_RUN_AS_NODE: '1' } }, (error, stdout, stderr) => (error ? reject(new Error([stderr, stdout, error.message].filter(Boolean).join('\n'))) : resolve(stdout.trimEnd())));
     child.stdin.end();
   });
   const json = async (...args) => JSON.parse(await cmux('--json', ...args));

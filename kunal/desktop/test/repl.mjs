@@ -86,11 +86,11 @@ export async function testRepl(t, { cmux, env, project, site }) {
     for (const [, name] of said.matchAll(/^FAIL (\S+)/gm)) {
       if (OTHERWISE.includes(name)) continue;
       // Once more, for a slow computer.
-      const again = await run('--only', name);
+      const again = await run('--only', name, '-v');
       if (!again.includes(`PASS ${name}`)) wrong.push(again); else console.log(`      ${name} came out the second time`);
     }
     fs.appendFileSync(path.join(out, 'repl-scenarios.txt'), `\nSecond time:\n${wrong.join('\n')}`);
-    assert.equal(wrong.length, 0, wrong.join('\n').slice(0, 12000));
+    assert.equal(wrong.length, 0, wrong.join('\n').slice(0, 30000));
   });
   assert.deepEqual(wrongs, []);
 }
