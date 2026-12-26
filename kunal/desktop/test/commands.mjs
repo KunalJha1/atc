@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { testCare } from './care.mjs';
 import { testPages } from './pages.mjs';
+import { testRepl } from './repl.mjs';
 
 export async function testCommands(t) {
   const { MOD, isWin, out, root, step, until, type, screen } = t;
@@ -497,6 +498,7 @@ await on['session.start']({ thread: { id: 'T-1' } }); await on['agent.start']({ 
       });
     }
     await testPages(t, { cmux, json, site });
+    await testRepl(t, { cmux, env, project, site });
     await testCare(t, { env, cmux, json, project });
   } finally { server.close(); }
 }

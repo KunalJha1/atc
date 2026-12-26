@@ -113,7 +113,7 @@ function keyText(name) {
  * Makes the command. `ask(window, method, params)` has a window do something,
  * `windows()` lists them as `{ id, focused }`.
  */
-function createCommands({ ask, windows, version, openPath }) {
+function createCommands({ ask, windows, version, openPath, repl }) {
   /** Everything that is open, and where the caller is in it. */
   async function look(request) {
     const all = await Promise.all(windows().map(async ({ id, focused }) => ({ id, focused, ...await ask(id, 'tree') })));
@@ -428,7 +428,22 @@ function createCommands({ ask, windows, version, openPath }) {
       target: (opts) => target(request, opts), place, where, named }),
   };
 
+  /** `cmux browser repl`: a session is its workspace's alone. */
+  async function useRepl(request) {
+    const { workspace, all, ...params } = request.repl;
+    if (params.op === 'version') return { version };
+    if (params.op !== 'guide') {
+      const { caller, spots } = await look(request);
+      if (!caller) fail('No workspace to bind the REPL session to');
+      if (all) fail("--all-workspaces is refused in a terminal: a REPL call from a terminal acts only on its own workspace's sessions");
+      if (workspace && idOf('workspace', workspace, [...new Set(spots.map((spot) => spot.workspace.id))]) !== caller.workspace.id) fail(`A REPL call from a terminal acts only on its own workspace's sessions; run it from a terminal of that workspace: ${workspace}`);
+      params.at = caller.workspace.id;
+    }
+    return repl().run(params, params.at);
+  }
+
   return async function run(request) {
+    if (request.repl) { try { return { payload: await useRepl(request) }; } catch (error) { return { error: error.message }; } }
     const args = request.args.map(String);
     let json = false;
     let format = 'refs';

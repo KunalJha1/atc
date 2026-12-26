@@ -437,12 +437,12 @@ ipcMain.on('notice', (event, message) => { if (!process.env.ATC_TEST) dialog.sho
 const asked = new Map(); // number -> { resolve, reject, timer }
 let asking = 0;
 /** Has a window do something for a command. */
-function ask(id, method, params) {
+function ask(id, method, params, ms = 20000) {
   const { win } = windows.get(id) || {};
   if (!win || win.isDestroyed()) return Promise.reject(new Error('That window is closed.'));
   return new Promise((resolve, reject) => {
     const number = ++asking;
-    asked.set(number, { resolve, reject, timer: setTimeout(() => { asked.delete(number); reject(new Error('The window did not answer.')); }, 20000) });
+    asked.set(number, { resolve, reject, timer: setTimeout(() => { asked.delete(number); reject(new Error('The window did not answer.')); }, ms) });
     win.webContents.send('control:ask', number, method, params);
   });
 }
@@ -453,8 +453,11 @@ ipcMain.on('control:answer', (_event, number, { value, error }) => {
   asked.delete(number);
   if (error) reject(new Error(error)); else resolve(value);
 });
-const command = createCommands({ ask, version: app.getVersion(),
-  windows: () => { const front = lastFocused(); return [...windows.values()].filter((own) => own.started).map((own) => ({ id: own.id, focused: own === front })); },
+const listed = () => { const front = lastFocused(); return [...windows.values()].filter((own) => own.started).map((own) => ({ id: own.id, focused: own === front })); };
+let repl = null;
+const command = createCommands({ ask, version: app.getVersion(), windows: listed,
+  // Loaded when an agent first uses it.
+  repl: () => { repl ??= require('./repl').createRepl({ ask, windows: listed }); return repl; },
   openPath: (file) => (isWin && file.startsWith('\\\\') ? 'none' : isDirectory(file) ? 'folder' : fs.existsSync(file) ? 'file' : 'none') });
 async function hook(name, surface, input, response, pid) {
   if (name === 'permission' && owners.has(surface)) return requests.add(surface, input, response);
@@ -652,6 +655,7 @@ app.on('window-all-closed', () => app.quit());
 // closed, and stays behind unseen. So once all is saved, it ends itself.
 app.on('will-quit', async (event) => {
   requests.closeAll();
+  repl?.end();
   naming.stop();
   terminals.killAll();
   control.stop();

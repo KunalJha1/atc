@@ -24,8 +24,9 @@ function prepareSession(partition) {
   ready.add(partition);
   const pages = session.fromPartition(partition);
   pages.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'page-preload.js') });
-  pages.setPermissionRequestHandler((page, permission, answer) => answer(ALLOWED.has(permission) || (permission === 'geolocation' && isLocated(page))));
-  pages.setPermissionCheckHandler((page, permission) => ALLOWED.has(permission) || (permission === 'geolocation' && isLocated(page)));
+  const may = (page, permission) => ALLOWED.has(permission) || (permission === 'geolocation' && isLocated(page)) || Boolean(page && stateOf(page).repl?.permits(permission));
+  pages.setPermissionRequestHandler((page, permission, answer) => answer(may(page, permission)));
+  pages.setPermissionCheckHandler(may);
   followDownloads(pages);
   // Some sites turn away anything that doesn't name itself a plain Chrome.
   pages.setUserAgent(pages.getUserAgent().replace(new RegExp(` (${app.getName()}|atc|Electron)/\\S+`, 'gi'), ''));
@@ -41,7 +42,7 @@ ipcMain.on('page:prompt', (event, message, value) => {
   const tell = askers.get(page);
   if (!tell) { event.returnValue = null; return; }
   const answer = (text) => { if (!page.isDestroyed()) event.returnValue = text; };
-  hold(page, { type: 'prompt', message }, (yes, text) => answer(yes ? text ?? value : null), () => {
+  hold(page, { type: 'prompt', message, defaultValue: value }, (yes, text) => answer(yes ? text ?? value : null), () => {
     const number = ++last;
     prompts.set(number, { page, answer });
     let site = 'This page';
@@ -92,6 +93,7 @@ function hostPages(win, { openExternal, keys }) {
     page.on('blur', () => { if (stateOf(page).focusMode) setFocusMode(page, false); });
     guard(page, openExternal);
     page.setWindowOpenHandler(({ url, disposition }) => {
+      if (stateOf(page).repl?.opens(isPage(url) ? url : '')) return { action: 'deny' };
       if (!isPage(url)) { openExternal(url); return { action: 'deny' }; }
       // A sign-in window talks to the page that opened it, so it has to be a window.
       if (disposition === 'new-window') {
@@ -107,6 +109,17 @@ function hostPages(win, { openExternal, keys }) {
     });
     // The app's own shortcuts work while the page has the keyboard.
     page.on('before-input-event', (event, input) => {
+      const { typing, kept } = stateOf(page);
+      if (typing) return;
+      // An agent's click has the keyboard for a moment: what you type then is still yours.
+      if (kept) {
+        event.preventDefault();
+        const modifiers = [input.shift && 'shift', input.control && 'control', input.alt && 'alt', input.meta && 'meta', input.isAutoRepeat && 'isAutoRepeat'].filter(Boolean);
+        const keyCode = input.code.replace(/^(Key|Digit|Arrow)/, '').replace(/^Enter$/, 'Return');
+        page.hostWebContents?.sendInputEvent({ type: input.type === 'keyUp' ? 'keyUp' : 'rawKeyDown', keyCode: input.key.length === 1 ? input.key : keyCode, modifiers });
+        if (input.type === 'keyDown' && [...input.key].length === 1 && !input.control && !input.meta) page.hostWebContents?.sendInputEvent({ type: 'char', keyCode: input.key, modifiers });
+        return;
+      }
       if (input.type !== 'keyDown') return;
       const held = keysHeld({ code: input.code, ctrl: input.control, alt: input.alt, shift: input.shift, meta: input.meta }, isMac);
       if (stateOf(page).focusMode && held !== FOCUS_KEYS) { if (leaves(page, input)) event.preventDefault(); return; }

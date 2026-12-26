@@ -19,6 +19,7 @@ const byAgent = (page) => Date.now() - stateOf(page).used < AGENT_MS;
 
 /** Has the agent that uses the page answer `question`, or you. */
 function hold(page, question, answer, askYou) {
+  if (stateOf(page).repl?.dialog(question, answer)) return undefined;
   if (!byAgent(page)) return askYou();
   const state = stateOf(page);
   const done = (run) => { clearTimeout(timer); state.dialog = null; run(); };
@@ -30,10 +31,10 @@ function hold(page, question, answer, askYou) {
 function holdDialogs(page) {
   const usual = page.listeners('-run-dialog');
   page.removeAllListeners('-run-dialog');
-  page.on('-run-dialog', (info, answer) => hold(page, { type: info.dialogType, message: info.messageText },
+  page.on('-run-dialog', (info, answer) => hold(page, { type: info.dialogType, message: info.messageText, defaultValue: info.defaultPromptText || '' },
     (yes, text) => answer(yes, text || ''), () => { for (const each of usual) each.call(page, info, answer); }));
   // The page went away, and its question with it.
-  page.on('-cancel-dialogs', () => { stateOf(page).dialog = null; });
+  page.on('-cancel-dialogs', () => { const state = stateOf(page); state.dialog = null; state.repl?.over(); });
 }
 /** `work`, unless the page asks something first: until that is answered, the page does nothing. */
 async function untilAsked(page, work) {
@@ -54,7 +55,7 @@ const freeName = (folder, name) => {
 function followDownloads(session) {
   let last = 0;
   session.on('will-download', (_event, item, page) => {
-    if (!page) return;
+    if (!page || stateOf(page).repl?.download(item)) return;
     const { downloads } = stateOf(page);
     if (byAgent(page)) item.setSavePath(freeName(app.getPath('downloads'), path.basename(item.getFilename()) || 'download'));
     const entry = { download_id: `download-${++last}`, filename: item.getFilename(), url: item.getURL(), path: null, status: 'downloading', bytes: null };

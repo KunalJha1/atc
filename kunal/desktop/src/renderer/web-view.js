@@ -56,7 +56,7 @@ export function createWebView(tab, { changed, entered, opened, commandKeys, pick
   const page = document.createElement('webview');
   const profile = known(tab.web.profile);
   if (profile === DEFAULT) delete tab.web.profile;
-  page.setAttribute('partition', profile === DEFAULT ? 'persist:browser' : `persist:browser-${profile}`);
+  page.setAttribute('partition', tab.web.partition || (profile === DEFAULT ? 'persist:browser' : `persist:browser-${profile}`));
   page.setAttribute('allowpopups', '');
   const slot = el('div', { className: 'web-slot', tabIndex: -1 });
   const note = el('p', { className: 'web-note', hidden: true });
@@ -64,6 +64,8 @@ export function createWebView(tab, { changed, entered, opened, commandKeys, pick
   let ready = false;
   let shown = false;
   let uncovering = false;
+  let before = null; // what has your keyboard while an agent clicks in the page
+  let driven = null; // the size an agent's session gives the page while it is out of sight
   let count = null;
   let finding = '';
 
@@ -133,7 +135,7 @@ export function createWebView(tab, { changed, entered, opened, commandKeys, pick
   page.addEventListener('did-stop-loading', () => { element.classList.remove('loading'); update(); });
   page.addEventListener('did-navigate', moved);
   page.addEventListener('did-navigate-in-page', moved);
-  page.addEventListener('page-title-updated', ({ title }) => { tab.title = title; const url = page.getURL(); if (/^https?:/.test(url)) remember(profile, [{ url, title }]); changed(); });
+  page.addEventListener('page-title-updated', ({ title }) => { tab.title = title; const url = page.getURL(); if (/^https?:/.test(url)) remember(profile, [{ url, title, at: Date.now() }]); changed(); });
   page.addEventListener('did-fail-load', ({ errorCode, errorDescription, validatedURL, isMainFrame }) => {
     if (!isMainFrame || errorCode === -3) return; // stopped, or became a download
     note.textContent = `Could not open ${validatedURL} (${errorDescription}).`;
@@ -143,7 +145,7 @@ export function createWebView(tab, { changed, entered, opened, commandKeys, pick
   });
   page.addEventListener('did-start-navigation', ({ isMainFrame }) => { if (isMainFrame && !note.hidden) { note.hidden = true; view.place(); } });
   page.addEventListener('render-process-gone', () => { note.textContent = 'This page crashed. Reload it to go on.'; note.hidden = false; view.place(); });
-  page.addEventListener('focus', entered);
+  page.addEventListener('focus', () => { if (before) before.focus(); else entered(); });
   page.addEventListener('found-in-page', ({ result }) => count?.(result.activeMatchOrdinal, result.matches));
 
   address.addEventListener('focus', () => {
@@ -163,8 +165,10 @@ export function createWebView(tab, { changed, entered, opened, commandKeys, pick
     opened,
     place() {
       const visible = shown && element.isConnected && note.hidden;
-      page.style.visibility = visible || uncovering ? 'visible' : 'hidden';
-      if (shown) Object.assign(page.style, { opacity: '', pointerEvents: '' });
+      const drawn = visible || uncovering || Boolean(driven);
+      page.style.visibility = drawn ? 'visible' : 'hidden';
+      Object.assign(page.style, drawn && !visible ? { opacity: '0', pointerEvents: 'none' } : { opacity: '', pointerEvents: '' });
+      if (driven && !visible) Object.assign(page.style, { width: `${driven.width}px`, height: `${driven.height}px`, transform: '', clipPath: '' });
       if (!visible) return;
       const box = slot.getBoundingClientRect();
       const scale = slot.offsetWidth ? box.width / slot.offsetWidth : 1;
@@ -191,7 +195,19 @@ export function createWebView(tab, { changed, entered, opened, commandKeys, pick
       watcher.observe(slot);
     },
     /** Has the page drawn while it is out of sight, to take its picture. */
-    uncover(on) { uncovering = on; if (!shown) Object.assign(page.style, { visibility: on ? 'visible' : 'hidden', opacity: on ? '0' : '', pointerEvents: on ? 'none' : '' }); },
+    uncover(on) { uncovering = on; view.place(); },
+    /** Keeps your keyboard where it is while an agent clicks in the page. Gives whether there was anything to keep. */
+    async keepFocus(on) {
+      if (on) { before = document.activeElement === page ? null : document.activeElement; return Boolean(before); }
+      if (!before) return false;
+      // News of the click's focus may still be on its way.
+      await new Promise((done) => { setTimeout(done, 30); });
+      if (document.activeElement === page) before.focus();
+      before = null;
+      return true;
+    },
+    /** An agent's session uses the page, on screen or not, until `on` is false. */
+    drive({ on, size }) { driven = on ? size || { width: 1280, height: 800 } : null; view.place(); },
     /** What the page is known by outside this window, once it is there. */
     async pageId() {
       view.start();

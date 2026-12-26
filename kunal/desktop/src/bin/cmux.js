@@ -33,6 +33,17 @@ async function report(agent, event) {
   });
 }
 
+/** Sends a command to the app, and gives its answer. */
+const ask = (body) => new Promise((done) => {
+  const text = JSON.stringify({ cwd: process.cwd(), surface, workspace, ...body });
+  const request = http.request(`${ATC_URL}/command`, { method: 'POST', headers: { authorization: `Bearer ${ATC_KEY}`, 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) } }, (response) => {
+    let answer = '';
+    response.setEncoding('utf8').on('data', (part) => { answer += part; }).on('end', () => { try { done(JSON.parse(answer)); } catch { done({ error: `ATC answered ${response.statusCode}.` }); } }).on('error', () => done({ error: 'ATC ended.' }));
+  });
+  request.on('error', () => done({ error: 'ATC is not running, or was restarted since this terminal opened.' }));
+  request.end(text);
+});
+
 async function main() {
   if (args[0] === 'hooks') {
     const hooks = require('./hook-setup');
@@ -45,24 +56,17 @@ async function main() {
     return name && name !== '--help' && name !== '-h' ? fail(hooks.USAGE) : console.log(hooks.USAGE);
   }
   if (!ATC_URL || !ATC_KEY) return fail('cmux only works in a terminal of ATC.');
+  const [first, second, ...others] = args.filter((arg, i) => !(arg === '--json' && i < 3));
+  if (first === 'browser' && second === 'repl' && !['--help', '-h'].includes(others[0])) {
+    const send = async (repl) => { const { payload, error } = await ask({ args: [], repl }); if (error) throw new Error(error); return payload; };
+    return require('./repl').run(others, send, args.slice(0, 3).includes('--json')).catch((error) => fail(error.message));
+  }
   // `todo set` takes its list from a pipe when it has no argument.
   const piped = args.at(-1) === '-' || (args[0] === 'todo' && args[1] === 'set' && !args.slice(2).some((arg) => /^\s*[[{]/.test(arg)));
   let stdin = '';
   if (piped && !process.stdin.isTTY) for await (const part of process.stdin.setEncoding('utf8')) stdin += part;
-  const body = JSON.stringify({ args, cwd: process.cwd(), surface, workspace, stdin });
-  await new Promise((done) => {
-    const request = http.request(`${ATC_URL}/command`, { method: 'POST', headers: { authorization: `Bearer ${ATC_KEY}`, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (response) => {
-      let text = '';
-      response.setEncoding('utf8').on('data', (part) => { text += part; }).on('end', () => {
-        let answer;
-        try { answer = JSON.parse(text); } catch { answer = { error: `ATC answered ${response.statusCode}.` }; }
-        if (answer.out) process.stdout.write(`${answer.out}\n`);
-        if (answer.error) fail(answer.error);
-        done();
-      });
-    });
-    request.on('error', () => { fail('ATC is not running, or was restarted since this terminal opened.'); done(); });
-    request.end(body);
-  });
+  const { out, error } = await ask({ args, stdin });
+  if (out) process.stdout.write(`${out}\n`);
+  if (error) fail(error);
 }
 main();
