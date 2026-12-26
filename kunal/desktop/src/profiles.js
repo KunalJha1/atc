@@ -15,7 +15,10 @@ function find(name) {
 }
 /** Where a profile keeps its data. The first one's is from before there were others. */
 const partitionOf = (id) => (!id || id === DEFAULT.id ? 'persist:browser' : `persist:browser-${id}`);
-const isKnown = (partition) => list().some(({ id }) => partitionOf(id) === partition);
+/** Pages of an agent's session that has a proxy of its own keep nothing. */
+const temporary = new Set();
+const addTemporary = () => { const partition = `atc-repl-${crypto.randomUUID()}`; temporary.add(partition); return partition; };
+const isKnown = (partition) => temporary.has(partition) || list().some(({ id }) => partitionOf(id) === partition);
 const sessions = () => list().map(({ id }) => session.fromPartition(partitionOf(id)));
 
 function named(name, except) {
@@ -48,4 +51,4 @@ async function remove(id) {
   store.write(store.read().filter((each) => each.id !== id));
 }
 
-module.exports = { open, list, find, partitionOf, isKnown, sessions, add, rename, clear, remove };
+module.exports = { open, list, find, partitionOf, addTemporary, isKnown, sessions, add, rename, clear, remove };

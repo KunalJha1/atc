@@ -41,7 +41,7 @@ function normalizeString(s, origins) {
   // which need not be this process's TMPDIR, and a root may itself sit in
   // another session's directory. The last such segment of a path names the
   // session; a URL is never a path here.
-  out = out.replace(/(?<=^|[\s"'(\[=])(?:<TMP>|\/)[^\s\]"')]*\/cmux-browser-repl\/[^/\s\]"')]+/gm, "<TMP>/cmux-browser-repl/<SESSION>");
+  out = out.replace(/(?<=^|[\s"'(\[=])(?:<TMP>|(?:[A-Za-z]:)?\/)[^\s\]"')]*\/cmux-browser-repl\/[^/\s\]"')]+/gm, "<TMP>/cmux-browser-repl/<SESSION>");
   return out;
 }
 

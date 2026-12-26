@@ -45,7 +45,7 @@ export function loadScenario(file) {
   const skip = /^\/\/ oracle: skip\b(.*)$/m.exec(text);
   const cells = [];
   let current = { session: null, capture: false, lines: [] };
-  for (const line of text.split("\n")) {
+  for (const line of text.split(/\r?\n/)) {
     const m = /^\/\/ ---- cell\b(.*)$/.exec(line);
     if (m) {
       cells.push(current);
@@ -112,6 +112,8 @@ const backends = {
   // its socket. Each cell is one CLI call; a named session is reset after.
   async cmux(cells, { scenario }) {
     const cli = process.env.PARITY_CMUX_CLI ?? "cmux";
+    // What goes before the command, for a CLI that is a script (the Windows app's).
+    const cliArgs = JSON.parse(process.env.PARITY_CMUX_CLI_ARGS ?? "[]");
     const suffix = Math.random().toString(36).slice(2, 8);
     const sessions = new Set();
     const outputs = [];
@@ -120,7 +122,7 @@ const backends = {
     const workDir = makeTestDir("parity-cmux-");
     try {
       for (const cell of cells) {
-        const argv = ["browser", "repl"];
+        const argv = [...cliArgs, "browser", "repl"];
         if (cell.session) {
           const name = `parity-${scenario}-${cell.session}-${suffix}`;
           sessions.add(name);
@@ -133,7 +135,7 @@ const backends = {
         outputs.push({ output: lines.join("\n"), error: r.code === 0 ? null : r.err.trim() || `exit ${r.code}` });
       }
     } finally {
-      for (const name of sessions) await exec(cli, ["browser", "repl", "reset", name]);
+      for (const name of sessions) await exec(cli, [...cliArgs, "browser", "repl", "reset", name]);
       removeTestDir(workDir);
     }
     return outputs;

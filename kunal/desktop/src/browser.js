@@ -40,6 +40,10 @@ const HELP = `Usage: cmux browser [--surface <surface> | <surface>] <command> [a
   focus-mode <enter|exit|toggle>                The page gets every key
   devtools [toggle|console] | zoom <in|out|reset|<factor>> | history clear --force
   focus-webview | is-webview-focused
+  repl [--session <name>] [--eval <code>|-] [--timeout <ms>] [--max-output <chars>] [<code>]
+                                                Runs Playwright-style JavaScript for this workspace's pages
+  repl guide | list | reset <name>              How to use it, and the sessions that are open
+  repl mcp [--session <name>] [--timeout <ms>]  The same as an MCP server on stdio
 
 Commands that change the page take --snapshot-after.`;
 

@@ -1,7 +1,8 @@
 // What a `cmux` command has this window do. Nothing here moves your keyboard
 // unless the command asks for it.
 import { addItem, editItem, inferred, moveItem, removeItem, setItem, setItems, setStatus, statusOf, nextStatus, todoOf } from './checklist.js';
-import { forget, rememberOlder } from './profiles.js';
+import { forget, rememberOlder, visited } from './profiles.js';
+import { askSignIn, endSignIn } from './sign-in.js';
 
 const { host } = window;
 
@@ -43,14 +44,29 @@ export function answerCommands(app) {
   /** A tab out of sight starts too: something may be waiting for it. */
   const start = (tab) => app.viewOf(tab).start();
 
+  const pagesOf = (workspace) => tabsOf(workspace).filter((tab) => tab.web);
   const methods = {
+    /** The web pages of a workspace, for the sessions of `cmux browser repl`; null when it is in another window. */
+    pages({ workspace: id }) {
+      const workspace = places().find((each) => each.id === id);
+      if (!workspace) return null;
+      const front = panesOf(workspace.root).toSorted((a, b) => (b.id === workspace.pane) - (a.id === workspace.pane)).map((pane) => pane.active || pane.tabs[0].id);
+      const selected = front.find((each) => locate(each)?.tab.web);
+      return { surface: front[0], pages: pagesOf(workspace).map((tab) => ({ id: tab.id, title: tab.title || '', url: tab.web.url, profile: tab.web.profile, partition: tab.web.partition, selected: tab.id === selected, started: app.isShown(tab) })) };
+    },
+    keepFocus: (params) => app.viewOf(tabOf(params).tab).keepFocus(params.on),
+    drive: (params) => app.viewOf(tabOf(params).tab).drive(params),
+    label(params) { const { tab } = tabOf(params); app.label(tab, params.label); app.render(); },
+    visits: ({ profile }) => visited(profile),
+    signIn: (params) => askSignIn(params),
+    signInOver: ({ number }) => endSignIn(number),
     tree: () => ({ workspaces: places().map((w) => ({ id: w.id, name: w.name, folder: w.folder, dock: w.id === 'dock', selected: w === app.current(), pinned: Boolean(w.pinned), status: statusOf(w, states(w)) || inferred(states(w)),
       panes: panesOf(w.root).map((pane) => ({ id: pane.id, focused: pane.id === w.pane, surfaces: pane.tabs.map((tab) => ({ id: tab.id, type: typeOf(tab), title: app.titleOf(tab), url: tab.web?.url, profile: tab.web?.profile, file: tab.file, selected: tab.id === (pane.active || pane.tabs[0].id) })) })) })) }),
     async create(params) {
       const { type, url, profile, command, direction, focus, cwd } = params;
       const found = tabOf(params);
       const folder = cwd || found.tab.cwd || found.workspace.folder;
-      const tab = type === 'browser' ? app.newWebTab(url, profile || found.tab.web?.profile) : app.newTerminalTab(folder);
+      const tab = type === 'browser' ? app.newWebTab(url, profile || found.tab.web?.profile, params.partition) : app.newTerminalTab(folder);
       if (command) tab.run = command;
       const spot = put(found, tab, direction, focus);
       await start(tab);

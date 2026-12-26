@@ -1,7 +1,7 @@
 {
   "name": "atc",
   "productName": "ATC",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "private": true,
   "description": "Cross-platform terminal workspace for running coding agents",
   "author": "KunalJha1",
@@ -30,7 +30,8 @@
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
     "mermaid": "12.4.1",
-    "playwright-core": "1.66.0"
+    "playwright-core": "1.66.0",
+    "tldts": "7.6.10"
   },
   "build": {
     "appId": "io.github.kunaljha1.kunal-cmux",
@@ -38,6 +39,7 @@
     "files": [
       "src/*",
       "src/bin/*",
+      "src/repl/*",
       "dist/**",
       "!**/*.map",
       "!**/node-pty/{deps,src,third_party,scripts,typings}/**",

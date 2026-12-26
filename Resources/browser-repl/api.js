@@ -21,41 +21,50 @@
     }
     return out;
   }
+  const onWindows = (folder) => /^[a-z]:/i.test(folder);
+  // On Windows a path has a drive, and `\` is read as the `/` it is written with here, which Windows takes too.
   function createPath(cwd) {
+    const windows = onWindows(cwd());
+    const text = (p) => (windows ? String(p).replace(/\\/g, "/").replace(/^\/(?=[a-z]:\/)/i, "") : String(p));
+    const rootOf = (p) => (windows ? (/^(?:[a-z]:)?\//i.exec(p) || [""])[0] : p.startsWith("/") ? "/" : "");
     const path = {
       sep: "/",
-      delimiter: ":",
-      isAbsolute: (p) => String(p).startsWith("/"),
+      delimiter: windows ? ";" : ":",
+      isAbsolute: (p) => rootOf(text(p)) !== "",
       normalize(p) {
-        p = String(p);
-        const abs = path.isAbsolute(p);
+        p = text(p);
+        const root = rootOf(p);
         const trailing = /\/$/.test(p);
-        let s = normalizeParts(p.split("/"), !abs).join("/");
-        if (!s && !abs) s = ".";
+        let s = normalizeParts(p.slice(root.length).split("/"), !root).join("/");
+        if (!s && !root) s = ".";
         if (s && trailing) s += "/";
-        return (abs ? "/" : "") + s;
+        return root + s;
       },
       join(...parts) {
-        const joined = parts.map(String).filter((p) => p !== "").join("/");
+        const joined = parts.map(text).filter((p) => p !== "").join("/");
         return joined ? path.normalize(joined) : ".";
       },
       resolve(...parts) {
         let resolved = "";
-        for (let i = parts.length - 1; i >= 0 && !path.isAbsolute(resolved); i--) {
-          const part = String(parts[i]);
+        for (let i = parts.length - 1; i >= 0 && !rootOf(resolved); i--) {
+          const part = text(parts[i]);
           if (part) resolved = part + (resolved ? "/" + resolved : "");
         }
-        if (!path.isAbsolute(resolved)) resolved = cwd() + "/" + resolved;
-        return "/" + normalizeParts(resolved.split("/"), false).join("/");
+        if (!rootOf(resolved)) resolved = text(cwd()) + "/" + resolved;
+        else if (windows && resolved.startsWith("/")) resolved = cwd().slice(0, 2) + resolved;
+        const root = rootOf(resolved);
+        return root + normalizeParts(resolved.slice(root.length).split("/"), false).join("/");
       },
       dirname(p) {
-        const s = String(p).replace(/\/+$/, "");
+        p = text(p);
+        const root = rootOf(p);
+        const s = p.slice(root.length).replace(/\/+$/, "");
         const i = s.lastIndexOf("/");
-        if (i < 0) return ".";
-        return i === 0 ? "/" : s.slice(0, i);
+        return i < 0 ? root || "." : root + s.slice(0, i);
       },
       basename(p, ext) {
-        let b = String(p).replace(/\/+$/, "").split("/").pop();
+        p = text(p);
+        let b = p.slice(rootOf(p).length).replace(/\/+$/, "").split("/").pop();
         if (ext && b.endsWith(ext) && b !== ext) b = b.slice(0, -ext.length);
         return b;
       },
@@ -67,14 +76,16 @@
       relative(from, to) {
         const a = path.resolve(from).split("/").filter(Boolean);
         const b = path.resolve(to).split("/").filter(Boolean);
+        const same = (x, y) => x === y || (windows && x.toLowerCase() === y.toLowerCase());
         let i = 0;
-        while (i < a.length && i < b.length && a[i] === b[i]) i++;
+        while (i < a.length && i < b.length && same(a[i], b[i])) i++;
+        if (windows && !i) return b.join("/");
         return [...a.slice(i).map(() => ".."), ...b.slice(i)].join("/");
       },
       parse(p) {
         const base = path.basename(p);
         const ext = path.extname(p);
-        return { root: path.isAbsolute(p) ? "/" : "", dir: path.dirname(p), base, ext, name: ext ? base.slice(0, -ext.length) : base };
+        return { root: rootOf(text(p)), dir: path.dirname(p), base, ext, name: ext ? base.slice(0, -ext.length) : base };
       },
       format(o) {
         return (o.dir ? o.dir + "/" : o.root || "") + (o.base || (o.name || "") + (o.ext || ""));
@@ -202,12 +213,13 @@
   }
 
   function createOs(host) {
+    const windows = onWindows(host.tmpdir);
     return {
       tmpdir: () => host.tmpdir,
       homedir: () => host.homedir,
-      platform: () => "darwin",
-      type: () => "Darwin",
-      arch: () => "arm64",
+      platform: () => (windows ? "win32" : "darwin"),
+      type: () => (windows ? "Windows_NT" : "Darwin"),
+      arch: () => (windows ? "x64" : "arm64"),
       EOL: "\n",
     };
   }

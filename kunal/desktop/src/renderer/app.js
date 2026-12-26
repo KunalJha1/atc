@@ -51,7 +51,8 @@ const shortPath = (p) => {
 // What a shell calls itself says nothing; its folder does.
 const shellTitle = /^(|Terminal|(Administrator: )?(Windows )?PowerShell.*|.*\.exe|MINGW\d*:.*|[^\s@]+@[^\s:]+:.*)$/i;
 const isTerminal = (tab) => !tab.file && !tab.subagent && !tab.web && !tab.diff;
-const titleOf = (tab) => tab.name || (tab.web ? tab.title || 'New Tab' : !isTerminal(tab) || !shellTitle.test(tab.title || '') ? tab.title : shortPath(tab.cwd || home));
+const labels = new Map(); // tab id -> what the agent that opened it calls its session
+const titleOf = (tab) => tab.name || (tab.web ? `${labels.has(tab.id) ? `${labels.get(tab.id)} · ` : ''}${tab.title || 'New Tab'}` : !isTerminal(tab) || !shellTitle.test(tab.title || '') ? tab.title : shortPath(tab.cwd || home));
 const iconOf = (tab) => (tab.web ? 'globe' : tab.diff ? 'diff' : 'document');
 /** Whether an element is a field you type in, other than a terminal. */
 const isField = (element) => Boolean(element?.isContentEditable || element?.matches?.('input, select, textarea:not(.xterm-helper-textarea)'));
@@ -357,7 +358,12 @@ function openMarkdown(file, fromTab) {
 
 // ---------- web pages and changes ----------
 
-const newWebTab = (url = 'about:blank', profile) => ({ id: uid(), title: '', web: { url, ...(profile && profile !== DEFAULT_PROFILE && { profile }) } });
+function newWebTab(url = 'about:blank', profile, partition) {
+  const web = { url, ...(profile && profile !== DEFAULT_PROFILE && { profile }) };
+  // Pages that go through an agent's proxy. It is not saved, as the proxy ends with the agent's session.
+  if (partition) Object.defineProperty(web, 'partition', { value: partition });
+  return { id: uid(), title: '', web };
+}
 /** Opens a page in a tab beside `fromTab`; `behind` leaves the current one in front. */
 function openWeb(url, { fromTab, behind = false } = {}) {
   const found = locate(fromTab) || { pane: focusedPane(), tab: activeTab(focusedPane()) };
@@ -2501,7 +2507,8 @@ host.onFocusTab(activate);
 host.onRequests((list) => right.asked(list));
 onChecklistDone((w) => attention(activeTab(panesOf(w.root).find((pane) => pane.id === w.pane) || panesOf(w.root)[0]).id, 'Every checklist item is done.'));
 answerCommands({
-  sleeper, isRestored: (tab) => restored.has(tab.id), useSettings,
+  sleeper, isRestored: (tab) => restored.has(tab.id), isShown: (tab) => views.has(tab.id), useSettings,
+  label: (tab, text) => { if (text) labels.set(tab.id, text); else labels.delete(tab.id); },
   locate, panesOf, places, tabsOf, statesOf, titleOf, viewOf, splitPane, closeTab, moveTab, attention, addWorkspace, selectWorkspace, newWebTab, newTerminalTab, newFileTab, showChecklist, render,
   current: () => current, goTo: activate, fail: (message) => { throw new Error(message); },
   closeWorkspace: (w) => closeWorkspace(w), changed: () => { drawWorkspaces(); save(); },
