@@ -10,7 +10,10 @@ const scenarios = fileURLToPath(new URL('../../../tests/browser-parity/run.mjs',
 const OTHERWISE = ['39-policy-rules'];
 
 export async function testRepl(t, { cmux, env, project, site }) {
-  const { out, step, until, screen } = t;
+  const { out, until, screen } = t;
+  // Each is told, so that one run says all that is wrong.
+  const wrongs = [];
+  const step = (name, work) => t.step(name, work).catch((error) => { console.log(`FAILED - ${name}\n${error.stack}`); wrongs.push(name); });
   // Playwright, which starts the app here, would answer a page's questions itself.
   t.app.context().on('page', (page) => page.on('dialog', () => {}));
   const repl = (...args) => cmux('browser', 'repl', ...args);
@@ -19,15 +22,18 @@ export async function testRepl(t, { cmux, env, project, site }) {
     await t.page.locator('.pane.focused .body').click();
     const focused = () => t.page.evaluate(() => document.activeElement.tagName);
     const tabs = await t.page.locator('.tab').count();
+    const active = () => t.page.evaluate(() => document.querySelector('.pane.focused').dataset.id);
+    const mine = await active();
     assert.equal(await focused(), 'TEXTAREA');
     const said = await repl('--session', 'keys', `await page.goto('${site}'); const name = page.locator('[name=name]'); await name.focus(); await page.keyboard.type('Ada '); await name.click(); await page.keyboard.type('Love'); console.log('field: ' + await name.inputValue());`);
     assert.match(said, /field: Ada Love/);
     await until('your keyboard', async () => (await focused()) === 'TEXTAREA');
     assert.doesNotMatch(await screen(), /Ada|Love/, 'no key went to the terminal');
-    assert.equal(await t.page.locator('.tab').count(), tabs, 'no tab of yours came or went');
+    assert.equal(await active(), mine, 'your tab is still the one you see');
     assert.match(await repl('list'), /keys/);
     assert.match(await repl('reset', 'keys'), /OK/);
     assert.doesNotMatch(await repl('list'), /keys/);
+    await until('its tab to go', async () => (await t.page.locator('.tab').count()) === tabs);
     assert.match(await repl('guide'), /page\./);
   });
 
@@ -86,4 +92,5 @@ export async function testRepl(t, { cmux, env, project, site }) {
     fs.appendFileSync(path.join(out, 'repl-scenarios.txt'), `\nSecond time:\n${wrong.join('\n')}`);
     assert.equal(wrong.length, 0, wrong.join('\n').slice(0, 12000));
   });
+  assert.deepEqual(wrongs, []);
 }
