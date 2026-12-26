@@ -79,6 +79,8 @@ export async function testRepl(t, { cmux, env, project, site }) {
       for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { said += data; });
       child.on('close', () => resolve(said));
     });
+    // Other tests left cookies on this computer's own sites, which one of them lists.
+    await t.app.evaluate(({ session }) => session.fromPartition('persist:browser').clearStorageData({ storages: ['cookies'] }));
     const said = await run();
     fs.writeFileSync(path.join(out, 'repl-scenarios.txt'), said);
     assert.match(said, /\d+\/\d+ scenarios match/, said.slice(-2000));
