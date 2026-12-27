@@ -4578,7 +4578,9 @@ final class Workspace: Identifiable, ObservableObject, FilePreviewTabMetadataHos
             self?.handleExternalFileDrop(request) ?? false
         }
         bonsplitController.tabContextMoveDestinationsProvider = { [weak self] tabId, _ in
-            self?.bonsplitTabMoveDestinations(for: tabId) ?? []
+            guard let self else { return [] }
+            TabCopyPathMenu.shared.prepare(for: self.panelIdFromSurfaceId(tabId).flatMap { self.panels[$0] })
+            return self.bonsplitTabMoveDestinations(for: tabId)
         }
         configureForkAgentConversationContextMenuAvailability()
         bonsplitController.tabContextForkConversationDefaultActionProvider = { _, _ in
