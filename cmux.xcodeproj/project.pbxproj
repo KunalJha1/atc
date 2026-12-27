@@ -2455,6 +2455,7 @@
 		4931A11B0000000000000002 /* HiddenRightSidebarContentMountingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4931A11B0000000000000001 /* HiddenRightSidebarContentMountingTests.swift */; };
 		A10348010000000000000001 /* HistoryMenuActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10348010000000000000002 /* HistoryMenuActions.swift */; };
 		C4160A020000000000000001 /* HistoryMenuCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4160A020000000000000002 /* HistoryMenuCoordinator.swift */; };
+		A7C0C0B10000000000000001 /* TabCopyPathMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C0C0B10000000000000002 /* TabCopyPathMenu.swift */; };
 		A10348030000000000000001 /* HistoryMenuCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10348030000000000000002 /* HistoryMenuCoordinatorTests.swift */; };
 		A10348020000000000000001 /* HistoryMenuState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10348020000000000000002 /* HistoryMenuState.swift */; };
 				800100000000000000000101 /* HiveAccountTokenSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 800100000000000000000102 /* HiveAccountTokenSource.swift */; };
@@ -7097,6 +7098,7 @@
 		4931A11B0000000000000001 /* HiddenRightSidebarContentMountingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HiddenRightSidebarContentMountingTests.swift; sourceTree = "<group>"; };
 		A10348010000000000000002 /* HistoryMenuActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryMenuActions.swift; sourceTree = "<group>"; };
 		C4160A020000000000000002 /* HistoryMenuCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryMenuCoordinator.swift; sourceTree = "<group>"; };
+		A7C0C0B10000000000000002 /* TabCopyPathMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabCopyPathMenu.swift; sourceTree = "<group>"; };
 		A10348030000000000000002 /* HistoryMenuCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryMenuCoordinatorTests.swift; sourceTree = "<group>"; };
 		A10348020000000000000002 /* HistoryMenuState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryMenuState.swift; sourceTree = "<group>"; };
 				800100000000000000000102 /* HiveAccountTokenSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Hive/HiveAccountTokenSource.swift"; sourceTree = "<group>"; };
@@ -10302,6 +10304,7 @@
 				E3309A08 /* cmuxApp+EqualizeSplitsMenu.swift */,
 				C4160A010000000000000002 /* cmuxApp+HistoryMenu.swift */,
 				C4160A020000000000000002 /* HistoryMenuCoordinator.swift */,
+				A7C0C0B10000000000000002 /* TabCopyPathMenu.swift */,
 				A10348010000000000000002 /* HistoryMenuActions.swift */,
 				A10348020000000000000002 /* HistoryMenuState.swift */,
 				800100000000000000000104 /* HiveComputersService.swift */,
@@ -16175,6 +16178,7 @@
 					F5320000A1B2C3D4E5F60718 /* HermesAgentIndex.swift in Sources */,
 				A10348010000000000000001 /* HistoryMenuActions.swift in Sources */,
 				C4160A020000000000000001 /* HistoryMenuCoordinator.swift in Sources */,
+				A7C0C0B10000000000000001 /* TabCopyPathMenu.swift in Sources */,
 				A10348020000000000000001 /* HistoryMenuState.swift in Sources */,
 				800100000000000000000101 /* HiveAccountTokenSource.swift in Sources */,
 				800100000000000000000103 /* HiveComputersService.swift in Sources */,

@@ -404,7 +404,9 @@ final class DockSplitStore: BonsplitDelegate, FilePreviewTabMetadataHost {
         // workspaces + New Workspace), so a Dock tab can leave the Dock via its
         // context menu, not only by dragging.
         self.bonsplitController.tabContextMoveDestinationsProvider = { [weak self] tabId, _ in
-            self?.dockTabMoveDestinations(for: tabId) ?? []
+            guard let self else { return [] }
+            TabCopyPathMenu.shared.prepare(for: self.surfaceIdToPanelId[tabId].flatMap { self.panels[$0] })
+            return self.dockTabMoveDestinations(for: tabId)
         }
         // Drop the controller's default welcome tab so the root pane starts
         // empty and renders the in-app create affordance until config seeds it.
