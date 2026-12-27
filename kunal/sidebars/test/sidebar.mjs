@@ -227,4 +227,18 @@ assert.equal(links(), 0, 'one pane: nothing to link');
 set('workspaces', sideBySide([pane('l', 'Left', 0, true), pane('r', 'Right', 1, true)]));
 click('Right');
 assert.ok(calls.some((call) => call.method === 'surface.focus' && call.params.surface_id === 'sr'), 'a linked line still opens its terminal');
-console.log('ok - robot colors, alerts, totals, folding, copying a path, opening subagents, split numbers, split workspaces kept together, unsplitting, and split terminals linked');
+// A workspace's color, picked from its menu, shows as a dot by its name.
+const dots = () => walk().filter(({ node }) => node.type === 'circle').map(({ node }) => node.props.fill);
+set('selectedId', 'a');
+set('workspaces', [field('a'), field('b')]);
+assert.deepEqual(dots(), [], 'no color, no dot');
+calls.length = 0;
+choose('B', 'Blue');
+assert.deepEqual(calls.map((call) => call.params), [{ action: 'set_color', workspace_id: 'b', color: '#0A84FF' }]);
+set('workspaces', [field('a'), { ...field('b'), color: '#0A84FF' }]);
+assert.deepEqual(dots(), ['#0A84FF'], 'the colored workspace gets a dot');
+calls.length = 0;
+choose('B', 'No Color');
+assert.deepEqual(calls.map((call) => call.params), [{ action: 'clear_color', workspace_id: 'b' }]);
+
+console.log('ok - robot colors, workspace colors, alerts, totals, folding, copying a path, opening subagents, split numbers, split workspaces kept together, unsplitting, and split terminals linked');
