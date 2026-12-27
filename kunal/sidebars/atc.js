@@ -685,6 +685,13 @@ function summary() {
 const shortFolder = (d) => String(d ?? "").replace(/^\/Users\/[^/]+/, "~");
 
 // --- rows ----------------------------------------------------------------------
+// Colors a workspace can carry, shown as a dot by its name. The app keeps the
+// color with the workspace, so it lasts across restarts.
+const WORKSPACE_COLORS = [
+  ["Red", "#FF453A"], ["Orange", "#FF9F0A"], ["Yellow", "#FFD60A"], ["Green", "#32D74B"],
+  ["Teal", "#64D2FF"], ["Blue", "#0A84FF"], ["Purple", "#BF5AF2"], ["Pink", "#FF375F"],
+];
+
 function workspaceMenu(w) {
   const act = (action) => () =>
     cmux("workspace.action", { action, workspace_id: w().id });
@@ -709,6 +716,17 @@ function workspaceMenu(w) {
       cmux("workspace.action", { action: w()?.pinned ? "unpin" : "pin", workspace_id: w().id })),
     Button(() => (w()?.unread > 0 ? "Mark as Read" : "Mark as Unread"), () =>
       cmux("workspace.action", { action: w()?.unread > 0 ? "mark_read" : "mark_unread", workspace_id: w().id })),
+    Menu("Color", [
+      ...WORKSPACE_COLORS.map(([name, color]) => Button(name, () => {
+        for (const id of bulkIds(w())) cmux("workspace.action", { action: "set_color", workspace_id: id, color });
+        clearMultiSelect();
+      })),
+      Divider(),
+      Button("No Color", () => {
+        for (const id of bulkIds(w())) cmux("workspace.action", { action: "clear_color", workspace_id: id });
+        clearMultiSelect();
+      }),
+    ]),
     Button(() => (count() > 1 ? "Copy " + count() + " Paths" : "Copy Path"), () => {
       const ids = bulkIds(w());
       const paths = visibleWorkspaces().filter((x) => ids.includes(x.id)).map((x) => x.directory).filter(Boolean);
@@ -831,6 +849,9 @@ function workspaceRow(w) {
             .paddingHorizontal(5).paddingVertical(1)
             .background(() => (on() ? "white" : "#7f7f7f80"))
             .cornerRadius(4)),
+        ForEach({ items: () => (w()?.color ? [w().color] : []), key: (c) => "color" + c }, (c) =>
+          Circle().fill(() => c()).stroke(() => (on() ? "white" : "clear")).strokeWidth(3)
+            .frame({ width: 9, height: 9 })),
         Text(() => workspaceName(w())).font(13).weight("semibold").lineLimit(1).truncation("tail").marquee()
           .color(() => (on() ? "white" : "primary")),
       ]),
